@@ -54,7 +54,7 @@ enum class Reason : std::uint8_t {
     NoGoal,            // Active but with no group and no destination
     NotGuided,         // FlightState::Uncontrolled or Excluded
     ControlLost,       // Ability::authority is 0 or the pilot reported NoControl
-    Detour,            // routing round an obstacle
+    Detour,            // routing round an obstacle, or round berths that are taken
     AvoidAgent,        // deviating for a cooperating agent
     AvoidTraffic,      // deviating for traffic or an uncontrolled agent
     AvoidObstacle,     // deviating for an obstacle outside a routed detour
@@ -86,7 +86,7 @@ enum class Reason : std::uint8_t {
 enum class Phase : std::uint8_t {
     Inactive = 0,  // OrderKind::None
     Transit = 1,   // cruising to the target or along the route
-    Detour = 2,    // routing round an obstacle
+    Detour = 2,    // routing round an obstacle, or round berths that are taken
     Avoid = 3,     // deviating for traffic or another agent
     Approach = 4,  // on the arrival curve to its slot
     Hold = 5,      // on station

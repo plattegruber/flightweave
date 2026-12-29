@@ -67,6 +67,9 @@ void begin_leg(AgentMemory& memory) {
     memory.has_virtual_slot = false;
     memory.virtual_slot = {};
     memory.waypoint_index = 0;
+    memory.berth_blocked = false;
+    memory.berth_direction = 0;
+    memory.berth_extra = 0;
     memory.leg_length = 0;
     memory.detour_obstacle = no_id;
     memory.detour_normal = {};

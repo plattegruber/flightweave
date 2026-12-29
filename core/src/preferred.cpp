@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "arrival.h"
+#include "berth.h"
 #include "detour.h"
 #include "flock.h"
 #include "hashing.h"
@@ -115,6 +116,9 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         out.cruise = cruise_for(world, self, out.traits, infinity, memory.leg_length);
         out.response_time = style.response_time;
         out.phase = Phase::Transit;
+        memory.berth_blocked = false;
+        memory.berth_direction = 0;
+        memory.berth_extra = 0.0f;
         out.reason = self.target.status == Status::StaleTarget
                              ? Reason::TargetStale
                              : self.target.status == Status::MissingTarget ? Reason::TargetMissing
@@ -149,6 +153,19 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         aim.acceleration = self.target.acceleration;
         aim.final_leg = true;
     }
+    // A berth behind berths that are taken is flown to round them (berth.h). Not from a
+    // station that is being held, nor toward a stand-off (giveway.h), which is no berth.
+    BerthRoute berth;
+    if (aim.final_leg && !self.give_way.active && !memory.holding) {
+        berth = berth_route(world, agent, aim.position, memory.berth_blocked,
+                            memory.berth_direction);
+    }
+    memory.berth_blocked = berth.blocked;
+    memory.berth_direction = berth.direction;
+    memory.berth_extra = berth.active ? static_cast<float>(berth.remaining - distance) : 0.0f;
+    if (berth.active) {
+        aim.position = berth.aim;
+    }
     const double cruise = cruise_for(world, self, out.traits, aim.speed_cap, memory.leg_length);
     out.cruise = cruise;
 
@@ -160,7 +177,8 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         const Vec3 along = normalized(to_aim);
         const double spacing = self.spacing > 0.0 ? self.spacing : style.spacing;
         const Vec3 lane = out.traits.lane_offset * (0.25 * spacing);
-        if (!(along == Vec3{}) && !(lane == Vec3{})) {
+        // Not on the way round taken berths: that way is laid clear of them as it is.
+        if (!berth.active && !(along == Vec3{}) && !(lane == Vec3{})) {
             const Vec3 shift = lane - along * dot(lane, along);
             aim.position = aim.position + shift;
             to_aim = aim.position - self.point;
@@ -175,7 +193,9 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     if (aim.final_leg) {
         const double settle = 1.0 / style.stiffness;
         const double brake = self.planning.arrival_brake;
-        const double curve = arrival_speed(aim_distance, brake, settle);
+        // On the way round taken berths the curve runs on the whole way that is left.
+        const double curve =
+                arrival_speed(berth.active ? berth.remaining : aim_distance, brake, settle);
         if (curve < cruise) {
             // On the arrival curve. Its own deceleration is fed forward, so the velocity
             // error stays near zero instead of lagging by (response time * deceleration).
@@ -228,6 +248,10 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     if (out.phase == Phase::Transit && out.reason == Reason::None &&
         cruise < self.planning.speed_cap * out.traits.speed_factor) {
         out.reason = Reason::SpeedCap;
+    }
+    if (berth.active) {
+        out.phase = Phase::Detour;
+        out.reason = Reason::Detour;
     }
     out.goal_velocity = velocity;
 

@@ -47,6 +47,7 @@ endif()
 set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/arena.cpp
   ${PROJECT_SOURCE_DIR}/core/src/arrival.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/berth.cpp
   ${PROJECT_SOURCE_DIR}/core/src/candidates.cpp
   ${PROJECT_SOURCE_DIR}/core/src/canonical.cpp
   ${PROJECT_SOURCE_DIR}/core/src/describe.cpp

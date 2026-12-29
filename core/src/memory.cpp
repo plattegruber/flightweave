@@ -83,8 +83,11 @@ void add_agent(detail::Hasher& h, const AgentMemory& a) {
     h.add(a.lateral_axis);
 
     add_word(h, a.has_virtual_slot);
+    add_word(h, a.berth_blocked);
+    add_word(h, a.berth_direction);
     h.add(a.virtual_slot);
     add_word(h, a.waypoint_index);
+    h.add(static_cast<double>(a.berth_extra));
     h.add(a.leg_length);
     add_word(h, a.detour_obstacle);
     h.add(a.detour_normal);

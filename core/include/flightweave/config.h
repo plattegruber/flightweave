@@ -47,6 +47,8 @@ inline constexpr std::size_t max_problems = 32;
 // Layout and meaning of Memory. A Memory with another version is rejected, never reinterpreted.
 // 2: AgentMemory gained the run of steady orders (settling, settled_order, settled_tick).
 // 3: AgentMemory gained last_remaining (in what was padding: the size is unchanged).
-inline constexpr std::uint32_t memory_version = 3;
+// 4: AgentMemory gained berth_blocked, berth_direction and berth_extra, the route round
+//    taken berths (in what was padding: the size is unchanged).
+inline constexpr std::uint32_t memory_version = 4;
 
 }  // namespace flightweave

@@ -626,6 +626,10 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     CHECK(changed([](Memory& m) { m.agents[2].settling = true; }));
     CHECK(changed([](Memory& m) { m.agents[2].settled_order = {0, 1, 0}; }));
     CHECK(changed([](Memory& m) { m.agents[2].settled_tick = 9; }));
+    // The route round taken berths of memory_version 4.
+    CHECK(changed([](Memory& m) { m.agents[2].berth_blocked = true; }));
+    CHECK(changed([](Memory& m) { m.agents[2].berth_direction = 3; }));
+    CHECK(changed([](Memory& m) { m.agents[2].berth_extra = 4.5f; }));
     CHECK(changed([](Memory& m) { m.agents[2].phase = Phase::Transit; }));
     CHECK(changed([](Memory& m) { m.agents[2].status = Status::Valid; }));
     CHECK(changed([](Memory& m) { m.agents[2].reason = Reason::Detour; }));

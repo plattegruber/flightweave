@@ -79,8 +79,18 @@ struct AgentMemory {
 
     // --- Target and route.
     bool has_virtual_slot = false;  // a member without a slot keeps the offset it joined with
+    // The straight line to its berth was closed by taken berths at the last tick (the
+    // hysteresis of that test, and nothing else).
+    bool berth_blocked = false;
+    // 1 + the frame axis (+x -x +y -y +z -z) its berth was to be approached along at the
+    // last tick, 0 for none: the route keeps to it (berth.h).
+    std::uint8_t berth_direction = 0;
     Vec3 virtual_slot{};            // m, frame axes
     std::uint32_t waypoint_index = 0;  // next waypoint of the group's route; only increases
+    // m, how much longer its way round taken berths was than the straight line to its berth
+    // at the last tick; 0 when it was flown straight at it. The stall ladder adds it to what
+    // is left to fly. Only ever compared against metres, so single precision is enough.
+    float berth_extra = 0;
     double leg_length = 0;             // m, longest distance to the target seen on this leg
     Id detour_obstacle = no_id;        // contact being routed round
     Vec3 detour_normal{};              // unit normal of the detour plane; sets the side

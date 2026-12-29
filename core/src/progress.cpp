@@ -182,8 +182,12 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
     const Vec3 to_target = (on_route ? aim->position : agent.target.position) - agent.point;
     const double distance = length(to_target);
 
+    // On the way round taken berths (berth.h) the way is longer than the straight line by
+    // what the preference found at the last tick. A climb out of a block of berths does not
+    // bring the agent nearer to its own, and without this was a stall.
     const double remaining = on_route ? run_to_go(agent, to_target, aim->velocity)
-                                      : path_to_go(agent, to_target);
+                                      : path_to_go(agent, to_target) +
+                                                static_cast<double>(memory.berth_extra);
 
     // A target that was moved. Nothing tells the library that a destination or a slot was
     // given a new value, a frame put somewhere else or given another velocity: a group's
