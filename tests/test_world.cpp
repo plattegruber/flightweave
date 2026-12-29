@@ -10,7 +10,7 @@
 
 #include "flightweave/flightweave.h"
 #include "hashing.h"
-#include "limits.h"
+#include "planning_limits.h"
 #include "membership.h"
 #include "model.h"
 #include "resolve.h"
@@ -531,8 +531,7 @@ TEST_CASE("world: a body that is not flown does not latch a virtual slot", "[wor
 namespace {
 
 // Memory holding the given agents (ascending id) as if committed.
-// (Held in a vector: Memory is too large for the stack. <memory> is avoided on purpose, see
-// the note on core/src/limits.h shadowing <limits.h> in the hand-over.)
+// (Held in a vector: Memory is too large for the stack.)
 std::vector<Memory> remembered(const std::vector<AgentMemory>& agents,
                                    const std::vector<GroupMemory>& groups = {}) {
     std::vector<Memory> holder(1);
@@ -1267,7 +1266,7 @@ TEST_CASE("world: the speed cap is relative to the rest velocity", "[world][limi
 }
 
 TEST_CASE("world: clamping after the speed limit keeps both bounds", "[world][limits]") {
-    // The order limits.h recommends: limit_speed, then clamp_acceleration.
+    // The order planning_limits.h recommends: limit_speed, then clamp_acceleration.
     const Config config;
     Agent agent = make_agent(1, {});
     agent.ability.has_axis_limits = true;

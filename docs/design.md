@@ -135,7 +135,7 @@ Notation: `dt` coordination period (0.05 s). For agent *i*: position **p**, velo
 proxy radius *r*, rest velocity **w**, guided point **p** + R **c**. Fractions `f_*` are in
 `Config::safety`.
 
-### 4.1 Planning limits (`limits.h`)
+### 4.1 Planning limits (`planning_limits.h`)
 
 With scale *s* = `Ability::authority` × the remembered authority scale:
 
@@ -410,7 +410,7 @@ intents, so late arrivals go round it; it still leaves its station for traffic. 
 latches after `hold_time` (2 s) inside the tolerances; the group is `ready` when every
 guided member has arrived.
 
-### 4.11 Execution feedback (`limits.h`)
+### 4.11 Execution feedback (`planning_limits.h`)
 
 On `PilotStatus::Saturated`, on an achieved acceleration below 60 % of what was ordered, or
 on a realised position more than half the tracking tolerance from the planned one, the
@@ -808,7 +808,7 @@ and `arena.h` are read by everyone and changed only by agreement.
 | arena | `arena.cpp` | — |
 | resolve | `resolve.cpp` | canonical, hashing |
 | membership | `membership.cpp` | canonical, hashing |
-| limits | `limits.cpp` | — |
+| limits | `planning_limits.cpp` | — |
 | path | `path.cpp` | — |
 | sweep | `sweep.cpp` | path |
 | sides | `sides.cpp` | hashing |

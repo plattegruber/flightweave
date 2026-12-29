@@ -41,7 +41,7 @@
 #include "diagnostics.h"
 #include "flock.h"
 #include "hashing.h"
-#include "limits.h"
+#include "planning_limits.h"
 #include "membership.h"
 #include "model.h"
 #include "orders.h"

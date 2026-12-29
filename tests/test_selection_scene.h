@@ -13,7 +13,7 @@
 #include "candidates.h"
 #include "detour.h"
 #include "hashing.h"
-#include "limits.h"
+#include "planning_limits.h"
 #include "model.h"
 #include "path.h"
 #include "select.h"
@@ -129,7 +129,7 @@ struct Scene {
         }
     }
 
-    // Planning limits as limits.h defines them, for full authority and no latency.
+    // Planning limits as planning_limits.h defines them, for full authority and no latency.
     Planning planning_of(const Agent& a) const {
         Planning p;
         p.scale = a.ability.authority;

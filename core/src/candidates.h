@@ -1,7 +1,7 @@
 // Internal. The manoeuvres an agent chooses among.
 //
 // Every candidate is an acceleration for one coordination period that the agent can really
-// produce: it is clamped to the attainable acceleration (limits.h) and to the speed cap
+// produce: it is clamped to the attainable acceleration (planning_limits.h) and to the speed cap
 // BEFORE it is evaluated, and nothing is clamped or smoothed afterwards. What is checked is
 // what is ordered. The set is fixed and small; indices are stable and ties go to the lower
 // index, so the choice is deterministic and explainable ("candidate 9, tier 0").

@@ -54,7 +54,7 @@ set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/diagnostics.cpp
   ${PROJECT_SOURCE_DIR}/core/src/flock.cpp
   ${PROJECT_SOURCE_DIR}/core/src/hashing.cpp
-  ${PROJECT_SOURCE_DIR}/core/src/limits.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/planning_limits.cpp
   ${PROJECT_SOURCE_DIR}/core/src/membership.cpp
   ${PROJECT_SOURCE_DIR}/core/src/memory.cpp
   ${PROJECT_SOURCE_DIR}/core/src/orders.cpp

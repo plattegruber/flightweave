@@ -5,7 +5,7 @@
 
 #include "detour.h"
 #include "hashing.h"
-#include "limits.h"
+#include "planning_limits.h"
 #include "path.h"
 
 namespace flightweave::detail {

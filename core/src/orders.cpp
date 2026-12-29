@@ -338,7 +338,7 @@ void commit_plan(const World& world, std::uint32_t agent, const Decision& decisi
                                     : 0.0;
 
     // Where the checked path puts the body one tick from now; next tick's tracking error is
-    // measured against it (limits.h).
+    // measured against it (planning_limits.h).
     const PathState ahead = state_at(world.contingency[agent], world.dt);
     memory.planned_position = ahead.position;
     memory.planned_velocity = ahead.velocity;

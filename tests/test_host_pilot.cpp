@@ -5,13 +5,6 @@
 // the host's own reading of the documented timeline (reference_model), which is tested here
 // first against the comments in guidance.h and pilot.h.
 
-// WORKAROUND, remove once fixed: the test target has core/src on its include path, and the
-// core's own "limits.h" there hides the C header <limits.h> from <climits>, so libstdc++'s
-// <memory> finds no INT_MAX. Defining it first keeps this file building either way.
-#if !defined(INT_MAX) && defined(__INT_MAX__)
-#define INT_MAX __INT_MAX__
-#endif
-
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 

@@ -38,10 +38,7 @@ void shuffle(std::vector<T>& items, Lcg& rng) {
     }
 }
 
-// Memory is a quarter megabyte: keep it off the stack. A minimal owning pointer is used
-// instead of std::unique_ptr because <memory> cannot be included here: tests have core/src
-// on their include path, where the internal limits.h shadows the C header <limits.h>, and
-// libstdc++'s <memory> needs INT_MAX from it.
+// Memory is a quarter megabyte: keep it off the stack.
 class MemoryBox {
 public:
     MemoryBox() : memory_(new Memory{}) {}

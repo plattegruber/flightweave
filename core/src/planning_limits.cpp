@@ -1,7 +1,7 @@
 // Module "limits": what an agent can really do. See limits.h.
 //
 // Every value returned here is at most what Ability promises, times the scale in force.
-#include "limits.h"
+#include "planning_limits.h"
 
 #include <cmath>
 

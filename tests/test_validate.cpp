@@ -91,9 +91,7 @@ World make_world() {
     return w;
 }
 
-// Memory is a quarter megabyte: keep it off the stack. (A one-element vector rather than
-// std::unique_ptr: the tests' include path puts core/src/limits.h in front of the C library's
-// <limits.h>, and libstdc++'s <memory> needs INT_MAX from the real one.)
+// Memory is a quarter megabyte: keep it off the stack.
 class MemoryBox {
 public:
     MemoryBox() : memory_(1) {}

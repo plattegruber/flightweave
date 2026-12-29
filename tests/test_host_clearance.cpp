@@ -1,12 +1,5 @@
 // The independent swept clearance checker, against cases with known answers.
 
-// WORKAROUND, remove once fixed: the test target has core/src on its include path, and the
-// core's own "limits.h" there hides the C header <limits.h> from <climits>, so libstdc++'s
-// <memory> finds no INT_MAX. Defining it first keeps this file building either way.
-#if !defined(INT_MAX) && defined(__INT_MAX__)
-#define INT_MAX __INT_MAX__
-#endif
-
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 

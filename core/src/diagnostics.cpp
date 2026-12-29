@@ -8,7 +8,7 @@
 
 #include <cstddef>
 
-#include "limits.h"
+#include "planning_limits.h"
 
 namespace flightweave::detail {
 
