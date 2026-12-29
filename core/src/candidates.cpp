@@ -90,8 +90,8 @@ Vec3 cap_intent(const Common& c, Vec3 velocity) {
 // What is attainable of a requested acceleration: shortened (never turned) to the planning
 // share of the agent's ability along it, then to the speed cap.
 Vec3 attainable(const Common& c, Vec3 requested) {
-    const Vec3 clamped = clamp_acceleration(*c.me->in, c.me->planning, *c.config, requested,
-                                            c.heading);
+    const Vec3 clamped = sustained_acceleration(*c.me->in, c.me->planning, *c.config, requested,
+                                                c.start_velocity - c.rest, c.dt);
     return limit_speed(clamped, c.start_velocity, c.rest, c.me->planning.speed_cap, c.dt);
 }
 

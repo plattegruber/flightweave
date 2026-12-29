@@ -168,7 +168,7 @@ With scale *s* = `Ability::authority` × the remembered authority scale:
 |---|---|---|
 | speed cap | `speed_fraction` · `max_speed` · *s* | 0.95 · 14 = 13.3 m/s |
 | planning acceleration *a* | `acceleration_fraction` · `max_acceleration` · *s* | 0.90 · 2 = 1.8 m/s² |
-| contingency brake *b* | `contingency_brake_fraction` · `max_braking` · *s* | 0.85 · 2 = 1.7 m/s² |
+| contingency brake *b* | `contingency_brake_fraction` · `max_braking` · *s*; with axis limits the smallest of `max_braking` and the six faces of the box in its place | 0.85 · 2 = 1.7 m/s² |
 | arrival brake *b_arr* | `arrival_brake_fraction` · `max_braking` · *s* | 0.60 · 2 = 1.2 m/s² |
 | latency ticks | ceil((`command_latency` + `snapshot_age`) / dt − 1e-9), at most 4 | 0 |
 
@@ -187,8 +187,26 @@ and *c* = **d**·**h**: `max_acceleration` if *c* ≥ 0, else
 more than the body-axis box allows along **d**. Candidates are shortened to this, never
 turned; the speed limit is applied first and the shortening second, because limiting the
 speed can tilt an acceleration slightly and shortening cannot break the speed bound.
-`Guidance::acceleration_cap` is the larger of the planning acceleration and the fallback
-brake, so the expiry branch always fits under the cap a pilot enforces.
+
+A commit lasts a whole period, and the heading turns during it. For a body that brakes
+harder than it accelerates that matters: braking brings the heading round toward the
+acceleration, and what began as braking at up to `max_braking` ends, past rest, as
+acceleration the body only has `max_acceleration` for. A candidate is therefore shortened
+until it is attainable at the heading the period *ends* with (`sustained_acceleration`:
+along a fixed direction the limit only falls as the heading comes round; found by 20
+bisection steps; an acceleration that ends the period exactly at rest keeps the braking
+limit). For a body with `max_braking` ≤ `max_acceleration` this is the plain clamp, bit for
+bit.
+
+The expiry brake has one magnitude and acts against whatever the velocity is when an order
+runs out, so with a body-axis box it is planned with the smallest face of the box: that is
+attainable in every direction. A strongly lopsided box therefore brakes, and arrives, as
+its weakest axis allows.
+
+`Guidance::acceleration_cap` is the largest of the planning acceleration, the planning
+share of the braking (`acceleration_fraction` · `max_braking` · *s*, which a commit against
+the motion may use) and the fallback brake, so neither a commit nor the expiry branch is
+cut back by a pilot that enforces the cap.
 
 ### 4.2 Targets and the rest velocity (`resolve.h`)
 
@@ -576,7 +594,16 @@ On `PilotStatus::Saturated`, on an achieved acceleration below 60 % of what was 
 on a realised position more than half the tracking tolerance from the planned one (the
 last two are not judged for a Hold plan, whose pilot is allowed the wider hold allowance),
 the remembered authority scale is multiplied by 0.8 (floor 0.25) and the agent reports
-`LimitedAuthority`. After 1 s without such a tick it recovers by 2 % per tick. The scale
+`LimitedAuthority`.
+
+A pilot is not judged for the response time its Ability declares. The acceleration that
+acted during a period belongs to a *run* while it stays within 0.1 · (1 − `achieved_fraction`)
+of the planning acceleration of the order the run began with (Memory: `settled_order`,
+`settled_tick`); a larger change starts a new run. The achieved acceleration of a period is
+compared with its order only if the run began at least `response_time` before the period
+did. The band is small enough that a pilot which has reached any order of the run passes
+the 60 % test against the present one. With `response_time` zero every period is judged, as
+before. After 1 s without such a tick it recovers by 2 % per tick. The scale
 multiplies speed, acceleration and braking limits, so the agent asks for less, brakes
 earlier and flies slower (through the leg cap).
 
@@ -996,8 +1023,17 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 8. **Hold on a jetselect pilot.** The capped tracker is example code that does not exist
    yet; until it is measured, the 0.75 m hold allowance is an assumption.
 9. **Response time is modelled crudely**, as extra hold before the expiry brake. A pilot
-   with a slow thrust response also lags inside the commit; that part is left to the
-   tracking tolerance and the authority feedback.
+   with a slow thrust response also lags inside the commit: the paths that are checked
+   change acceleration at once. That part is left to the tracking tolerance (the plan is
+   re-based on the realised state every tick; a lagging thrust moved the one-tick planned
+   position by at most 1.8 mm in the school flights of section 15) and it is not derated any more
+   (4.11). What is shown on realised trajectories is this: a pilot whose orders take hold
+   four ticks late and whose thrust needs 0, 0.3 or 1.0 s to swing across its range comes to
+   rest, when the orders stop, no further on than the contingency certified at the last
+   tick, and flies among the school with the clearances of section 15. A pilot that waits
+   out the whole response time and then jumps (a pure delay) stops exactly on that
+   contingency; one that brakes sooner stops short of it on the same line, which the checks
+   treat as covered without proving it for every pair.
 10. **Escort stations from bearings.** Two slotless escorts whose bearings are closer than
     the hard spacing cannot both settle; the group never reports ready. Supply slots.
 11. **Detours are one sphere at a time.** Clustered obstacles report `needs_new_route`
@@ -1014,11 +1050,11 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     Every translation unit must agree on the capacity macros; the CMake target exports them.
 15. **MSVC has not been built.** The flags mirror jetselect's (`/W4 /WX /permissive- /GR-
     /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 have compiled the code.
-16. **Braking stronger than acceleration.** `attainable_acceleration` allows up to
-    `max_braking` against any non-zero heading, however slow. An agent with
-    `max_braking > max_acceleration` could be clamped with it through rest for a whole
-    period. The fixtures have equal limits; callers do not yet zero the heading below
-    about *a* · dt.
+16. **Braking stronger than acceleration** is closed (4.1): a candidate is shortened to
+    what lasts the whole period, and the order's cap covers the braking share. What remains
+    is its cost: 20 bisection steps for a candidate of such an agent that would pass rest
+    or turn its heading far within the period, and nothing for anyone else. The body-axis
+    box, in turn, is paid for with a conservative expiry brake (its smallest face).
 17. **No leg-start in Memory.** The first run of a route is reconstructed from the slot
     offset (section 4.3), not from where the leg began.
 18. **The flock terms alone still balance inside the comfort distance.** With the defaults
@@ -1140,7 +1176,7 @@ also stated where it belongs above or in the header named.
 | Change | Where |
 |---|---|
 | `core/src/limits.h` renamed `planning_limits.h` (it hid `<limits.h>` from tests) | build |
-| `Guidance::acceleration_cap` = max(planning acceleration, fallback brake) | `guidance.h`, 4.1 |
+| `Guidance::acceleration_cap` = max(planning acceleration, planning share of the braking, fallback brake) | `guidance.h`, 4.1 |
 | Latency ticks = ceil(x − 1e-9) in planning and in validation | 4.1, `checks.h` |
 | Workspace must cover `max(snapshot agents, previous.agent_count)`; laid out at `bind()` with fixed places | `step.h`, `workspace.h`, section 6 |
 | Canonical problem order has ids after capacity; one report per (problem, entity, id); magnitude ceiling 1e12; strict finiteness; `MemoryAliased` named first | section 2, `validate.h`, `checks.h` |
@@ -1169,9 +1205,11 @@ also stated where it belongs above or in the header named.
 | A01 baseline and crossing registered with ctest by default (label `acceptance`) | section 14, `examples/CMakeLists.txt` |
 | Reference host: `CoreCoordinator` records `step()` wall time and, on request, the `AgentDebug` records; runner option `--debug` | `host/README.md` |
 
+| **After acceptance:** candidates are shortened with `sustained_acceleration`; the expiry brake of a boxed agent is its smallest face; the achieved acceleration is judged per run of steady orders (`AgentMemory::settling`, `settled_order`, `settled_tick`; `memory_version` 2) | 4.1, 4.11, `planning_limits.h`, `memory.h` |
+| An agent without a plan announces its preference as its intent (`first_intent`) | 4.7, `path.h`, `step.cpp` |
+
 Not changed although raised: no leg-start field was added to `AgentMemory` (risk 17); the
-default `max_snapshot_age` stays 0.25 s (section 2 says when it binds); `attainable_acceleration`
-is as specified (risk 16).
+default `max_snapshot_age` stays 0.25 s (section 2 says when it binds).
 
 **A01 flights.** `flightweave_school fixtures/school.json`, reference host at 60 Hz physics
 and 20 Hz coordination, seed 47031, GCC 13 and Clang 18 Release (identical state hashes in
@@ -1213,6 +1251,30 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 |---|---|---|---|---|---|---|---|
 | Compound proxies (4.5) | 30, 54.90 s | 3.182 m | 4.268 m | 4.721 m | −0.750 m | 0.138 m | `25f126c12bc7f6ee` / `fea9e2a42fc63553` (unchanged) |
 | Clean start (`first_intent`) | 30, 54.88 s | 3.105 m; crossing 3.048 m (104, 110; 39.1 s) | 4.249 m | 4.773 m | −1.131 m | 0.138 m; crossing 0.140 m | `47e791267c84e0fa` / `c39d31f54f9aaa63` |
+| Ability (sustained clamp, cap, boxed brake, judged runs) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (Memory gained fields, and they are hashed; the trajectories are the same) |
+
+**Other abilities, flown** (tests `[ability]`; reference pilot at 60 Hz, and for the slow
+agent a test pilot that holds every order back by the declared latency and slews its thrust
+across its whole range in the declared response time). Three defects were found by flying
+and are fixed: the acceleration cap of an agent that brakes harder than it accelerates was
+below its own braking orders (the pilot cut every one back and the agent was derated to its
+floor within eight ticks); a brake carried through rest asked for the braking rate in what
+had become the forward direction (one or two saturated ticks and a derating per reversal);
+and every change of order derated an agent with a response time for the lag it had declared
+(agent 113 with 0.3 s: down to 0.42 of its limits, 20 `LimitedAuthority` ticks, arriving
+6.4 s late; with a carelessly tuned pilot the cascade of deratings ended inside the
+obstacle). A fourth was found by reading: the expiry brake of a boxed agent could exceed
+its box.
+
+| Flight | Result |
+|---|---|
+| One agent at 10 m/s sent to a point behind it; acceleration / braking 2 / 4, 1 / 6, 0.5 / 16 m/s² | no saturated tick, scale 1.0, tracking error of moving orders ≤ 1e-6 m, peak acceleration 0.9 × braking, settles |
+| The same with 2 / 1 m/s², from 5 m/s | the same; takes 5.56 s or more to reverse |
+| Three-way crossing at one point, first agent in turn: school drone, 2 / 4, 2 / 1, boxed (+X 2, −X 1, ±Y 2, ±Z 0.8), latency 4 ticks with response 0.3 s, and with 1.0 s | every order `Valid`, no saturation, scale 1.0, all settle; smallest swept gaps 4.497, 2.972, 4.811, 4.806, 4.422, 4.885 m |
+| Boxed agent climbing diagonally at cruise speed, then no more orders | flies its expiry brake (0.68 m/s²) to rest without saturating, tracking error ≤ 1e-6 m |
+| Latency 4 ticks, response 0, 0.3, 1.0 s, cruising, then no more orders | at rest no further on than the certified contingency, and not short of it by more than speed × response |
+| School (A01 baseline and crossing) with agent 113 at latency 4 ticks and response 0.3 s | acceptance passes; 30 of 30 by 54.88 s; smallest gap 3.108 m, obstacle 4.244 m, intruder 4.753 m; every status `Valid`; 113 arrives at 53.97 s |
+| School with 104 slow, 107 at half the brake, 113 at twice the brake, 119 boxed, 125 at 1 / 3 m/s² (scene limit 4 m/s², each agent held to its own) | acceptance passes; 30 of 30, last (the boxed one) at 73.13 s; smallest gap 3.078 m, obstacle 4.266 m, intruder 4.635 m; no saturation, no derating; 113 peaks at 3.22 m/s² |
 
 Two defects of the first flight were not traced to a line and are recorded as such: the
 tracking error above the 0.25 m tolerance (0.39 m, then 0.31 m and 0.50 m in flights 2 and

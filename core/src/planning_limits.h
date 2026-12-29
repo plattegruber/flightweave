@@ -21,10 +21,19 @@ namespace flightweave::detail {
 //     has_achieved_acceleration and the last order asked for more than 0.2 of the planning
 //       acceleration and |achieved| < achieved_fraction * |ordered| (the order being the
 //       schedule entry of the period that just ended; never judged for a Hold plan or once
-//       the schedule has run out), or
+//       the schedule has run out, and not before the order has been steady for
+//       Ability::response_time: see below), or
 //     tracking_error > Safety::tracking_tolerance / 2.
 //   otherwise, once recovery_delay has passed since derated_tick, authority_scale is
 //     multiplied by recovery_rate per elapsed tick, up to 1.
+// A pilot is not judged for the response time its Ability declares. The acceleration that
+// acted during a period is "steady" while it stays within 0.1 * (1 - achieved_fraction) of
+// the planning acceleration of the one the run of orders settled on (Memory: settled_order,
+// since settled_tick); a larger change starts a new run. The achieved acceleration of a
+// period is compared with its order only if the run began at least response_time before
+// that period did. The band is chosen so that a pilot which has reached any order of the run
+// still passes: it is then within two bands of the present order, which asks for at least
+// 0.2 of the planning acceleration. With response_time zero every order is judged, as before.
 // Returns true if it derated on this tick (Status::LimitedAuthority).
 bool update_authority(const AgentView& agent, AgentMemory& memory, const Config& config,
                       Tick tick, std::uint32_t elapsed_ticks, double dt);
@@ -32,7 +41,10 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
 // Planning limits for this tick. With s = Ability::authority * memory.authority_scale:
 //   speed_cap         = Safety::speed_fraction * max_speed * s
 //   acceleration      = Safety::acceleration_fraction * max_acceleration * s
-//   contingency_brake = Safety::contingency_brake_fraction * max_braking * s, and no more
+//   contingency_brake = Safety::contingency_brake_fraction * max_braking * s (with
+//                       Ability::has_axis_limits: the smallest of max_braking and the six
+//                       faces of the box in its place, because the expiry brake acts against
+//                       whatever the velocity is then and has one magnitude), and no more
 //                       than v^2 / (2 * stopping_distance) when the pilot reported a stopping
 //                       distance (> 0) for the present speed v relative to the rest velocity;
 //                       that reduction stops at Authority::floor of the nominal value, so the
@@ -59,6 +71,22 @@ double attainable_acceleration(const Agent& agent, double scale, Vec3 direction,
 // attainable along it.
 Vec3 clamp_acceleration(const Agent& agent, const Planning& planning, const Config& config,
                         Vec3 acceleration, Vec3 heading);
+
+// `acceleration` shortened, never turned, until the body can keep it up for a whole period
+// `dt` starting at `relative_velocity` (velocity minus rest velocity): never more than
+// clamp_acceleration allows at the start, and no more than is attainable along it at the
+// heading the body has at any later instant of the period.
+//
+// The two differ only for a body that brakes harder than it accelerates. Braking turns the
+// heading toward the acceleration, and what was braking at up to max_braking ends as
+// acceleration, limited to max_acceleration: a request against a slow motion would be carried
+// through rest and out the other side at a rate the body does not have. Along a fixed
+// direction the limit only falls as the heading comes round, so the condition is the one at
+// the end of the period; the largest acceleration that meets it is found by bisection
+// (20 steps, + - * / sqrt only). An acceleration that ends the period exactly at rest has
+// been braking all the way and keeps the braking limit.
+Vec3 sustained_acceleration(const Agent& agent, const Planning& planning, const Config& config,
+                            Vec3 acceleration, Vec3 relative_velocity, double dt);
 
 // `acceleration` with as much removed as is needed for |velocity + acceleration * dt -
 // rest_velocity| <= speed_cap: the component that raises the relative speed is scaled back.

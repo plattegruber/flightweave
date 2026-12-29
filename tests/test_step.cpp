@@ -652,7 +652,8 @@ TEST_CASE("step: skipped ticks are accepted", "[step]") {
     CHECK(f.agents[0].position.y > 150);
 }
 
-TEST_CASE("step: the acceleration cap covers the expiry brake", "[step]") {
+TEST_CASE("step: the acceleration cap covers the expiry brake and the braking share",
+          "[step]") {
     Flight f;
     Agent strong_brake = traveller(1, Vec3{0, 0, 0}, Vec3{0, 100, 0});
     strong_brake.ability.max_braking = 4.0;  // brakes harder than it accelerates
@@ -661,7 +662,10 @@ TEST_CASE("step: the acceleration cap covers the expiry brake", "[step]") {
     f.bind();
     REQUIRE(f.advance().committed);
     CHECK(f.orders[0].fallback_brake == Catch::Approx(0.85 * 4.0));
-    CHECK(f.orders[0].acceleration_cap == Catch::Approx(0.85 * 4.0));
+    // A commit against the motion may use the planning share of the braking, 0.9 * 4, which
+    // is more than the expiry brake: the cap has to cover it, or a pilot that enforces the
+    // cap cuts the order back and reports saturation on every braking tick.
+    CHECK(f.orders[0].acceleration_cap == Catch::Approx(0.9 * 4.0));
     CHECK(length(f.orders[0].acceleration) <= 0.9 * 2.0 * (1 + 1e-9));
     CHECK(f.orders[1].fallback_brake == Catch::Approx(0.85 * 2.0));
     CHECK(f.orders[1].acceleration_cap == Catch::Approx(0.9 * 2.0));

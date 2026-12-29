@@ -45,6 +45,7 @@ inline constexpr std::size_t max_latency_ticks = 4;
 inline constexpr std::size_t max_problems = 32;
 
 // Layout and meaning of Memory. A Memory with another version is rejected, never reinterpreted.
-inline constexpr std::uint32_t memory_version = 1;
+// 2: AgentMemory gained the run of steady orders (settling, settled_order, settled_tick).
+inline constexpr std::uint32_t memory_version = 2;
 
 }  // namespace flightweave

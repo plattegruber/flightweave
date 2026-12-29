@@ -96,16 +96,29 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
     memory.tracking_error = tracking_error;
 
     bool derate = in.feedback.status == PilotStatus::Saturated;
-    if (!derate && in.feedback.has_achieved_acceleration) {
-        Vec3 ordered{};
-        if (last_ordered(memory, tick, ordered)) {
+    Vec3 ordered{};
+    if (last_ordered(memory, tick, ordered)) {
+        const double planning = config.safety.acceleration_fraction *
+                                in.ability.max_acceleration * in.ability.authority * scale;
+        // The run of orders this one belongs to (planning_limits.h). The period that just
+        // ended began at tick - 1.
+        const double band = 0.1 * (1.0 - clamp(policy.achieved_fraction, 0.0, 1.0)) * planning;
+        if (!memory.settling || memory.settled_tick >= tick ||
+            !(length(ordered - memory.settled_order) <= band)) {
+            memory.settling = true;
+            memory.settled_order = ordered;
+            memory.settled_tick = tick - 1;
+        }
+        const double steady_for = static_cast<double>(tick - 1 - memory.settled_tick) * dt;
+        const bool settled = steady_for >= in.ability.response_time - 1e-9;
+        if (!derate && settled && in.feedback.has_achieved_acceleration) {
             // Small orders are not judged: the ratio is noise there.
-            const double planning = config.safety.acceleration_fraction *
-                                    in.ability.max_acceleration * in.ability.authority * scale;
             const double asked = length(ordered);
             const double achieved = length(in.feedback.achieved_acceleration);
             derate = asked > 0.2 * planning && achieved < policy.achieved_fraction * asked;
         }
+    } else {
+        memory.settling = false;  // a Hold, or nothing ordered: the next order starts a run
     }
     if (!derate) {
         derate = tracking_error > config.safety.tracking_tolerance / 2.0;
@@ -148,7 +161,21 @@ Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Co
     planning.scale = scale;
     planning.speed_cap = safety.speed_fraction * ability.max_speed * scale;
     planning.acceleration = safety.acceleration_fraction * ability.max_acceleration * scale;
-    planning.contingency_brake = safety.contingency_brake_fraction * ability.max_braking * scale;
+    // The expiry brake has one magnitude and acts against whatever the velocity is when the
+    // order runs out. With a body-axis box that is only attainable in every direction if it
+    // fits inside the box: the smallest face bounds it.
+    double braking = ability.max_braking;
+    if (ability.has_axis_limits) {
+        const double faces[6] = {ability.axis_positive.x, ability.axis_positive.y,
+                                 ability.axis_positive.z, ability.axis_negative.x,
+                                 ability.axis_negative.y, ability.axis_negative.z};
+        for (const double face : faces) {
+            if (face < braking) {
+                braking = face;
+            }
+        }
+    }
+    planning.contingency_brake = safety.contingency_brake_fraction * braking * scale;
 
     if (agent.feedback.has_stopping_distance && agent.feedback.stopping_distance > 0) {
         // A stop from speed v over distance d is a mean deceleration of v^2 / (2 d). If the
@@ -159,7 +186,7 @@ Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Co
         // positive, which every brake-out time (speed / brake) relies on.
         const double shown = length_squared(velocity_relative_to_rest) /
                              (2.0 * agent.feedback.stopping_distance);
-        const double least = safety.contingency_brake_fraction * ability.max_braking *
+        const double least = safety.contingency_brake_fraction * braking *
                              clamp(ability.authority, 0.0, 1.0) * floor;
         double limited = planning.contingency_brake;
         if (shown < limited) {
@@ -263,6 +290,47 @@ Vec3 clamp_acceleration(const Agent& agent, const Planning& planning, const Conf
     }
     // Shortened along its own direction, never turned.
     return acceleration * (limit / size);
+}
+
+Vec3 sustained_acceleration(const Agent& agent, const Planning& planning, const Config& config,
+                            Vec3 acceleration, Vec3 relative_velocity, double dt) {
+    const Vec3 clamped = clamp_acceleration(agent, planning, config, acceleration,
+                                            normalized(relative_velocity));
+    const double fraction = config.safety.acceleration_fraction;
+    const double size = length(clamped);
+    // Not above what the body has in a direction that does not oppose its motion: nothing
+    // a change of heading could take away. This is every request of a body that does not
+    // brake harder than it accelerates.
+    const double forward = fraction * agent.ability.max_acceleration * planning.scale;
+    if (!(size > forward) || !(dt > 0)) {
+        return clamped;
+    }
+    const Vec3 direction = clamped * (1.0 / size);
+    const double speed = length(relative_velocity);
+    // Can `rate` along `direction` be kept up to the end of the period?
+    const auto lasting = [&](double rate) {
+        const Vec3 end = relative_velocity + direction * (rate * dt);
+        if (length(end) <= 1e-9 * speed) {
+            return true;  // at rest exactly at the end: it braked all the way
+        }
+        return rate <= fraction * attainable_acceleration(agent, planning.scale, direction, end);
+    };
+    if (lasting(size)) {
+        return clamped;
+    }
+    // `forward` lasts whatever the heading does unless the box forbids it, and the box was
+    // applied by the clamp already; `size` does not last.
+    double low = forward;
+    double high = size;
+    for (int k = 0; k < 20; ++k) {
+        const double middle = 0.5 * (low + high);
+        if (lasting(middle)) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return direction * low;
 }
 
 Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double speed_cap,

@@ -102,6 +102,9 @@ void add_agent(detail::Hasher& h, const AgentMemory& a) {
     h.add(a.tracking_error);
     add_word(h, a.derated);
     add_word(h, a.derated_tick);
+    add_word(h, a.settling);
+    h.add(a.settled_order);
+    add_word(h, a.settled_tick);
 
     add_word(h, a.phase);
     add_word(h, a.status);

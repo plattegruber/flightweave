@@ -103,6 +103,11 @@ struct AgentMemory {
     double tracking_error = 0;     // m, realised vs planned position at the last tick
     bool derated = false;          // the scale has been lowered at least once ...
     Tick derated_tick = 0;         // ... most recently at this tick
+    // The run of steady orders the achieved acceleration is judged against (a pilot is given
+    // Ability::response_time to reach a new one).
+    bool settling = false;         // an order was in force over the last period
+    Vec3 settled_order{};          // m/s^2, the order the present run began with
+    Tick settled_tick = 0;         // the tick at which that order began to act
 
     Phase phase = Phase::Inactive;
     Status status = Status::NoControl;

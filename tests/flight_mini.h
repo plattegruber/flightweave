@@ -54,6 +54,9 @@ struct World {
     std::vector<flightweave::ProxySphere> spheres;
     flightweave::Config config{};
     std::uint64_t seed = 47031;
+    // true: no further coordination tick. The pilots fly on under the orders they have (and
+    // the orders still on their way), which then expire.
+    bool silent = false;
     // A pilot for the agent with this index; empty: fwhost::ReferencePilot.
     std::function<std::unique_ptr<fwhost::Pilot>(std::size_t)> pilot_factory;
 
@@ -63,6 +66,12 @@ struct World {
     std::vector<std::vector<flightweave::Guidance>> orders;  // [coordination tick][agent]
     std::vector<flightweave::Result> results;
     std::uint64_t rejected = 0;
+    // Per agent: physics ticks on which its pilot reported saturation, the largest distance
+    // its pilot reported between the body and the reference motion of a moving order, and the
+    // lowest authority scale the library remembered for it.
+    std::vector<std::uint64_t> saturated_ticks;
+    std::vector<double> tracking_error;
+    std::vector<double> lowest_scale;
 
     // --- Running ---------------------------------------------------------------------------
 
@@ -94,6 +103,9 @@ struct World {
         }
         velocity_at_coordination_.assign(agents.size(), Vec3{});
         saturated_.assign(agents.size(), 0);
+        saturated_ticks.assign(agents.size(), 0);
+        tracking_error.assign(agents.size(), 0.0);
+        lowest_scale.assign(agents.size(), 1.0);
         tick_ = 0;
         coordination_ = 0;
         record();
@@ -114,7 +126,7 @@ struct World {
     void step() {
         const double h = 1.0 / physics_hz;
         const double dt = 1.0 / coordination_hz;
-        if (tick_ % ratio == 0) {
+        if (tick_ % ratio == 0 && !silent) {
             coordinate(dt);
         }
         for (std::size_t i = 0; i < agents.size(); ++i) {
@@ -132,6 +144,10 @@ struct World {
             const fwhost::PilotOutput out = pilots_[i]->advance(input, bodies_[i]);
             if (out.saturated) {
                 saturated_[i] = 1;
+                ++saturated_ticks[i];
+            }
+            if (has_order_[i] != 0 && in_force_[i].kind != flightweave::OrderKind::Hold) {
+                tracking_error[i] = std::max(tracking_error[i], out.tracking_error);
             }
         }
         for (flightweave::Contact& contact : contacts) {
@@ -336,6 +352,12 @@ private:
         if (result.committed) {
             std::swap(previous_, next_);
             for (std::size_t i = 0; i < agents.size(); ++i) {
+                for (std::uint32_t k = 0; k < previous_->agent_count; ++k) {
+                    if (previous_->agents[k].id == agents[i].id) {
+                        lowest_scale[i] =
+                                std::min(lowest_scale[i], previous_->agents[k].authority_scale);
+                    }
+                }
                 for (const flightweave::Guidance& order : output_) {
                     if (order.id == agents[i].id) {
                         in_force_[i] = order;

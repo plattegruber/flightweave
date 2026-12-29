@@ -176,11 +176,19 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     order.speed_cap = preference.cruise;
     order.rest_velocity = chosen.rest_velocity;
     order.fallback_brake = keep ? memory.fallback_brake : self.planning.contingency_brake;
-    // The cap covers the expiry branch too: an agent that brakes harder than it accelerates
-    // must be allowed its certified brake by a pilot that enforces the cap.
-    order.acceleration_cap = self.planning.acceleration > order.fallback_brake
-                                     ? self.planning.acceleration
-                                     : order.fallback_brake;
+    // The cap is the most this order can ask of the pilot: the planning acceleration, the
+    // planning share of the braking (a commit against the motion may use it, and for an
+    // agent that brakes harder than it accelerates that is more than either of the others),
+    // and the expiry brake.
+    const double braking_share = config.safety.acceleration_fraction *
+                                 self.in->ability.max_braking * self.planning.scale;
+    order.acceleration_cap = self.planning.acceleration;
+    if (braking_share > order.acceleration_cap) {
+        order.acceleration_cap = braking_share;
+    }
+    if (order.fallback_brake > order.acceleration_cap) {
+        order.acceleration_cap = order.fallback_brake;
+    }
     order.issued_tick = world.tick;
     // A Stop is the expiry branch from second 0. Its brake tick may lie in the past (keep
     // after expiry); the order never claims a validity that ends before it was issued.

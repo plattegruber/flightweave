@@ -73,8 +73,9 @@ struct Guidance {
     double speed_cap = 0;
     // m/s^2. The pilot must not exceed this. jetselect has no acceleration limit of its own,
     // so a jetselect pilot enforces it by following the reference motion, not a far setpoint.
-    // It is the larger of the planning acceleration and fallback_brake, so the expiry branch
-    // always fits under it; `acceleration` itself never exceeds the planning acceleration.
+    // It is the largest of the planning acceleration, the planning share of the braking (a
+    // commit against the motion may use it) and fallback_brake, so neither `acceleration`
+    // nor the expiry branch ever exceeds it.
     double acceleration_cap = 0;
     // m/s and m/s^2. The expiry branch; see the timeline above.
     Vec3 rest_velocity{};

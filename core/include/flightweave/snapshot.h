@@ -60,12 +60,14 @@ struct Ability {
     double max_braking = 0;
     // Optional direction-dependent limits: an axis-aligned box in body axes, in m/s^2, as
     // magnitudes along +X, +Y, +Z and -X, -Y, -Z. When set, a request is limited by the box
-    // (at the snapshot orientation) as well as by the two values above. All six must be > 0.
+    // (at the snapshot orientation) as well as by the two values above, and the expiry brake,
+    // which may have to act in any direction, by its smallest face. All six must be > 0.
     bool has_axis_limits = false;
     Vec3 axis_positive{};
     Vec3 axis_negative{};
     // s, >= 0. Turn response: how long the pilot takes to swing its thrust to a new demand.
-    // Planned as a delay before the braking of every contingency.
+    // Planned as a delay before the braking of every contingency, and allowed for before an
+    // achieved acceleration is compared with a changed order (Feedback).
     double response_time = 0;
     // s, >= 0. Wake-up latency from issuing an order to thrust changing. Planned in whole
     // coordination ticks, rounded up together with Clock::snapshot_age; at most
