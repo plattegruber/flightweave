@@ -725,6 +725,27 @@ choice). The first school flight had one, at the berths; its cause was intents t
 on through their berths (sections 4.4 and 15), and with intents that stop the A01 flights
 have no `Waiting` tick at all. Gridlock is detected and reported, not solved.
 
+**A target that is moved** starts a new record. Nothing tells the library that a
+destination or a slot was given a new value, or a frame put somewhere else or given another
+velocity: `Group::revision` need not change for it ("a target that merely moves does not
+need a bump") and an agent without a group has none. As first written the record stood, so
+an agent that had reached (100, 0, 0) and was sent on to (100, 400, 0) had "made no
+progress" against a record of centimetres for the whole flight there: `Waiting` on 260
+ticks and `Blocked` with `host_assist` on 367, in open space at cruise; a formation member
+whose slot was put 300 m away, `Blocked` on 310. What is left to fly can only grow so fast
+by flying: with **w** the relative velocity, *a* the largest relative acceleration (the
+agent's limits plus the target's feedforward) and |d**w**| ≤ *a* d*t*, by at most
+
+    |w| dt + a dt²/2 + (3 |w| |dw| + |dw|²) / b        (+ progress_epsilon)
+
+in one tick (about 4 m at 12 m/s for the 2 m/s² drone at 20 Hz, 0.51 m at rest). When it has
+grown by more than that since the last tick (`AgentMemory::last_remaining`), the target is
+not where or what it was, and the record is dropped exactly as on a new leg; the route
+position and the leg length stay. A jump below the bound is not noticed, and is flown off
+in less time than the ladder's first step. The same rule sees a body that is displaced
+that far in one tick, which is as much a new situation. An agent that is really shut in
+climbs the ladder as before (test `[retarget]`).
+
 **On a route** the measure is taken against the waypoint of the run in progress
 (`route_peek`), and reaching it starts a new record. As first written it was always taken
 against the group's final target, so a run that does not lead toward that target was a
@@ -1726,6 +1747,7 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 | Ability (sustained clamp, cap, boxed brake, judged runs) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (Memory gained fields, and they are hashed; the trajectories are the same) |
 | The stop that is the closer call (check F, 4.7) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged) |
 | After the merge: one translation unit; a stalled order names what its preference ran into (4.9) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged: A01 has no stalled tick) |
+| A moved target starts a new progress record (4.9) | as above, figure for figure | | | | | | `8932221f9d40bbc9` / `b7e091b62108c326` (Memory gained `last_remaining`, and it is hashed; the orders are the same, tick for tick) |
 
 **A late intruder** (section 9, "Other schedules"; tests `[crossing]`). Found by flying the
 crossing with the intruder's schedule shifted, not by A01: at +2.5 s to +6 s agent 106
@@ -1873,7 +1895,7 @@ for figure: the JetSelect flight follows the reference flight, whichever core fl
 | Impulse, propellant, all bodies | 5.076e+06 N s, 1208.52 kg | 5.103e+06 N s, 1215.04 kg | | 5.082e+06 N s, 1209.92 kg; 5.088e+06 N s, 1211.40 kg |
 | `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | | 0, 0, 0; 0, 0, 0 |
 | Status counts | valid 32,940 | valid 32,940 | | valid 32,940; the same |
-| State hash | `cc922b192f6c9e55` | `ae99f635ba844751` | | `b122aa4a3ca87925`; `38002d21c670b597` |
+| State hash | `6b0c6673bd557f18` | `8bc71ac2160b5721` | | `b122aa4a3ca87925`; `38002d21c670b597` |
 
 The nominal intruder would have hit the JetSelect baseline (gap -1.131 m at agent 106;
 -0.750 m in the first flights), so the nominal crossing run is the avoidance run and no
@@ -1992,8 +2014,8 @@ schedule moved by 32.667 s to be abeam of agent 107.
 School minimum swept gap 3.106 m (agents 106 and 112, 23.75 s) and 4.242 m to the obstacle
 in every A02 flight; 4.746 m to the intruder (agent 111) in the crossing; all 58,740 orders
 of each flight `Valid`; no tier 3 or 4 decision; no agent that had arrived moved more than
-0.054 m from its berth afterwards; state hashes `3b6820c3d1bfee20` (baseline) and
-`940b56bbd3a25b55` (crossing). The prediction of section 10 was 93 s; it took 97.9 s. Baseline
+0.054 m from its berth afterwards; state hashes `7a9685b687aed5c9` (baseline) and
+`965710f620a62f2b` (crossing). The prediction of section 10 was 93 s; it took 97.9 s. Baseline
 and crossing give agent 107 the same path to the millimetre: by the time it reaches the
 intruder's track the intruder is long gone. With the schedule moved to meet it the intruder
 passes 4.709 m from agent 107, which is where its track lies from that agent's path, and
@@ -2006,12 +2028,12 @@ neighbour 107 has to go round, is the last of them).
 
 | Scene | min swept gap | at | arrived (both, or the one controlled) | state hash |
 |---|---|---|---|---|
-| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `3e208fd0c8df45db` |
-| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `fd3c94936bc85bed` |
-| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `ace6f19a9cbd2b68` |
-| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `f7e4f87af0cbee8d` |
-| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `ace4f603d4efadaa` |
-| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `7f33bcf25327c325` |
+| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `5a185f79bba55bff` |
+| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `f51510d387d26323` |
+| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `a79690e670643686` |
+| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `0d16ad4895b5e0cf` |
+| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `8a9e351fb3d432fc` |
+| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `4ad50f445601d0a7` |
 
 An agent alone flies the leg in 27.767 s, so the encounter costs 0.13 s at most. Every scene
 is flown twice and once with the input arrays shuffled every tick: state hashes at every
@@ -2055,7 +2077,7 @@ formation. 120 s, 12 agents, 2,400 coordination ticks, none rejected.
 | Arrival | 12 of 12 on their final stations, the last (an escort recalled at 65 s) at 99.4 s |
 | Moving home | all six on station at the end (errors below 1e-4 m), at 6.000 m/s in the reference frame, `Hold` anchored to contact 900 with target and rest velocity the leader's |
 | Status | 28,785 `Valid`, 15 `LimitedAuthority`; no `Waiting`, `Blocked` or conflict |
-| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `07eb5923740ff880`) |
+| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `f7a01896c08a6e2d`) |
 
 Notes. `Ability::max_speed` is a cap relative to the rest velocity (`snapshot.h`): the
 15.26 m/s in the reference frame is agent 202 on its way to a target that is itself under
@@ -2068,7 +2090,7 @@ motion the library may take as certain. Not flown: a `Traffic`-kind or agent lea
 rotating frame, slotless escorts, a track without a body.
 
 *A05*, on the A01 baseline (3,294 physics ticks, 1,098 coordination ticks, hash
-`0f2ac60d42fd12a9`).
+`8932221f9d40bbc9`).
 
 | Check | Result |
 |---|---|

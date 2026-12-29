@@ -236,9 +236,24 @@ TEST_CASE("stall: the ladder climbs at the configured times and resets on progre
         CHECK(update_stall(a, m, s.config, 441, dt) == 1);
     }
     SECTION("drifting away is not progress and does not move the record") {
-        a.point = a.position - Vec3{0, 30, 0};
-        CHECK(update_stall(a, m, s.config, 401, dt) == 4);
+        // 30 m, at 0.4 m a tick: no more than a body can drift.
+        for (Tick tick = 401; tick <= 475; ++tick) {
+            a.point = a.position - Vec3{0, 0.4 * static_cast<double>(tick - 400), 0};
+            REQUIRE(update_stall(a, m, s.config, tick, dt) == 4);
+        }
+        CHECK(length(a.point - a.position) == Approx(30.0));
+        CHECK(m.progress_tick == 100);
         CHECK(m.best_remaining == Approx(500.0));
+    }
+    SECTION("30 m further in one tick: the target was moved, and the record starts afresh") {
+        // Nothing flies 30 m in a twentieth of a second. Whichever of the two was put
+        // somewhere else, the record against the old place says nothing about the new one.
+        a.point = a.position - Vec3{0, 30, 0};
+        CHECK(update_stall(a, m, s.config, 401, dt) == 0);
+        CHECK(m.progress_tick == 401);
+        CHECK(m.best_remaining == Approx(530.0));
+        CHECK(run_stall(a, m, s.config, 402, 440) == 0);
+        CHECK(update_stall(a, m, s.config, 441, dt) == 1);
     }
 }
 
@@ -259,10 +274,12 @@ TEST_CASE("stall: an agent within epsilon of its target is never stalled", "[pro
     CHECK(m.progress_tick == 600);
     CHECK(m.best_remaining == Approx(0.45));
 
-    // Pushed out beyond epsilon it can stall again, measured from the push.
+    // Pushed out beyond epsilon it can stall again, measured from the push: 1.55 m in one
+    // tick at no speed is more than flying accounts for, so the 2 s count from the tick that
+    // saw it (601), not from the last tick inside (600).
     a.point = a.target.position - Vec3{0, 2.0, 0};
-    CHECK(run_stall(a, m, s.config, 601, 639) == 0);
-    CHECK(update_stall(a, m, s.config, 640, dt) == 1);
+    CHECK(run_stall(a, m, s.config, 601, 640) == 0);
+    CHECK(update_stall(a, m, s.config, 641, dt) == 1);
     // Back inside ends it.
     a.point = a.target.position - Vec3{0, 0.3, 0};
     CHECK(update_stall(a, m, s.config, 641, dt) == 0);

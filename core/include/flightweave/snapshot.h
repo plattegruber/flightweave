@@ -138,10 +138,14 @@ struct Agent {
 
     // Slot or berth: m, offset from the group frame origin, in the frame's axes. Without a
     // slot a member keeps the offset it had when it joined (see Group).
+    // A slot may be given a new value at any time, with or without a new Group::revision:
+    // the member flies to the new one, and a jump of more than it could have flown in a tick
+    // starts its progress record (Waiting / Blocked timing) afresh.
     bool has_slot = false;
     Vec3 slot{};
     // Fixed destination in the reference frame for an agent WITHOUT a group: m. An ungrouped
     // Active agent with no destination coasts under protection (Reason::NoGoal).
+    // It may be given a new value at any time, on the same terms as a slot.
     bool has_destination = false;
     Vec3 destination{};
 
@@ -214,7 +218,9 @@ struct Group {
     // Bump when the group is given a new destination or leader. Members then start a new leg:
     // route position, progress and arrival latches reset; passing sides, authority and the
     // committed plan are kept, so motion stays continuous. A target that merely moves does
-    // not need a bump.
+    // not need a bump, and neither does one that is put somewhere else (a frame, slot or
+    // destination that jumps): progress is then measured afresh, and the route position is
+    // kept. Bump it to fly the route again from its first waypoint.
     std::uint32_t revision = 0;
 };
 

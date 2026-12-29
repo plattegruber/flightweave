@@ -25,6 +25,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "flightweave/config.h"
@@ -89,6 +90,10 @@ struct AgentMemory {
     Tick progress_tick = 0;            // when best_remaining last improved
     std::uint8_t stall_stage = 0;      // 0 none, 1 waiting, 2 sidestep, 3 flipped, 4 blocked
     bool has_flipped = false;
+    // m, what it had left to fly at the last tick; infinity: not measured then. Only ever
+    // compared with the next tick's value to notice a target that was moved (progress.h),
+    // against a bound of centimetres or more, so single precision is enough.
+    float last_remaining = std::numeric_limits<float>::infinity();
     Tick flip_tick = 0;
     Entity limiter_kind = Entity::None;  // what limited the last choice
     Id limiter_id = no_id;

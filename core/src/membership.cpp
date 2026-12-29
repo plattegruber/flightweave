@@ -73,6 +73,7 @@ void begin_leg(AgentMemory& memory) {
     // Progress and the stall ladder. best_remaining = infinity makes the first distance seen
     // on the new leg count as progress, which also restarts progress_tick.
     memory.best_remaining = infinity;
+    memory.last_remaining = AgentMemory{}.last_remaining;
     memory.progress_tick = 0;
     memory.stall_stage = 0;
     memory.has_flipped = false;

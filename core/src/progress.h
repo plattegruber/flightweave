@@ -28,6 +28,11 @@ namespace flightweave::detail {
 // through its target at speed does not leave a record it cannot improve on.
 // An agent that is holding, has no goal or no valid target never stalls, and its
 // best_remaining is forgotten: it starts afresh from wherever it is when it flies again.
+// So does one whose target was moved: when what is left to fly has grown since the last tick
+// (memory.last_remaining) by more than the agent's and the target's own motion can account
+// for (largest_growth in progress.cpp: about |w| dt + 3 |w| a dt / b), the target was given
+// a new place or velocity, and the record against the old one is dropped. A jump smaller
+// than that bound (a few metres at cruise) is not noticed and needs no new record.
 // Without progress for t seconds ((tick - progress_tick) * dt):
 //   t >= waiting_after   stage 1: Status::Waiting, Reason::Stalled
 //   t >= sidestep_after  stage 2: the preference gains a sidestep (stall_sidestep)

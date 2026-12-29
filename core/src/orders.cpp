@@ -375,6 +375,7 @@ void clear_plan(AgentMemory& memory) {
     // It is not being flown toward anything: no stall to time, no station kept. The flip
     // record stays, so the cooldown still holds if control comes back.
     memory.best_remaining = blank.best_remaining;
+    memory.last_remaining = blank.last_remaining;
     memory.progress_tick = blank.progress_tick;
     memory.stall_stage = 0;
     memory.limiter_kind = Entity::None;

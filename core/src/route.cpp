@@ -152,6 +152,7 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
         // progress.h): a waypoint reached is progress, and the measure starts afresh against
         // the next aim.
         memory.best_remaining = infinity;
+        memory.last_remaining = AgentMemory{}.last_remaining;
         if (index >= count) {
             return target_aim(agent);
         }

@@ -117,6 +117,46 @@ double run_to_go(const AgentView& agent, Vec3 to_aim, Vec3 aim_velocity) {
     return away > 0 ? distance + away * away / brake : distance;
 }
 
+// The most that what is left to fly can grow in one tick of `dt` through the motion of the
+// agent and of its target, as opposed to the target being put somewhere else. With w the
+// relative velocity, a the largest relative acceleration (the agent's own limits plus the
+// target's feedforward) and b the arrival brake, over one tick |dr| <= |w| dt + a dt^2 / 2
+// and |dw| <= a dt, and
+//   path_to_go = s + |r - s unit(w)|, s = |w|^2 / 2b:
+//       ds <= (|w| |dw| + |dw|^2 / 2) / b,  s |d unit(w)| <= |w| |dw| / 2b
+//       growth <= |dr| + 2 ds + s |d unit(w)| <= |dr| + (2.5 |w| |dw| + |dw|^2) / b
+//   run_to_go = d + u^2 / b, u = the part of w away from the aim (at distance d):
+//       du <= |dw| + |w| |dr| / d
+//       growth <= |dr| + (2 |w| du + du^2) / b
+// taken with 3 for 2.5 and one progress_epsilon on top. Within a few |dr| of a waypoint the
+// second bound is as large as the measure itself and nothing is concluded there.
+double largest_growth(const AgentView& agent, Vec3 relative_velocity, double distance,
+                      bool on_route, double epsilon, double dt) {
+    const double brake = agent.planning.arrival_brake;
+    if (!(brake > 0)) {
+        return infinity;
+    }
+    double a = agent.planning.acceleration;
+    if (agent.planning.contingency_brake > a) {
+        a = agent.planning.contingency_brake;
+    }
+    if (brake > a) {
+        a = brake;
+    }
+    a += length(agent.target.acceleration);
+    const double speed = length(relative_velocity);
+    const double dw = a * dt;
+    const double dr = speed * dt + 0.5 * dw * dt;
+    if (!on_route) {
+        return epsilon + dr + (3.0 * speed * dw + dw * dw) / brake;
+    }
+    if (!(distance > 4.0 * dr)) {
+        return infinity;
+    }
+    const double du = dw + speed * dr / distance;
+    return epsilon + dr + (3.0 * speed * du + du * du) / brake;
+}
+
 }  // namespace
 
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
@@ -129,6 +169,7 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
         // gets its target back starts from where it then is, not from a distance it can no
         // longer improve on.
         memory.best_remaining = infinity;
+        memory.last_remaining = AgentMemory{}.last_remaining;
         memory.progress_tick = tick;
         memory.stall_stage = 0;
         return 0;
@@ -143,6 +184,29 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
 
     const double remaining = on_route ? run_to_go(agent, to_target, aim->velocity)
                                       : path_to_go(agent, to_target);
+
+    // A target that was moved. Nothing tells the library that a destination or a slot was
+    // given a new value, a frame put somewhere else or given another velocity: a group's
+    // revision need not change for it and an agent without a group has none. But what is
+    // left to fly can only grow so fast by flying (largest_growth); when it has grown by
+    // more than that since the last tick, the target is not where or what it was, and the
+    // record set against the old one says nothing about the way to the new one. Without
+    // this an agent sent on from a destination it had reached was "without progress" for the
+    // whole flight to the next: Waiting after 2 s, Blocked with host_assist after 15 s, in
+    // open space at cruise. The record starts afresh, exactly as on a new leg; the route
+    // position and the leg length stay (the route was not changed).
+    {
+        const double before = static_cast<double>(memory.last_remaining);
+        memory.last_remaining = static_cast<float>(remaining);
+        const Vec3 relative =
+                agent.point_velocity - (on_route ? aim->velocity : agent.target.velocity);
+        // Single precision holds `before` to about one part in 10^7.
+        const double grown = remaining - before - 1e-6 * remaining;
+        if (grown > largest_growth(agent, relative, distance, on_route,
+                                   progress.progress_epsilon, dt)) {
+            memory.best_remaining = infinity;
+        }
+    }
 
     // Within one epsilon of the target there is no further progress this measure could see:
     // the agent is there, as far as the ladder can tell. Without this an agent settling on
