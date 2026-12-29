@@ -26,6 +26,7 @@ inline constexpr std::uint64_t pair_side = 7;     // head-on tie-break between t
 inline constexpr std::uint64_t detour_side = 8;   // which way round an obstacle dead ahead
 inline constexpr std::uint64_t separation = 9;    // direction to part coincident centres
 inline constexpr std::uint64_t bearing = 10;      // escort bearing when the offset is zero
+inline constexpr std::uint64_t give_way = 11;     // which side of a track to stand off on
 }  // namespace channel
 
 // splitmix64 finaliser over seed, a, b and channel combined in that order. `a` and `b` are

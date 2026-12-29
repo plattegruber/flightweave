@@ -14,9 +14,11 @@ double seconds_since(Tick tick, Tick since, double dt) {
 }
 
 // The stall ladder applies to an agent that is flown toward a target it has not reached.
+// Not one that has given up its station for a body that is going by (giveway.h): it waits on
+// purpose, says so, and starts a fresh record when it turns back.
 bool can_stall(const AgentView& agent, const AgentMemory& memory) {
     return agent.guided && agent.target.status == Status::Valid && agent.target.has_goal &&
-           !memory.holding;
+           !memory.holding && !agent.give_way.active;
 }
 
 // True if this agent flipped a side since it last made progress. A flip and a progress reset
@@ -204,8 +206,9 @@ Vec3 stall_sidestep(const World& world, std::uint32_t agent, const AgentMemory& 
 
 void update_arrival(const AgentView& agent, const ArrivalPolicy& policy, bool chose_hold,
                     AgentMemory& memory, Tick tick, double dt) {
+    // Inside the tolerances of a stand-off (giveway.h) is not inside those of the station.
     const bool inside = agent.target.status == Status::Valid && agent.target.has_goal &&
-                        inside_arrival(agent, policy);
+                        !agent.give_way.active && inside_arrival(agent, policy);
     if (inside && !memory.inside) {
         memory.hold_since = tick;  // a new stay begins
     }

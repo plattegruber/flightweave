@@ -158,6 +158,20 @@ those before it. Low ids win ties and do more of the dodging. In A03 the lower i
 first, at 1.25 s, and the other at 1.80 s; with the ids exchanged it was again the lower id. The
 exact head-on pair is therefore not flown as a mirror image.
 
+**Leaving a station that is in the way is local, and for one body at a time.** An agent
+whose station lies on the track of a body that will not go round it (a vessel through a
+berth, an obstacle on a formation's track, a member of a group on another frame) leaves
+early for the nearest point clear of that track, reports `Waiting` with the reason for the
+body, and returns when it has gone by ([design.md](design.md), section 4.12). That point
+can be in the way of a second body, on a neighbour's berth or in an obstacle; the agent
+then gets as far as its checks allow, and what remains is the old late reaction: a station
+kept until about 4 s before contact and `UnavoidableConflict` from there. The same holds
+for a body that turns onto a station at short notice, and for an agent that has no goal
+at all (nothing to leave). Of two agents on station in groups on different frames, the one
+of lower priority, then lower id, leaves. While an agent gives way its order's
+`target_position` is the stand-off point, not its slot, and its group is not `ready`.
+Flown in single encounters and by a random scene generator only, in no acceptance case.
+
 **Giving way to a crossing vessel at the bare gap.** Where the conflict is real, a lone drone
 gives way and waits as close as the required gap allows: 1.25 m, as the design record has it
 from a flight with the A01 intruder re-timed. Nothing asks a stop for more room than that.

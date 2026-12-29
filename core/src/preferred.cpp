@@ -246,8 +246,10 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
 
     // --- Latches.
     const ArrivalPolicy policy = styled ? group->in->arrival : ArrivalPolicy{};
-    out.wants_hold = aim.final_leg && (inside_arrival(self, policy) ||
-                                       (memory.holding && !hold_lost(self, policy, config)));
+    // A stand-off (giveway.h) is not a station: nothing is held there.
+    out.wants_hold = aim.final_leg && !self.give_way.active &&
+                     (inside_arrival(self, policy) ||
+                      (memory.holding && !hold_lost(self, policy, config)));
     {
         // The heading is only meaningful while the agent is asked to move: near the slot the
         // direction of a millimetre of error would spin the axis for nothing.

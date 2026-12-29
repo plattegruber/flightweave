@@ -100,6 +100,23 @@ struct Target {
     Id anchor = no_id;
 };
 
+// Either an agent or a contact, by index into the World arrays.
+struct BodyRef {
+    Entity kind = Entity::None;
+    std::uint32_t index = npos;
+
+    constexpr bool operator==(const BodyRef&) const = default;
+};
+
+// Giving way (giveway.h): the agent's station lies in the way of a body that moves relative
+// to it and will not go round, and has been given up until that body has gone by.
+struct GiveWay {
+    bool active = false;
+    BodyRef body{};   // what it gives way to
+    Vec3 station{};   // m, the target position it gave up
+    Vec3 offset{};    // m, reference axes: stand-off = station + offset
+};
+
 struct AgentView {
     const Agent* in = nullptr;
     std::uint32_t group = npos;      // index into World::groups; npos if none or unknown
@@ -117,7 +134,8 @@ struct AgentView {
     std::uint32_t first_sphere = 0;
     std::uint32_t sphere_count = 0;
     Planning planning{};
-    Target target{};
+    Target target{};                 // while giving way: at the stand-off, not the station
+    GiveWay give_way{};
     Vec3 rest_velocity{};            // m/s, the rest velocity already certified: Memory's
                                      // if it holds a plan, else the target's, else (no
                                      // plan and no valid target, or not guided) the present
@@ -154,14 +172,6 @@ struct GroupView {
     std::uint32_t members = 0;
     Vec3 centroid{};          // m, of body origins; zero if no members
     Vec3 mean_velocity{};     // m/s
-};
-
-// Either an agent or a contact, by index into the World arrays.
-struct BodyRef {
-    Entity kind = Entity::None;
-    std::uint32_t index = npos;
-
-    constexpr bool operator==(const BodyRef&) const = default;
 };
 
 // --- Preference ------------------------------------------------------------------------

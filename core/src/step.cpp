@@ -17,8 +17,10 @@
 //   5. Per agent, ascending id:
 //                          update_authority, resolve_target, the rest velocity already
 //                          certified (memory's if it has a plan, else the target's, else the
-//                          present velocity), planning_limits, remainder_path and
-//                          remainder_intent into World::contingency / intent; update_stall.
+//                          present velocity), planning_limits. Then give_way for every agent
+//                          (from the state the tick began with), and per agent again:
+//                          apply_give_way, remainder_path and remainder_intent into
+//                          World::contingency / intent; update_stall.
 //   6. Per guided agent, ascending id:
 //                          preferred_velocity (snapshot states and own latches only); for
 //                          one that has no plan yet, first_intent into World::intent.
@@ -41,6 +43,7 @@
 #include "canonical.h"
 #include "checks.h"
 #include "diagnostics.h"
+#include "giveway.h"
 #include "membership.h"
 #include "model.h"
 #include "orders.h"
@@ -197,6 +200,17 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
                     detail::planning_limits(*agent.in, mine, config, dt, world.clock.snapshot_age,
                                             agent.velocity - agent.rest_velocity);
         }
+    }
+    // Stations that have to be given up for a body that will not go round them. Decided for
+    // everyone from the state the tick began with, then applied, so that no agent's answer
+    // depends on another's.
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        agents[k].give_way = detail::give_way(model, static_cast<std::uint32_t>(k));
+    }
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        AgentView& agent = agents[k];
+        AgentMemory& mine = memory[k];
+        detail::apply_give_way(agent, mine);
         model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);
         model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
         model.decided[k] = 0;

@@ -145,7 +145,7 @@ handled here, per agent:
 |---|---|---|
 | Nothing wrong | `Valid` | What the group asks, checked |
 | `Uncontrolled`, `Excluded`, authority 0, pilot reports `NoControl` | `NoControl` | `OrderKind::None` |
-| Giving way, or no progress for 2 s | `Waiting` | Safe |
+| Off its station for a body that is passing through it, keeping an old rest velocity, or no progress for 2 s | `Waiting` | Safe |
 | Pilot saturated, low achieved acceleration, off the planned path | `LimitedAuthority` | Planned with reduced limits |
 | The group's track is older than `max_target_age` | `StaleTarget` | Keeps its motion under protection |
 | Unknown group, anchor not in the snapshot, `Frame::valid == false` | `MissingTarget` | The same. A missing target is never replaced by the origin |

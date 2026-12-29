@@ -150,8 +150,10 @@ certain to commit.
    age; frames and anchors looked up; group centroids.
 4. **Membership** (`membership.h`): each agent's memory is carried by id into `next`;
    differences become events.
-5. **Per agent**: execution feedback, planning limits, target, and the *remainder of its
-   last plan* as a path (`path.h`); stall ladder.
+5. **Per agent**: execution feedback, target, planning limits; then, for everyone from the
+   state the tick began with, whether its station has to be given up for a body that will
+   not go round it (`giveway.h`, section 4.12); then the *remainder of its last plan* as a
+   path (`path.h`) and the stall ladder.
 6. **Preferences** (`preferred.h`), from snapshot states only, so their order is irrelevant.
 7. **Selection** (`select.h`), sequential in decision order. The only step where one
    agent's result feeds another's.
@@ -689,6 +691,74 @@ the 60 % test against the present one. With `response_time` zero every period is
 before. After 1 s without such a tick it recovers by 2 % per tick. The scale
 multiplies speed, acceleration and braking limits, so the agent asks for less, brakes
 earlier and flies slower (through the leg cap).
+
+### 4.12 Giving way (`giveway.h`)
+
+Selection looks ahead for as long as it takes to stop: check N over a reaction time plus the
+time to brake the closing speed, check F until `traffic_dwell` after rest. For an agent
+that stands still in its frame that is 4 s, whatever is coming, and getting out of the way
+of a 30 m vessel from rest takes 17 s. Worse, every intent of an agent near its station
+ends on that station (`IntentStop`), so no candidate means to leave it. As first
+integrated, a member on station with an obstacle on its frame's track, or a drone on a
+berth with a vessel coming straight at it, held until 4.4 s before contact, then reported
+`UnavoidableConflict` for something that had been in every snapshot for half a minute, and
+was hit when the body was large or the agent weak (measured below).
+
+The station is therefore given up early, where the goal is made. For every guided agent
+with a goal, each body that moves relative to its station and will not go round it is
+looked at: a contact that moves in the station's frame; an uncontrolled agent that does; a
+guided agent that keeps station (Memory: `holding`) in a group with another rest velocity,
+if this agent yields to it (the higher `priority` keeps its station, at equal priority the
+higher id). With **p**, **u** the body's position and velocity relative to the station, it
+is within
+
+    ρ = body radius (grown to closest approach; a holding agent's allowance included)
+        + agent radius + required gap
+        + max(comfort_margin + closing_time_margin |u|, 10 sweep tolerances)
+
+of the station from *t_in* to *t_out*. The station is given up when *t_out* > 0, *t_in* is
+inside `max_horizon`, the agent could be on station before the body has left (straight
+distance at the speed cap ≤ *t_out* + `traffic_dwell`), and it is time to go:
+
+    t_in ≤ anticipation_min + traffic_dwell + 1.5 T        (+ 2 s once it is not holding)
+
+with *T* the time to fly the displacement *d* from rest and stop there (planning
+acceleration up to the cruise a leg of *d* allows, then the arrival brake). The weaker
+agent and the larger body start earlier. The body that reaches the station first decides.
+The agent's target becomes the **stand-off**: the nearest point at ρ from the body's track
+line, on the side the agent is already on if it is further out than the station, else on
+the station's side, else (station on the line) along the agent's lateral axis. It moves
+with the station.
+
+Everything downstream sees the stand-off as the target: the preference flies the arrival
+curve to it, intents stop there, the leg, and with it the cruise cap, is the way to it (an
+agent that has sat on its slot since its first tick has a leg of centimetres, and its
+avoidance was capped at 0.28 m/s). It is not a station: no `Hold` is offered there, the
+agent is not `arrived` and the group not `ready`, and the stall ladder does not run. The
+order says `Waiting` with the reason for the body (`AvoidTraffic`, `AvoidObstacle`,
+`AvoidAgent`, `YieldPriority`), phase `Yield`, and `target_position` is the stand-off.
+When the body has gone by, the target is the station again. Nothing is kept in Memory: the
+answer is a function of the snapshot, decided for every agent before any is applied.
+
+This is a preference, like the detour. Every candidate is still checked against every
+body, and nothing here enters a check or the claim of section 5.
+
+Measured (tests `[giveway][flight]`, reference pilot, 60 Hz, swept): a member on station
+0.3 m off the line of a 30 m obstacle, frame at 10 m/s, used to keep `Hold` until 32.45 s,
+report `UnavoidableConflict` at 32.60 s and, flown by the pilot of
+`examples/01_minimal.cpp`, pass through the obstacle (−4.94 m; the reference host's pilot
+got round with 1.88 m after 82 ticks of `UnavoidableConflict`). It now leaves at 11.45 s,
+25 s before the obstacle reaches its station's keep-out, passes with 4.25 m under either
+pilot, and holds again at 58.5 s; no conflict is reported. The same for radii of 15 m to
+40 m, at 13 m/s, and with the body given as `Traffic`. On a fixed berth with a 1 m body
+coming at 3 m/s from 90 m: a 2 m/s² drone leaves at 13.35 s and a 0.2 m/s² one at once
+(both first moved at 24.8 s before, the strong one with 20 ticks of `UnavoidableConflict`
+and `host_assist`, the weak one losing the gap at 0.25 m); both now keep 3.5 m. An agent
+parked on a berth and one on station on a frame at 3 m/s (section 4.10): the lower id
+leaves at 12.75 s and they pass at 4.5 m, where the first fix alone left 2.8 m, a second
+of `UnavoidableConflict` and `Valid` orders that predicted a penetration.
+
+What it does not do is in risk 22.
 
 ---
 
@@ -1295,6 +1365,19 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     the remedy is the host's: the agents ask for it (`Blocked`, `host_assist`) and slots
     are the host's to reassign. **Not fixed.**
 
+22. **Giving way is local, and for one track at a time** (section 4.12). The stand-off is
+    the nearest point clear of the track of the body that arrives first. It may lie in the
+    way of a second body, on a neighbour's berth or inside an obstacle; the agent then
+    goes as far as selection lets it and the old late reaction is what remains
+    (`UnavoidableConflict` a few seconds ahead). A body that turns onto a station inside
+    the look-ahead is answered from that tick, which can be too late. An agent without a
+    goal has no station to give up and reacts as before, about 4 s ahead. Of two agents on
+    station in different frames the lower rank (priority, then id) leaves, every time. On
+    a rotating frame the stand-off is laid out for the station's present velocity.
+    Whole scenes were only flown by a random generator: in 50 scenes of a group on station
+    driving through a parked school, unreported losses of clearance went from 34 to 0 and
+    agent-ticks of `UnavoidableConflict` from 599 to 32. The 32 are not explained.
+
 ---
 
 ## 13. Left for releases B and C
@@ -1349,6 +1432,7 @@ and changed only by agreement.
 | route | `route.cpp` | — |
 | flock | `flock.cpp` | hashing |
 | detour | `detour.cpp` | route, hashing |
+| giveway | `giveway.cpp` | arrival, hashing, select (`required_gap`) |
 | preferred | `preferred.cpp` | arrival, route, flock, detour, progress, hashing |
 | candidates | `candidates.cpp` | limits, path (in-flight schedule), detour (tangent), hashing |
 | select | `select.cpp` | candidates, path, sweep, sides |

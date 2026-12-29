@@ -218,6 +218,10 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     } else if (decision.kept_rest_velocity) {
         order.status = Status::Waiting;
         order.reason = Reason::RestTransition;  // the cause, even if progress stalled meanwhile
+    } else if (self.give_way.active) {
+        // Off its station on purpose, until the body it gives way to has gone by.
+        order.status = Status::Waiting;
+        order.reason = avoid_reason(world, self, self.give_way.body);
     } else if (stalled) {
         order.status = Status::Waiting;
         // What it is waiting for, if the preference knows: a goal it must not enter or a
@@ -249,7 +253,7 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
         order.phase = Phase::Hold;
     } else if (conflict || chosen.index == candidate::keep) {
         order.phase = Phase::Recover;
-    } else if (stalled || decision.kept_rest_velocity) {
+    } else if (stalled || decision.kept_rest_velocity || self.give_way.active) {
         order.phase = Phase::Yield;
     } else if (because_of_limiter && chosen.index != candidate::repeat &&
                chosen.index != candidate::coast) {

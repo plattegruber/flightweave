@@ -119,8 +119,12 @@ void check(GroupMode mode, double speed, double miss) {
     INFO("frame speed " << speed << " m/s, miss " << miss << " m: smallest swept gap "
                         << seen.min_gap << " m, UnavoidableConflict orders " << seen.conflicts
                         << ", smallest closest_gap on a Valid order " << seen.worst_valid_gap);
-    // One of them gives way.
+    // One of them gives way,
     CHECK(seen.min_gap >= 1.0);
+    // early enough that nobody calls it unavoidable (giveway.h), and no order that says
+    // Valid predicts a penetration.
+    CHECK(seen.conflicts == 0);
+    CHECK(seen.worst_valid_gap >= 0.0);
 }
 
 }  // namespace

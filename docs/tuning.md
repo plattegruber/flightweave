@@ -123,6 +123,7 @@ No debug sink is needed for any of this.
 | `Status::NoControl` on a drone you expected to fly | `FlightState` is not `Active`, `Ability::authority` is 0, or the pilot reported `NoControl` | |
 | `Status::LimitedAuthority` | The pilot is not delivering what was ordered, or the snapshot does not show the motion that was ordered | Check `Ability` against the real body. Check that snapshot positions and velocities are the realised ones |
 | `Status::Waiting`, `Reason::Stalled` | No progress for 2 s. The order's `limiting_id` is what it waits for | Usually resolves by itself |
+| `Status::Waiting`, `Reason::AvoidTraffic`, `AvoidObstacle`, `AvoidAgent` or `YieldPriority` | The agent's station lies on the track of a body that will not go round it. It has left for a point clear of the track (`target_position` is that point) and returns when the body has gone by | Nothing. If it happens every lap, move the slot |
 | `Status::Waiting`, `Reason::RestTransition` | The group's velocity changed; the agent keeps its old contingency until a brake-out to the new velocity is clear | Nothing |
 | `Reason::GoalInsideKeepOut` | The slot lies inside an obstacle's keep-out | Move the slot |
 | `Reason::RouteBlocked`, `GroupReport::needs_new_route` | The local detour leaves the corridor or would chain round more than three obstacles | Supply a new route |
