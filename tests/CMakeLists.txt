@@ -33,3 +33,18 @@ if(test_sources)
     FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
   catch_discover_tests(flightweave_tests)
 endif()
+
+# No heap allocation inside step(). Its own program: it replaces the global operator new and
+# operator delete to count what happens while flightweave::step is on the stack, and flies
+# the 30-drone school (baseline, crossing, crossing with the debug sink) on the reference host.
+if(TARGET flightweave_host)
+  add_executable(flightweave_no_allocation no_allocation.cpp)
+  target_link_libraries(flightweave_no_allocation PRIVATE flightweave_host flightweave_warnings)
+  target_compile_definitions(flightweave_no_allocation PRIVATE
+    FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
+  if(MSVC)
+    target_compile_options(flightweave_no_allocation PRIVATE /EHsc)
+  endif()
+  add_test(NAME no_allocation.step_school COMMAND flightweave_no_allocation)
+  set_tests_properties(no_allocation.step_school PROPERTIES TIMEOUT 600)
+endif()
