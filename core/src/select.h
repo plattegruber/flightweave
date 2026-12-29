@@ -71,6 +71,10 @@ double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
 //                anticipation time shows a gap above comfort_gap + U * tau, where U bounds
 //                how far a candidate's intent velocity can be from the present velocity:
 //                  U = max(|preferred - velocity|, a * intent_time) + nudge * a * intent_time
+//                The bound is on intents without their stop (path.h, IntentStop): it covers
+//                a candidate for a body only when the pair's anticipation ends before that
+//                candidate's intent begins to brake for its target. Later than that the
+//                body is swept.
 // Candidates the bounds do not cover (hold, keep, a rest velocity other than the one the
 // reference contingency brakes to) are swept against every body regardless. Orders and Memory must be identical with culling on or off; the
 // tests compare both.
@@ -90,7 +94,12 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
 // each against required_gap, in that order, bodies in list order. I failing stops the
 // evaluation (tier 4). Otherwise the tier follows model.h, and
 //   cost = base_cost + weight_comfort * sum over bodies of
-//          2 * share * (max(0, comfort_gap - gap_N) / comfort_margin)^2 / (1 + t_N / 2)
+//          2 * share * max(0, m^2 - m0^2) / (1 + t_N / 2)
+//          m  = max(0, comfort_gap - min(gap_N + 2 sweep tolerances, gap now)) / comfort_margin
+//          m0 = max(0, comfort_gap - gap now) / comfort_margin
+//   Only the gap a candidate loses is charged. The gap a pair has now is the same for every
+//   candidate; charged in full, it cost most (no discount, t_N = 0) for the candidates that
+//   open the gap at once and least for those that close further and later.
 //   wrong_side = for some body with a side, the intent's miss vector at its closest approach
 //                points against the side while the gap is below the comfort gap.
 // The limiter is the body with the smallest (gap - required) over all checks made.

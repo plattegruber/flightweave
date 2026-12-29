@@ -555,8 +555,9 @@ bool run_contingency(const World& world, const Candidate& candidate, const Path&
 
 // Check N, the comfort terms and the passing sides. Same convention for `best`.
 bool run_intent(const World& world, const Candidate& candidate, const Path& intent,
-                std::span<const ActiveBody> bodies, bool covered, const Evaluation* best,
-                Running& run, std::uint32_t& pair_checks, Limiters* limiters) {
+                std::span<const ActiveBody> bodies, bool covered, double covered_until,
+                const Evaluation* best, Running& run, std::uint32_t& pair_checks,
+                Limiters* limiters) {
     const Selection& selection = world.config->selection;
     const double tolerance = world.config->safety.sweep_tolerance;
     const bool holding = candidate.index == candidate::hold;
@@ -566,7 +567,10 @@ bool run_intent(const World& world, const Candidate& candidate, const Path& inte
 
     for (std::uint32_t k = 0; k < bodies.size(); ++k) {
         const ActiveBody& body = bodies[k];
-        if ((holding && body.intent_exempt) || (covered && !body.check_intent)) {
+        // A cull was made on the intent without its stop; it covers this candidate for a
+        // body whose anticipation ends before the stop's brake begins.
+        if ((holding && body.intent_exempt) ||
+            (covered && !body.check_intent && body.anticipation <= covered_until)) {
             continue;
         }
         const Path& other = intent_of(world, body.body, storage);
@@ -599,14 +603,29 @@ bool run_intent(const World& world, const Candidate& candidate, const Path& inte
             limiters->add(k, c.time);
         }
 
-        // Comfort: this agent's share of the missing gap, discounted with time.
+        // Comfort: this agent's share of the gap that would go missing, discounted with
+        // time. Only what the candidate loses on the gap the pair has now is charged. The
+        // present gap is the same for every candidate; charging it, undiscounted, to the
+        // candidates that open it at once (closest approach: now) and discounted to those that
+        // close further (closest approach: later) made closing in the cheaper thing to do.
         double margin = selection.comfort_margin;
         if (!(margin > 0)) {
             margin = body.comfort_gap - body.required_gap;
         }
         if (margin > 0) {
-            const double missing = (body.comfort_gap - c.gap) / margin;
-            run.comfort += 2.0 * body.share * missing * missing / (1.0 + c.time / 2.0);
+            const double now = length(intent.position - other.position) -
+                               (radius_at(intent, 0.0) + radius_at(other, 0.0));
+            // A sweep may report up to two tolerances less than the true minimum.
+            double least = c.gap + 2.0 * tolerance;
+            if (least > now) {
+                least = now;
+            }
+            const double missing = (body.comfort_gap - least) / margin;
+            const double already = now < body.comfort_gap ? (body.comfort_gap - now) / margin : 0.0;
+            if (missing > already) {
+                run.comfort += 2.0 * body.share * (missing * missing - already * already) /
+                               (1.0 + c.time / 2.0);
+            }
         }
 
         // Side: where is this agent, seen from the other, when they are closest?
@@ -663,7 +682,7 @@ double hold_allowance_of(const World& world, const AgentView& me) {
 
 void run_pass(const World& world, std::uint32_t agent, const Preference& preference,
               AgentMemory& memory, std::span<ActiveBody> scratch, bool cull, Vec3 rest,
-              const Path& kept_contingency, const Path& kept_intent, Decision& stats,
+              const Path& kept_contingency, Decision& stats,
               Outcome& out) {
     const AgentView& me = world.agents[agent];
     const double dt = world.dt;
@@ -671,6 +690,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
     const PlanStart start = plan_start(world, agent, frame);
     const double brake = me.planning.contingency_brake;
     const double ramp = me.planning.acceleration > 0 ? me.planning.acceleration : 1.0;
+    const IntentStop stop = intent_stop(me);
 
     std::array<Candidate, max_candidates> candidates;
     std::uint32_t generated = generate_candidates(world, agent, preference, rest, {}, candidates);
@@ -714,16 +734,16 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         if (complete) {
             // The intent is only built for a candidate that is still in the running. It is
             // needed even after a lost invariant: a tier 4 choice publishes it too.
+            double covered_until = infinity;
             if (c.index == candidate::hold) {
                 intent = contingency;
-            } else if (c.index == candidate::keep) {
-                intent = kept_intent;
             } else {
-                intent = intent_path(start, c.acceleration, c.intent_velocity, ramp);
+                intent = intent_path(start, c.acceleration, c.intent_velocity, ramp, stop,
+                                     &covered_until);
             }
             if (!run.invariant_failed) {
-                complete = run_intent(world, c, intent, bodies, cover_intent, best, run,
-                                      stats.pair_checks, limiters);
+                complete = run_intent(world, c, intent, bodies, cover_intent, covered_until,
+                                      best, run, stats.pair_checks, limiters);
             }
         }
         result = finish(world, c, run);
@@ -764,7 +784,9 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
             const double when = limiters.time[k] < body.anticipation ? limiters.time[k]
                                                                        : body.anticipation;
             round[k].position = other.position;
-            round[k].velocity = state_at(announced, announced.rest_time).velocity;
+            // What the other body means to be doing when the two meet. (Not the velocity its
+            // intent ends with: an intent that stops for its target ends at rest.)
+            round[k].velocity = state_at(announced, when).velocity;
             // Pass at the required gap plus this agent's share of the comfort margin.
             round[k].distance = me.radius + radius_at(announced, when) + body.required_gap +
                                 body.share * (body.comfort_gap - body.required_gap);
@@ -948,7 +970,8 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
     run_contingency(world, candidate, contingency, bodies, covered, nullptr, run, pair_checks,
                     nullptr);
     if (!run.invariant_failed) {
-        run_intent(world, candidate, intent, bodies, false, nullptr, run, pair_checks, nullptr);
+        run_intent(world, candidate, intent, bodies, false, infinity, nullptr, run, pair_checks,
+                   nullptr);
     }
     return finish(world, candidate, run);
 }
@@ -984,10 +1007,9 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
     Decision decision;
     AgentView& me = world.agents[agent];
 
-    // The remainder of the last plan and intent, before anything is overwritten: they are
-    // what `keep` stands for.
+    // The remainder of the last plan, before anything is overwritten: it is what `keep`
+    // stands for. (Its intent is built like any other candidate's, from what it flies.)
     const Path kept_contingency = world.contingency[agent];
-    const Path kept_intent = world.intent[agent];
 
     release_sides(memory, world.tick,
                   release_ticks(world.config->selection.side_release_time, world.dt));
@@ -997,7 +1019,7 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
 
     Outcome outcome;
     run_pass(world, agent, preference, memory, scratch, cull, wanted, kept_contingency,
-             kept_intent, decision, outcome);
+             decision, outcome);
 
     // Rest-velocity transition: the old certified contingency stays until a brake-out to the
     // new rest velocity is clear. "Not clear" is every tier in which check I or F failed:
@@ -1009,7 +1031,7 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
     if (!brake_out_clear && !(remembered == wanted)) {
         Outcome old;
         run_pass(world, agent, preference, memory, scratch, cull, remembered, kept_contingency,
-                 kept_intent, decision, old);
+                 decision, old);
         if (old.found &&
             better(old.evaluation, old.chosen.index, outcome.evaluation, outcome.chosen.index)) {
             outcome = old;

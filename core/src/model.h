@@ -32,8 +32,9 @@ inline constexpr std::uint32_t npos = ~std::uint32_t{0};
 
 // --- Paths -----------------------------------------------------------------------------
 
-// Orders in flight, the commit, the hold, the brake.
-inline constexpr std::size_t max_path_segments = max_latency_ticks + 3;
+// Orders in flight, the commit, then either hold and brake (a contingency) or ramp, hold and
+// brake for the target (an intent).
+inline constexpr std::size_t max_path_segments = max_latency_ticks + 4;
 
 struct Segment {
     double duration = 0;  // s, > 0

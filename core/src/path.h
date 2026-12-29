@@ -79,10 +79,34 @@ PathState commit_start(const PlanStart& start);
 Path contingency_path(const PlanStart& start, Vec3 acceleration, double hold_time,
                       Vec3 rest_velocity, double brake);
 
+// Where an intent ends. An agent with a goal means to stop there, not to fly through it: its
+// intent holds the intent velocity only for as long as leaves room to brake to the target's
+// velocity inside the distance that remains. Without this every pair of agents converging on
+// neighbouring berths is predicted to collide beyond them (the intent velocity carried on for
+// the whole anticipation time overruns a berth 10 m away by 10 m and more), and check N turns
+// the arrival curve down for conflicts that nobody means to fly.
+struct IntentStop {
+    bool active = false;
+    Vec3 position{};   // m, where the body origin belongs now: target position - arm
+    Vec3 velocity{};   // m/s, of the target
+    double brake = 0;  // m/s^2, the arrival brake
+};
+
+// The stop of a guided agent with a valid goal and a positive arrival brake; inactive otherwise.
+IntentStop intent_stop(const AgentView& agent);
+
 // The intent of a candidate: after the commit, straight to `intent_velocity` at
-// `ramp_acceleration` (> 0), then hold it.
+// `ramp_acceleration` (> 0), then hold it. With an active `stop` the hold lasts
+//   max(0, (L - s^2 / (2 brake)) / s)
+// with L the distance from the end of the ramp to where the target then is and s the speed
+// relative to the target, and is followed by a straight brake to the target's velocity: the
+// path is as long as the way that is left. Aimed at the target it ends on it; aimed elsewhere
+// it ends as far from the start as the target is. `brake_begin`, if given, receives the time
+// at which that brake begins (infinity without one): before it the path is exactly the one
+// without a stop.
 Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity,
-                 double ramp_acceleration);
+                 double ramp_acceleration, const IntentStop& stop = {},
+                 double* brake_begin = nullptr);
 
 // The contingency of an agent that keeps station: it rides its target point (body origin at
 // target position - arm, at the target's velocity) until `hold_time`, then brakes to
@@ -108,7 +132,8 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
                     const Config& config);
 
 // What is left of the intent it announced: straight from the realised velocity to
-// memory.intent_velocity at planning.acceleration, then hold. Without a plan, and for
+// memory.intent_velocity at planning.acceleration, then hold, and stop for the target as
+// intent_path does (intent_stop of the agent). Without a plan, and for
 // unguided bodies, the same path as remainder_path. With a Hold plan still on its slot it is the ball
 // riding its slot (hold_path's start and radius, the target's velocity for ever).
 Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,

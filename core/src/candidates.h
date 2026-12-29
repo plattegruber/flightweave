@@ -46,8 +46,10 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //   hold        only if preference.wants_hold: no acceleration of its own; evaluated with
 //               hold_path
 //   preferred   preferred_acceleration; intent = preference.velocity
-//   repeat      last tick's acceleration (memory.schedule's last entry) with last tick's
-//               intent; absent without a plan, and after a tick that chose keep
+//   repeat      last tick's intent again: acceleration = (memory.intent_velocity - velocity)
+//               / response_time; absent without a plan, and after a tick that chose keep.
+//               (Not last tick's acceleration: a copied coast with an intent the velocity
+//               has drifted away from is an announcement that is never flown.)
 //   coast       zero; intent = present velocity
 //   brake       approach_acceleration(velocity, rest_velocity, contingency_brake); intent =
 //               rest_velocity; hold_time 0 (it becomes a Stop order)
@@ -82,16 +84,19 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //   weight_deviation * |intent - preferred|^2 / c^2
 //   + weight_effort * |acceleration - preferred acceleration|^2 / a^2
 //   + weight_change * |intent - last intent|^2 / c^2
-// with c = max(cruise, 1 m/s), a = planning acceleration and "preferred acceleration" the
-// acceleration of candidate `preferred` (hold costs nothing; no change term without a plan).
+// with c = max(|preference.velocity - rest_velocity|, 0.5 m/s), the speed the agent is asked
+// to fly now, a = planning acceleration and "preferred acceleration" the acceleration of
+// candidate `preferred` (hold costs nothing; no change term without a plan). c is not the
+// cruise speed: against cruise, 1 m/s of error 3 m from a berth costs 0.006 and is outbid by
+// any comfort term, and agents overran their berths at twice the arrival speed.
 // Effort is measured from the preferred acceleration rather than from zero so that doing what
 // the preference asks is never dearer than not doing it: measured from zero, coasting beats
 // accelerating whenever the velocity error is below sqrt(weight_effort / weight_deviation)
-// of cruise, and the agent neither reaches cruise speed nor brakes for its slot in time.
+// of c, and the agent neither reaches cruise speed nor brakes for its slot in time.
 // Returns the number of valid candidates.
 struct TangentLimiter {
     Vec3 position{};       // m, of the other body now
-    Vec3 velocity{};       // m/s, its intent velocity
+    Vec3 velocity{};       // m/s, what its intent flies when the two are closest
     double distance = 0;   // m, centre distance to pass at
     Vec3 side{};           // unit
 };

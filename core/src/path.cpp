@@ -60,6 +60,33 @@ Vec3 begin_plan(Path& path, const PlanStart& start, Vec3 acceleration) {
     return velocity;
 }
 
+// The end of an intent (IntentStop in path.h): hold `velocity`, the velocity the path has at
+// its present end, for as long as leaves room to brake to the target's velocity inside the
+// distance that remains, then brake.
+void append_stop(Path& path, Vec3 velocity, const IntentStop& stop, double* brake_begin) {
+    if (!stop.active || !(stop.brake > 0.0)) {
+        return;
+    }
+    const Vec3 relative = velocity - stop.velocity;
+    const double speed = length(relative);
+    if (!(speed > 0.0)) {
+        return;
+    }
+    const double now = path.rest_time;
+    const PathState end = state_at(path, now);
+    const double left = length(stop.position + stop.velocity * now - end.position);
+    const double room = left - speed * speed / (2.0 * stop.brake);
+    const double hold = room > 0.0 ? room / speed : 0.0;
+    if (!is_finite(hold)) {
+        return;
+    }
+    append(path, hold, Vec3{});
+    if (brake_begin != nullptr) {
+        *brake_begin = path.rest_time;
+    }
+    append_run(path, velocity, stop.velocity, stop.brake);
+}
+
 // Seconds from tick `tick` until the plan's braking begins: (brake_tick - tick) * dt plus the
 // response delay, not below zero. Ticks are unsigned, so the difference is taken on the side
 // that is not negative.
@@ -169,11 +196,27 @@ Path contingency_path(const PlanStart& start, Vec3 acceleration, double hold_tim
     return path;
 }
 
+IntentStop intent_stop(const AgentView& agent) {
+    IntentStop stop;
+    if (agent.guided && agent.target.status == Status::Valid && agent.target.has_goal &&
+        agent.planning.arrival_brake > 0.0) {
+        stop.active = true;
+        stop.position = agent.target.position - agent.arm;
+        stop.velocity = agent.target.velocity;
+        stop.brake = agent.planning.arrival_brake;
+    }
+    return stop;
+}
+
 Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity,
-                 double ramp_acceleration) {
+                 double ramp_acceleration, const IntentStop& stop, double* brake_begin) {
     Path path;
     const Vec3 reached = begin_plan(path, start, acceleration);
-    append_run(path, reached, intent_velocity, ramp_acceleration);
+    const Vec3 velocity = append_run(path, reached, intent_velocity, ramp_acceleration);
+    if (brake_begin != nullptr) {
+        *brake_begin = infinity;
+    }
+    append_stop(path, velocity, stop, brake_begin);
     return path;
 }
 
@@ -297,7 +340,9 @@ Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick ti
     path.position = agent.position;
     path.velocity = agent.velocity;
     path.radius = agent.radius;
-    append_run(path, agent.velocity, memory.intent_velocity, agent.planning.acceleration);
+    const Vec3 velocity =
+        append_run(path, agent.velocity, memory.intent_velocity, agent.planning.acceleration);
+    append_stop(path, velocity, intent_stop(agent), nullptr);
     return path;
 }
 

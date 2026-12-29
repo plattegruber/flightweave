@@ -633,8 +633,27 @@ TEST_CASE("generate_candidates: fixed indices, attainable accelerations",
         m.intent_velocity = Vec3{1, 9, 0};
         s.resolve(true);
         CHECK(generate_candidates(s.world, a, preference, Vec3{}, {}, c) == 27);
-        CHECK(c[candidate::repeat].acceleration == Vec3{0.5, 1.0, 0});
+        // repeat flies toward last tick's intent at the response rate, inside the limit; the
+        // acceleration is derived from that intent, not copied from the last order.
         CHECK(c[candidate::repeat].intent_velocity == Vec3{1, 9, 0});
+        {
+            const Vec3 toward = Vec3{1, 9, 0} - Vec3{0, 6, 0};
+            const Vec3 acc = c[candidate::repeat].acceleration;
+            CHECK(length(cross(acc, toward)) < 1e-9);
+            CHECK(dot(acc, toward) > 0);
+            const double asked = length(toward) / preference.response_time;
+            const double limit = s.agents[a].planning.acceleration;
+            CHECK(length(acc) == Approx(asked < limit ? asked : limit));
+            CHECK_FALSE(acc == Vec3{0.5, 1.0, 0});
+        }
+        // An intent the velocity has already reached is repeated by coasting.
+        m.intent_velocity = Vec3{0, 6, 0};
+        s.resolve(true);
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+        CHECK(length(c[candidate::repeat].acceleration) < 1e-12);
+        m.intent_velocity = Vec3{1, 9, 0};
+        s.resolve(true);
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
         REQUIRE(c[candidate::keep].valid);
         CHECK(c[candidate::keep].acceleration == Vec3{});  // coast until the old order expires
         CHECK(c[candidate::keep].brake_tick == m.brake_tick);
@@ -658,6 +677,34 @@ TEST_CASE("generate_candidates: fixed indices, attainable accelerations",
         REQUIRE(c[candidate::hold].valid);
         CHECK(c[candidate::hold].base_cost == 0);
         CHECK(c[candidate::hold].acceleration == Vec3{});
+    }
+    SECTION("velocity costs are judged against the speed that is asked for") {
+        // The same 1 m/s short of the preference: a detail at cruise speed, half of the
+        // manoeuvre at 2 m/s near a berth. The effort term is the same in both cases, so the
+        // difference is the deviation term alone: weight 1 * (1 / 2)^2 against (1 / 12)^2.
+        const auto coast_cost = [&](double wanted) {
+            s.agent_inputs[a].velocity = Vec3{0, wanted - 1.0, 0};
+            s.resolve(true);
+            Preference p = s.preference_of(a);
+            p.velocity = Vec3{0, wanted, 0};
+            generate_candidates(s.world, a, p, Vec3{}, {}, c);
+            return c[candidate::coast].base_cost - c[candidate::preferred].base_cost;
+        };
+        const double at_cruise = coast_cost(12.0);
+        const double near_berth = coast_cost(2.0);
+        CHECK(at_cruise > 0);
+        CHECK(near_berth - at_cruise == Approx(1.0 / 4.0 - 1.0 / 144.0).epsilon(1e-6));
+        // Not without bound: below 0.5 m/s the normaliser stays at 0.5 m/s.
+        s.agent_inputs[a].velocity = Vec3{0, 0.3, 0};
+        s.resolve(true);
+        Preference slow = s.preference_of(a);
+        slow.velocity = Vec3{0, 0.1, 0};
+        generate_candidates(s.world, a, slow, Vec3{}, {}, c);
+        const double floor_cost = c[candidate::coast].base_cost;
+        slow.velocity = Vec3{0, 0.01, 0};
+        generate_candidates(s.world, a, slow, Vec3{}, {}, c);
+        CHECK(c[candidate::coast].base_cost < 2.0 * floor_cost + 1.0);
+        CHECK(c[candidate::coast].base_cost < 4.0);
     }
     SECTION("the speed cap shortens what would exceed it") {
         s.agent_inputs[a].velocity = Vec3{0, 13.29, 0};
@@ -798,9 +845,26 @@ TEST_CASE("evaluate: tiers follow the three checks", "[selection][evaluate][inte
         CHECK(e.closest_gap == Approx(3.0).margin(0.02));
         CHECK(e.required_gap == Approx(1.5));
         // Base: deviation (3.3 / 13.3)^2 plus effort 0.05 (it coasts where the preference
-        // wants full acceleration). Comfort: weight 4 * 2 * share 0.5 * ((3.5 - 3.0) / 2)^2.
+        // wants full acceleration). No comfort charge: the pair is 0.5 m inside the comfort
+        // gap already and coasting alongside loses nothing more.
         const double base = (3.3 * 3.3) / (13.3 * 13.3) + 0.05;
-        CHECK(e.cost == Approx(base + 4.0 * 2.0 * 0.5 * 0.0625).epsilon(0.05));
+        CHECK(e.cost == Approx(base).epsilon(1e-6));
+    }
+    SECTION("closing inside the comfort gap is charged for what it loses") {
+        // The same lane-mate; this agent pushes toward it (axis + 2 is +x for id 1).
+        s.add_agent(2, Vec3{9.6, 0, 0}, Vec3{0, 10, 0}, Vec3{9.6, 400, 0});
+        s.resolve(true);
+        const Preference preference = s.preference_of(a);
+        std::array<Candidate, max_candidates> c;
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+        REQUIRE(c[candidate::axis + 2].acceleration.x > 1.0);
+        const Evaluation toward = evaluate_candidate(candidate::axis + 2, checks);
+        CHECK(toward.closest_gap < 3.0);
+        CHECK(toward.cost > c[candidate::axis + 2].base_cost + 1e-3);
+        // Pulling away (axis + 3 is -x) opens the gap at once and is charged nothing.
+        const Evaluation away = evaluate_candidate(candidate::axis + 3, checks);
+        CHECK(away.tier == tier::clear);
+        CHECK(away.cost == Approx(c[candidate::axis + 3].base_cost).epsilon(1e-9));
     }
 }
 
@@ -833,7 +897,11 @@ TEST_CASE("select: in open space the preferred manoeuvre is the only one looked 
     CHECK(s.decided[1] == 0);
     CHECK_FALSE(s.contingency[a].rest_time == before.rest_time);
     CHECK(state_at(s.contingency[a], s.dt).velocity.y == Approx(6.0 + 1.8 * s.dt));
-    CHECK(state_at(s.intent[a], 60.0).velocity.y == Approx(preference.velocity.y));
+    // The intent holds the preferred velocity on the way and stops for the target: it ends at
+    // rest on the berth, not 400 m beyond it.
+    CHECK(state_at(s.intent[a], 10.0).velocity.y == Approx(preference.velocity.y));
+    CHECK(length(state_at(s.intent[a], 120.0).velocity) < 1e-9);
+    CHECK(length(state_at(s.intent[a], 120.0).position - Vec3{0, 400, 0}) < 1e-6);
     // The contingency ends at the rest velocity.
     CHECK(length(state_at(s.contingency[a], 60.0).velocity) < 1e-9);
 }

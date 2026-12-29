@@ -15,6 +15,9 @@ namespace {
 // Speeds (m/s) and unit-vector parts below this carry no usable direction.
 constexpr double no_direction = 1e-6;
 
+// m/s. Smallest speed the velocity terms of the cost are normalised by.
+constexpr double cost_speed_floor = 0.5;
+
 // 1 / sqrt(2) and 1 / sqrt(3) as literals: no run-time dependence on how a constant is folded.
 constexpr double inv_sqrt2 = 0.70710678118654752440;
 constexpr double inv_sqrt3 = 0.57735026918962576451;
@@ -59,7 +62,13 @@ Common make_common(const World& world, std::uint32_t agent, const Preference& pr
     }
     c.heading = normalized(c.start_velocity - rest_velocity);
     c.cruise = preference.cruise;
-    c.cost_speed = preference.cruise > 1.0 ? preference.cruise : 1.0;
+    // Velocity terms are judged against the speed the agent is asked to fly now, not against
+    // its cruise speed: 1 m/s off the preference is a detail at 13 m/s and the whole of the
+    // manoeuvre 3 m from a berth. Judged against cruise, every velocity near a berth costs
+    // nothing next to a comfort term, and an agent overruns its berth at twice the arrival
+    // speed for a few centimetres of comfort.
+    const double wanted_speed = length(preference.velocity - rest_velocity);
+    c.cost_speed = wanted_speed > cost_speed_floor ? wanted_speed : cost_speed_floor;
     const double grace = static_cast<double>(world.config->safety.order_grace_ticks);
     c.hold_time = grace * world.dt + c.me->planning.response_delay;
     c.brake_tick = world.tick + 1 + world.config->safety.order_grace_ticks;
@@ -289,16 +298,16 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
     const Vec3 preferred = c.wanted;
     set_ordinary(c, preference, out[candidate::preferred], preferred, preference.velocity);
 
-    // repeat: last tick's order again. It goes through the limits again because the velocity
-    // has changed since. Not after `keep`: that candidate carries an intent it does not
-    // itself fly toward (see below), and repeating it would turn "resume later" into a free
-    // way of never resuming.
+    // repeat: last tick's intent again, flown toward at the response rate. The acceleration is
+    // derived from the intent and not copied from the last order: a copied acceleration of
+    // zero (a coast inside the deadband) with an intent that the velocity has since drifted
+    // away from is an announcement that is never flown, and it passes check N tick after tick
+    // on the strength of it. Not after `keep`, whose own intent is a coast or a brake.
     if (memory.has_plan && memory.schedule_count > 0 &&
         memory.candidate_index != candidate::keep) {
-        const std::size_t last = memory.schedule_count <= memory.schedule.size()
-                                         ? memory.schedule_count - 1u
-                                         : memory.schedule.size() - 1u;
-        set_ordinary(c, preference, out[candidate::repeat], attainable(c, memory.schedule[last]),
+        const double response = preference.response_time > 0 ? preference.response_time : 1.0;
+        const Vec3 toward = (memory.intent_velocity - c.start_velocity) * (1.0 / response);
+        set_ordinary(c, preference, out[candidate::repeat], attainable(c, toward),
                      memory.intent_velocity);
     }
 

@@ -343,6 +343,62 @@ TEST_CASE("geometry: intent path ramps straight to the intent velocity", "[geome
     REQUIRE(flat.count == 1);
 }
 
+TEST_CASE("geometry: an intent with a stop ends on its target", "[geometry][path]") {
+    PlanStart start;
+    start.position = {0, 0, 0};
+    start.velocity = {0, 10, 0};
+    start.dt = 0.05;
+    start.radius = 2.0;
+    IntentStop stop;
+    stop.active = true;
+    stop.position = {0, 100, 0};
+    stop.brake = 1.2;
+
+    // Aimed at the target: hold for as long as leaves room to brake, then brake onto it.
+    double brake_begin = 0;
+    const Path path = intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8, stop, &brake_begin);
+    REQUIRE(path.count == 3);  // commit, hold, brake
+    const double braking = 10.0 * 10.0 / (2 * 1.2);
+    REQUIRE(brake_begin == Approx((100.0 - braking) / 10.0));
+    REQUIRE(path.rest_time == Approx(brake_begin + 10.0 / 1.2));
+    REQUIRE(length(state_at(path, path.rest_time).velocity) < 1e-12);
+    REQUIRE(length(state_at(path, path.rest_time + 5.0).position - stop.position) < 1e-9);
+    // Before the brake begins it is the path without a stop.
+    const Path plain = intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8);
+    for (double t = 0.0; t < brake_begin; t += 0.37) {
+        REQUIRE(length(state_at(path, t).position - state_at(plain, t).position) < 1e-9);
+    }
+    double none = 0;
+    intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8, IntentStop{}, &none);
+    REQUIRE(none == infinity);
+
+    // Too close to stop in the room that is left: brake at once, and overrun.
+    stop.position = {0, 20, 0};
+    const Path late = intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8, stop, &brake_begin);
+    REQUIRE(brake_begin == Approx(0.05));
+    REQUIRE(state_at(late, late.rest_time).position.y == Approx(0.5 + braking));
+
+    // Aimed elsewhere: as long as the way that is left, straight on.
+    stop.position = {60, 80, 0};
+    const Path aside = intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8, stop);
+    const Vec3 end = state_at(aside, aside.rest_time).position;
+    REQUIRE(std::fabs(end.x) < 1e-12);
+    REQUIRE(end.y == Approx(0.5 + length(Vec3{60, 79.5, 0})));
+
+    // A moving target: the stop ends at the target's velocity.
+    stop.position = {0, 100, 0};
+    stop.velocity = {0, 2, 0};
+    const Path chase = intent_path(start, Vec3{}, Vec3{0, 10, 0}, 1.8, stop);
+    REQUIRE(length(state_at(chase, chase.rest_time).velocity - stop.velocity) < 1e-12);
+    REQUIRE(state_at(chase, chase.rest_time).position.y ==
+            Approx(100.0 + 2.0 * chase.rest_time).margin(0.6));
+
+    // Already at the target's velocity: nothing to add.
+    const Path with = intent_path(start, Vec3{}, Vec3{0, 2, 0}, 1.8, stop);
+    const Path without = intent_path(start, Vec3{}, Vec3{0, 2, 0}, 1.8);
+    REQUIRE(with.count == without.count);
+}
+
 TEST_CASE("geometry: hold path rides the slot, then brakes", "[geometry][path]") {
     AgentView agent = make_agent({0, 0, 0}, {0, 0, 0});
     agent.arm = {0.5, 0, 0};

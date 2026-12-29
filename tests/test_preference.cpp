@@ -420,10 +420,11 @@ TEST_CASE("school.json: every lane is turned onto its tangent, on its own side",
         CHECK(scene.memory[k].detour_obstacle == 1);
 
         // The detour turns; it never changes speed. What it turned was the goal velocity (at
-        // cruise) plus a little cohesion, capped at cruise.
+        // cruise) plus the flock terms, capped at cruise. (The back row was moved to 3 m
+        // behind the next one above, so separation holds it back by most of a metre a second.)
         CHECK_THAT(p.cruise, WithinAbs(13.3, 1e-12));
         CHECK(length(p.velocity) <= p.cruise * (1.0 + 1e-12));
-        CHECK(length(p.velocity) > 0.95 * p.cruise);
+        CHECK(length(p.velocity) > 0.93 * p.cruise);
 
         // On the tangent cone of the detour sphere: the line flown grazes it.
         const Vec3 heading = normalized(p.velocity);
@@ -848,7 +849,7 @@ TEST_CASE("flock: a formation on its stations is not pulled off them", "[prefere
     // A formation member that has drifted is drawn back toward the pattern.
     scene.group_inputs[group].mode = GroupMode::Formation;
     scene.agents[a].position = {-4.0, 0.0, 0.0};
-    CHECK(flock_terms(scene.world, a, style, Traits{}, 13.3, 1.0).cohesion.x > 0.1);
+    CHECK(flock_terms(scene.world, a, style, Traits{}, 13.3, 1.0).cohesion.x > 0.05);
 }
 
 // --- Route and corridor ------------------------------------------------------------------

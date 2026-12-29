@@ -19,7 +19,9 @@ struct Style {
     // preferred velocity. Members of other groups never do; they are traffic.
     double neighbor_range = 30.0;
     // [0, 1]. Pull toward the centroid of those neighbours: up to cohesion * 0.25 * cruise.
-    double cohesion = 0.3;
+    // A pull that separation cannot balance outside the hard spacing closes the school up
+    // until clearance holds it apart; keep cohesion well below separation.
+    double cohesion = 0.1;
     // [0, 1]. Pull toward their mean velocity: a preferred-velocity offset of
     // alignment * (mean neighbour velocity - own velocity), at most 0.25 * cruise.
     double alignment = 0.4;
