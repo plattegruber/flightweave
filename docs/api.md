@@ -205,6 +205,19 @@ library's own predictions all use it.
    `fallback_brake` and stay there. `reference()` does this by itself and sets `expired`, then
    `at_rest`. This branch is exactly the contingency the library certified, which is why a late
    or rejected coordination tick is safe.
+
+   **`expired` does not mean stale.** A `Stop` is that same branch from second 0, and the
+   library may issue one whose validity has already run out: `issued_tick == valid_until_tick`.
+   `reference(order, dt, 0.)` then returns `expired = true` on the very tick the order arrived.
+   That is a fresh order and must be flown: brake to `rest_velocity` at `fallback_brake`, now.
+   Judge freshness by `issued_tick` against the tick of the snapshot you last had answered,
+   never by `expired`. (An order of kind `None` is stamped the same way; it asks for nothing.)
+
+   ```cpp
+   // order.kind == OrderKind::Stop, issued_tick == valid_until_tick == 7, received at tick 7
+   const Reference r = reference(order, 1. / 24., 0.);   // r.expired == true, r.thrust == true
+   fly(r.velocity, r.acceleration);                      // the brake; do not discard as stale
+   ```
 4. **A newer order replaces an older one at once.**
 
 Measured on one order: issued at tick 10 with `dt` 0.05, valid until tick 12. `reference()` ramps

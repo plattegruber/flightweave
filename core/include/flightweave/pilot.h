@@ -41,6 +41,9 @@ struct Reference {
     Vec3 position{};
     // The order's validity has run out and this is its Stop branch. (A Stop order flies that
     // branch from second 0 but only reports `expired` once its own validity has run out.)
+    // Not a sign of a stale order: a Stop may be issued with valid_until_tick == issued_tick
+    // and is then expired at second 0 of the tick that issued it. It is to be flown all the
+    // same. Freshness is issued_tick.
     bool expired = false;
     // The Stop branch has reached rest_velocity.
     bool at_rest = false;
