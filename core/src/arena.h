@@ -13,7 +13,6 @@
 #include "flightweave/report.h"
 #include "flightweave/workspace.h"
 #include "model.h"
-#include "sweep.h"
 
 namespace flightweave::detail {
 
@@ -32,7 +31,10 @@ struct Arena {
     std::span<Preference> preferences;    // per agent
     std::span<Decision> decisions;        // per agent
     std::span<ActiveBody> bodies;         // agents + contacts, reused by each agent in turn
-    std::span<SphereAt> spheres;          // per proxy sphere, reference axes
+    // Two per proxy sphere: room for the spheres of the two bodies of a pair in reference
+    // axes (World::sphere_scratch). A range may be shared by bodies of different attitude,
+    // so the rotated spheres belong to a (body, sphere) pair and are made when needed.
+    std::span<SphereAt> spheres;
     // Report storage. Written only once a tick is certain to commit.
     std::span<GroupReport> reports;       // per group
     std::span<Event> events;              // 3 per agent + 1 per group
@@ -41,6 +43,8 @@ struct Arena {
 // Events one tick can produce: Disappeared for every remembered agent (at most
 // Limits::agents, checked), Appeared and Joined for every present one, Retargeted per group.
 inline constexpr std::size_t events_per_agent = 3;
+// Scratch spheres per proxy sphere of the snapshot: one for each body of a pair.
+inline constexpr std::size_t spheres_per_proxy_sphere = 2;
 
 // The published budgets of workspace.h cover the layout with room to spare for alignment.
 static_assert(4 * sizeof(std::uint32_t) + sizeof(AgentView) + 2 * sizeof(Path) + 8 +
@@ -51,7 +55,7 @@ static_assert(sizeof(std::uint32_t) + sizeof(GroupView) + sizeof(GroupReport) + 
               workspace_bytes_per_group);
 static_assert(sizeof(std::uint32_t) + sizeof(ContactView) + sizeof(ActiveBody) <=
               workspace_bytes_per_contact);
-static_assert(sizeof(SphereAt) <= workspace_bytes_per_proxy_sphere);
+static_assert(spheres_per_proxy_sphere * sizeof(SphereAt) <= workspace_bytes_per_proxy_sphere);
 
 // The one door into Workspace's private state.
 struct WorkspaceAccess {

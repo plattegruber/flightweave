@@ -170,6 +170,8 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     model.contingency = arena.contingency.first(agent_count);
     model.intent = arena.intent.first(agent_count);
     model.decided = arena.decided.first(agent_count);
+    model.proxy_spheres = world.proxy_spheres;
+    model.sphere_scratch = arena.spheres;
 
     // --- 5. Per agent: feedback, target, limits, what is left of the last plan, stall ladder.
     for (std::size_t k = 0; k < agent_count; ++k) {

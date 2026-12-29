@@ -90,6 +90,37 @@ Vec3 choose_side(const World& world, const AgentView& agent, const AgentMemory& 
     return any_perpendicular(toward);
 }
 
+// Whether `point`, or with `to` the segment from `point` to it, comes within `pad` of the
+// surface of the contact: of its bounding sphere and, for a compound proxy (ContactView's
+// sphere range; none for a body that spins), of at least one of its spheres. The spheres lie
+// inside the bounding sphere, so the first test alone decides for every plain obstacle.
+bool reaches_body(const World& world, const ContactView& contact, Vec3 point, const Vec3* to,
+                  double pad) {
+    const auto reaches = [&](Vec3 center, double radius) {
+        if (to != nullptr) {
+            return segment_blocked(point, *to, center, radius + pad);
+        }
+        const double reach = radius + pad;
+        return length_squared(point - center) < reach * reach;
+    };
+    if (!reaches(contact.position, contact.radius)) {
+        return false;
+    }
+    const std::size_t first = contact.first_sphere;
+    const std::size_t count = contact.sphere_count;
+    if (count == 0 || contact.in == nullptr || first > world.proxy_spheres.size() ||
+        count > world.proxy_spheres.size() - first) {
+        return true;
+    }
+    for (const ProxySphere& sphere : world.proxy_spheres.subspan(first, count)) {
+        if (reaches(contact.position + rotate(contact.in->orientation, sphere.center),
+                    sphere.radius)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct Blocker {
     std::uint32_t index = npos;
     double distance2 = 0.0;
@@ -118,16 +149,17 @@ Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits
         if (!is_latched && !(distance2 < range * range)) {
             continue;
         }
-        const double rho = detour_radius(world, agent, contact, traits);
+        // What the agent keeps from the obstacle's surface: rho less the obstacle's radius.
+        const double pad = detour_radius(world, agent, contact, traits) - contact.radius;
         if (inside_goal != nullptr && *inside_goal == npos &&
-            length_squared(end - contact.position) < rho * rho) {
+            reaches_body(world, contact, end, nullptr, pad)) {
             *inside_goal = k;
         }
         if (k == skip) {
             continue;
         }
-        const double radius = is_latched && hysteresis ? rho + routing.detour_release : rho;
-        if (!segment_blocked(agent.point, end, contact.position, radius)) {
+        const double release = is_latched && hysteresis ? routing.detour_release : 0.0;
+        if (!reaches_body(world, contact, agent.point, &end, pad + release)) {
             continue;
         }
         if (best.index == npos || distance2 < best.distance2) {  // ties: lower id stays

@@ -37,6 +37,15 @@ enum class Entity : std::uint8_t {
 // always required (> 0). With sphere_count == 0 the body is that one sphere. Otherwise the
 // body is the union of Snapshot::proxy_spheres[first_sphere, first_sphere + sphere_count):
 // `radius` is used first, and the spheres only when it is not enough to show clearance.
+// Every sphere of the range must lie inside `radius` (|center| + its radius <= radius), or
+// the snapshot is rejected with Problem::ProxyRangeInvalid for the owner. Ranges may be
+// shared: many bodies of one shape can name the same spheres.
+//
+// The spheres are fixed to the body at the orientation the snapshot gives it and are taken
+// to keep that attitude over a prediction. A body with a non-zero angular velocity is
+// therefore checked as its bounding sphere alone, which holds for any attitude.
+// Clearance, the limiting gap of an order and the detour round an obstacle use the spheres;
+// passing sides, tangent manoeuvres and the flock terms use the bounding sphere.
 struct Proxy {
     double radius = 0;               // m, > 0
     std::uint32_t first_sphere = 0;  // index into Snapshot::proxy_spheres

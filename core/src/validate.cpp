@@ -375,6 +375,21 @@ void proxy_findings(const Proxy& proxy, const Snapshot& world, Problem bad, Find
         const std::uint64_t end =
                 std::uint64_t{proxy.first_sphere} + std::uint64_t{proxy.sphere_count};
         f.add_if(end > world.proxy_spheres.size(), Problem::ProxyRangeInvalid);
+        // `radius` bounds the whole body: every sphere of the range lies inside it. The
+        // selection relies on that when it lets the bounding spheres speak for the body. A
+        // sphere that is itself unusable is reported on its own.
+        if (end <= world.proxy_spheres.size() && is_finite(proxy.radius) && proxy.radius > 0) {
+            bool outside = false;
+            for (std::uint64_t k = proxy.first_sphere; k < end; ++k) {
+                const ProxySphere& sphere = world.proxy_spheres[static_cast<std::size_t>(k)];
+                const double reach = length(sphere.center) + sphere.radius;
+                if (is_finite(reach) && sphere.radius > 0 &&
+                    reach > proxy.radius * (1.0 + 1e-9)) {
+                    outside = true;
+                }
+            }
+            f.add_if(outside, Problem::ProxyRangeInvalid);
+        }
     }
 }
 

@@ -86,7 +86,9 @@ bool carve(std::byte* storage, std::size_t size, const Limits& limits, bool cons
     arena.preferences = place<detail::Preference>(cursor, end, agents, construct, ok);
     arena.decisions = place<detail::Decision>(cursor, end, agents, construct, ok);
     arena.bodies = place<detail::ActiveBody>(cursor, end, agents + contacts, construct, ok);
-    arena.spheres = place<detail::SphereAt>(cursor, end, limits.proxy_spheres, construct, ok);
+    arena.spheres = place<detail::SphereAt>(
+            cursor, end, detail::spheres_per_proxy_sphere * std::size_t{limits.proxy_spheres},
+            construct, ok);
     return ok;
 }
 
@@ -147,7 +149,8 @@ bool WorkspaceAccess::layout(Workspace& workspace, const Limits& counts, Arena& 
     arena.preferences = whole.preferences.first(agents);
     arena.decisions = whole.decisions.first(agents);
     arena.bodies = whole.bodies.first(agents + contacts);
-    arena.spheres = whole.spheres.first(counts.proxy_spheres);
+    arena.spheres = whole.spheres.first(spheres_per_proxy_sphere *
+                                        std::size_t{counts.proxy_spheres});
     arena.reports = whole.reports.first(groups);
     arena.events = whole.events.first(events_per_agent * agents + groups);
     return true;

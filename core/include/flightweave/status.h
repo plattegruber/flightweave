@@ -136,7 +136,8 @@ enum class Problem : std::uint8_t {
     DuplicateId,            // twice among agents, among groups or among contacts
     OrientationNotUnit,
     RadiusNotPositive,
-    ProxyRangeInvalid,      // Proxy spheres outside Snapshot::proxy_spheres
+    ProxyRangeInvalid,      // Proxy spheres outside Snapshot::proxy_spheres, or a sphere
+                            // reaching beyond its owner's bounding radius
     WaypointRangeInvalid,   // Group route outside Snapshot::waypoints
     AbilityOutOfRange,      // an Active agent with a non-positive limit, or any field out of range
     AgentOutOfRange,        // negative spacing and the like

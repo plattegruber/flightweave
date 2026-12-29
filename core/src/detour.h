@@ -51,7 +51,11 @@ struct DetourResult {
 //   rho = obstacle radius + agent radius + min_surface_gap + margin + tracking_tolerance
 //         + detour_margin * Traits::detour_factor
 // An obstacle blocks if the segment from the guided point to the aim comes within rho of its
-// centre. Once latched it keeps blocking until the
+// centre. An obstacle with a compound proxy (and no spin) blocks only if the segment also
+// comes that close to one of its spheres, each taken with its own radius in place of the
+// bounding one: a line through a gap between its spheres is not blocked, and such an
+// obstacle is not routed round at all. Once its spheres do block, it is routed round as its
+// bounding sphere. Once latched it keeps blocking until the
 // segment clears rho + detour_release. For the nearest blocking obstacle:
 //   * the plane normal is taken from memory if this obstacle is latched, else it is
 //     unit(c x s) with s the first non-degenerate of: the part of (aim - point) perpendicular
@@ -66,7 +70,8 @@ struct DetourResult {
 // The turned direction is tested against the other obstacles in the same way, at most
 // Routing::max_detour_passes in all. Still blocked after that, or the tangent point lies
 // outside the corridor of `corridor` (route.h), sets `blocked`. An aim inside rho of any
-// considered obstacle sets `goal_inside` and leaves the preference alone.
+// considered obstacle (of one of its spheres, for a compound proxy) sets `goal_inside` and
+// leaves the preference alone.
 // With nothing blocking, the latch is cleared.
 DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec3 preferred,
                           double cruise, const Traits& traits, const RouteAim* corridor,

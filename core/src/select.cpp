@@ -113,6 +113,143 @@ const Path& intent_of(const World& world, BodyRef ref, Path& storage) {
     return storage;
 }
 
+// --- Compound proxies ----------------------------------------------------------------------
+//
+// A body given with proxy spheres is the union of those spheres, fixed to it at the attitude
+// of the snapshot; its bounding radius holds them all (validated). Every check sweeps the
+// bounding spheres first and the sphere pairs only when those do not show the gap, so a
+// scene of plain spheres costs what it did and is decided bit for bit as before.
+
+struct Shape {
+    std::span<const ProxySphere> spheres;  // body axes; empty: the bounding sphere is the body
+    Quat orientation{};                    // body axes to reference axes
+    double radius = 0;                     // m, the bounding radius
+};
+
+Shape shape_of(const World& world, BodyRef ref) {
+    Shape shape;
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    if (ref.kind == Entity::Agent) {
+        const AgentView& a = world.agents[ref.index];
+        first = a.first_sphere;
+        count = a.sphere_count;
+        shape.radius = a.radius;
+        if (a.in != nullptr) {
+            shape.orientation = a.in->orientation;
+        }
+    } else {
+        const ContactView& c = world.contacts[ref.index];
+        first = c.first_sphere;
+        count = c.sphere_count;
+        shape.radius = c.radius;
+        if (c.in != nullptr) {
+            shape.orientation = c.in->orientation;
+        }
+    }
+    if (count > 0 && first <= world.proxy_spheres.size() &&
+        count <= world.proxy_spheres.size() - first) {
+        shape.spheres = world.proxy_spheres.subspan(first, count);
+    }
+    return shape;
+}
+
+// The spheres of `shape` riding `path`, in reference axes, written to the front of `out`
+// (which must hold them). Whatever the path's radius carries beyond the bounding radius (a
+// hold allowance, the growth a contact accrued over its age) is added to every sphere.
+std::span<const SphereAt> place_spheres(const Shape& shape, const Path& path,
+                                        std::span<SphereAt> out) {
+    const double extra = path.radius - shape.radius;
+    for (std::size_t k = 0; k < shape.spheres.size(); ++k) {
+        out[k].offset = rotate(shape.orientation, shape.spheres[k].center);
+        out[k].radius = shape.spheres[k].radius + extra;
+    }
+    return out.first(shape.spheres.size());
+}
+
+// Both bodies' spheres in the world's scratch. False if they do not fit (a World built
+// without scratch): the pair is then checked as bounding spheres, which is conservative.
+bool place_pair(const World& world, const Shape& mine, const Path& a, const Shape& theirs,
+                const Path& b, std::span<const SphereAt>& a_spheres,
+                std::span<const SphereAt>& b_spheres) {
+    const std::size_t mine_count = mine.spheres.size();
+    const std::size_t theirs_count = theirs.spheres.size();
+    if (world.sphere_scratch.size() < mine_count ||
+        world.sphere_scratch.size() - mine_count < theirs_count) {
+        return false;
+    }
+    a_spheres = place_spheres(mine, a, world.sphere_scratch.first(mine_count));
+    b_spheres = place_spheres(theirs, b, world.sphere_scratch.subspan(mine_count, theirs_count));
+    return true;
+}
+
+// sweep() of two bodies with their proxies. With `shortcut` the bounding spheres are swept
+// first, and if they show the gap with two tolerances to spare the spheres are not looked
+// at. That is result-neutral: the spheres lie inside the bounding spheres, so every sphere
+// pair then truly has that gap, and a sweep whose pair truly has two tolerances more than
+// it is asked for reports it clear (its bound is at most one tolerance under the truth
+// where it does not show the gap outright). Callers use nothing but `clear` of a clear
+// result. Without the shortcut the same answer is reached the long way; the tests compare.
+Clearance pair_sweep(const World& world, const Shape& mine, const Path& a, const Shape& theirs,
+                     const Path& b, double t_end, double required, bool shortcut,
+                     std::uint32_t& pair_checks) {
+    const double tolerance = world.config->safety.sweep_tolerance;
+    if (mine.spheres.empty() && theirs.spheres.empty()) {
+        ++pair_checks;
+        return sweep(a, b, 0.0, t_end, required, tolerance);
+    }
+    std::span<const SphereAt> a_spheres;
+    std::span<const SphereAt> b_spheres;
+    if (!place_pair(world, mine, a, theirs, b, a_spheres, b_spheres)) {
+        ++pair_checks;
+        return sweep(a, b, 0.0, t_end, required, tolerance);
+    }
+    if (shortcut) {
+        const double served = tolerance > 1e-6 ? tolerance : 1e-6;  // sweep.h, limits
+        const Clearance whole = sweep(a, b, 0.0, t_end, required + 2.0 * served, tolerance);
+        ++pair_checks;
+        if (whole.clear) {
+            return whole;
+        }
+    }
+    const std::size_t pairs = (a_spheres.empty() ? 1 : a_spheres.size()) *
+                              (b_spheres.empty() ? 1 : b_spheres.size());
+    pair_checks += static_cast<std::uint32_t>(pairs);
+    return sweep_spheres(a, a_spheres, b, b_spheres, 0.0, t_end, required, tolerance);
+}
+
+// Surface gap of the pair at the start of both paths.
+double present_gap(const World& world, const Shape& mine, const Path& a, const Shape& theirs,
+                   const Path& b) {
+    const double bounding =
+            length(a.position - b.position) - (radius_at(a, 0.0) + radius_at(b, 0.0));
+    if (mine.spheres.empty() && theirs.spheres.empty()) {
+        return bounding;
+    }
+    std::span<const SphereAt> a_spheres;
+    std::span<const SphereAt> b_spheres;
+    if (!place_pair(world, mine, a, theirs, b, a_spheres, b_spheres)) {
+        return bounding;
+    }
+    const SphereAt whole_a{Vec3{}, a.radius};
+    const SphereAt whole_b{Vec3{}, b.radius};
+    const std::size_t a_count = a_spheres.empty() ? 1 : a_spheres.size();
+    const std::size_t b_count = b_spheres.empty() ? 1 : b_spheres.size();
+    double least = infinity;
+    for (std::size_t i = 0; i < a_count; ++i) {
+        const SphereAt& sa = a_spheres.empty() ? whole_a : a_spheres[i];
+        for (std::size_t j = 0; j < b_count; ++j) {
+            const SphereAt& sb = b_spheres.empty() ? whole_b : b_spheres[j];
+            const double gap = length((a.position + sa.offset) - (b.position + sb.offset)) -
+                               (sa.radius + sb.radius);
+            if (gap < least) {
+                least = gap;
+            }
+        }
+    }
+    return least;
+}
+
 // A guided agent that can still give way: not on station at the last committed tick. Taken
 // from Memory, not from this tick's decisions, so that both parties of a pair agree.
 bool can_dodge(const World& world, std::uint32_t agent) {
@@ -492,9 +629,10 @@ void note_failure(Running& run, const ActiveBody& body, const Clearance& c, Chec
 
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
 // returns false as soon as it cannot (the evaluation is then incomplete and must be dropped).
-bool run_contingency(const World& world, const Candidate& candidate, const Path& contingency,
-                     std::span<const ActiveBody> bodies, bool covered, const Evaluation* best,
-                     Running& run, std::uint32_t& pair_checks, Limiters* limiters) {
+bool run_contingency(const World& world, const Shape& mine, const Candidate& candidate,
+                     const Path& contingency, std::span<const ActiveBody> bodies, bool covered,
+                     bool shortcut, const Evaluation* best, Running& run,
+                     std::uint32_t& pair_checks, Limiters* limiters) {
     const double tolerance = world.config->safety.sweep_tolerance;
     const double certify = candidate.index == candidate::keep
                                    ? 0.0
@@ -508,10 +646,9 @@ bool run_contingency(const World& world, const Candidate& candidate, const Path&
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Clearance c = sweep(contingency, other, 0.0,
-                                  contingency_end(body, contingency, other),
-                                  body.required_gap + certify, tolerance);
-        ++pair_checks;
+        const Clearance c = pair_sweep(world, mine, contingency, shape_of(world, body.body),
+                                       other, contingency_end(body, contingency, other),
+                                       body.required_gap + certify, shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
@@ -534,10 +671,9 @@ bool run_contingency(const World& world, const Candidate& candidate, const Path&
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Clearance c = sweep(contingency, other, 0.0,
-                                  contingency_end(body, contingency, other), body.required_gap,
-                                  tolerance);
-        ++pair_checks;
+        const Clearance c = pair_sweep(world, mine, contingency, shape_of(world, body.body),
+                                       other, contingency_end(body, contingency, other),
+                                       body.required_gap, shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
@@ -554,10 +690,10 @@ bool run_contingency(const World& world, const Candidate& candidate, const Path&
 }
 
 // Check N, the comfort terms and the passing sides. Same convention for `best`.
-bool run_intent(const World& world, const Candidate& candidate, const Path& intent,
-                std::span<const ActiveBody> bodies, bool covered, double covered_until,
-                const Evaluation* best, Running& run, std::uint32_t& pair_checks,
-                Limiters* limiters) {
+bool run_intent(const World& world, const Shape& mine, const Candidate& candidate,
+                const Path& intent, std::span<const ActiveBody> bodies, bool covered,
+                double covered_until, bool shortcut, const Evaluation* best, Running& run,
+                std::uint32_t& pair_checks, Limiters* limiters) {
     const Selection& selection = world.config->selection;
     const double tolerance = world.config->safety.sweep_tolerance;
     const bool holding = candidate.index == candidate::hold;
@@ -574,19 +710,19 @@ bool run_intent(const World& world, const Candidate& candidate, const Path& inte
             continue;
         }
         const Path& other = intent_of(world, body.body, storage);
+        const Shape theirs = shape_of(world, body.body);
         // Refined against the comfort gap, the larger of the two thresholds.
-        const Clearance c =
-                sweep(intent, other, 0.0, body.anticipation, body.comfort_gap, tolerance);
-        ++pair_checks;
+        const Clearance c = pair_sweep(world, mine, intent, theirs, other, body.anticipation,
+                                       body.comfort_gap, shortcut, pair_checks);
         if (!(c.gap < body.comfort_gap)) {
             continue;
         }
 
         if (c.gap < body.required_gap) {
             // Predicted loss of the required gap. A second sweep finds when it begins.
-            const Clearance loss =
-                    sweep(intent, other, 0.0, body.anticipation, body.required_gap, tolerance);
-            ++pair_checks;
+            const Clearance loss = pair_sweep(world, mine, intent, theirs, other,
+                                              body.anticipation, body.required_gap, shortcut,
+                                              pair_checks);
             Clearance report = c;
             report.violation_time = loss.clear ? c.time : loss.violation_time;
             run.intent_failed = true;
@@ -613,8 +749,7 @@ bool run_intent(const World& world, const Candidate& candidate, const Path& inte
             margin = body.comfort_gap - body.required_gap;
         }
         if (margin > 0) {
-            const double now = length(intent.position - other.position) -
-                               (radius_at(intent, 0.0) + radius_at(other, 0.0));
+            const double now = present_gap(world, mine, intent, theirs, other);
             // A sweep may report up to two tolerances less than the true minimum.
             double least = c.gap + 2.0 * tolerance;
             if (least > now) {
@@ -709,6 +844,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
     const std::span<ActiveBody> bodies = scratch.first(body_count);
     bool culled = false;
 
+    const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Path contingency;
     Path intent;
     // Builds the candidate's paths and predicts it. False: it cannot beat `best`.
@@ -729,8 +865,8 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         }
         Running run;
         ++stats.evaluated;
-        bool complete = run_contingency(world, c, contingency, bodies, cover_contingency, best,
-                                        run, stats.pair_checks, limiters);
+        bool complete = run_contingency(world, mine, c, contingency, bodies, cover_contingency,
+                                        cull, best, run, stats.pair_checks, limiters);
         if (complete) {
             // The intent is only built for a candidate that is still in the running. It is
             // needed even after a lost invariant: a tier 4 choice publishes it too.
@@ -742,8 +878,9 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
                                      &covered_until);
             }
             if (!run.invariant_failed) {
-                complete = run_intent(world, c, intent, bodies, cover_intent, covered_until,
-                                      best, run, stats.pair_checks, limiters);
+                complete = run_intent(world, mine, c, intent, bodies, cover_intent,
+                                      covered_until, cull, best, run, stats.pair_checks,
+                                      limiters);
             }
         }
         result = finish(world, c, run);
@@ -966,12 +1103,13 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
     const AgentView& me = world.agents[agent];
     const bool covered = contingency_covered(candidate, acceleration_bound(me, *world.config),
                                              ordinary_hold_time(world, me));
+    const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Running run;
-    run_contingency(world, candidate, contingency, bodies, covered, nullptr, run, pair_checks,
-                    nullptr);
+    run_contingency(world, mine, candidate, contingency, bodies, covered, true, nullptr, run,
+                    pair_checks, nullptr);
     if (!run.invariant_failed) {
-        run_intent(world, candidate, intent, bodies, false, infinity, nullptr, run, pair_checks,
-                   nullptr);
+        run_intent(world, mine, candidate, intent, bodies, false, infinity, true, nullptr, run,
+                   pair_checks, nullptr);
     }
     return finish(world, candidate, run);
 }

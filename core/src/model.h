@@ -61,6 +61,16 @@ struct PathState {
     Vec3 velocity{};
 };
 
+// One sphere of a compound proxy in reference axes (R * ProxySphere::center), attitude taken
+// as constant over the prediction.
+struct SphereAt {
+    Vec3 offset{};      // m, from the path point
+    // m, at t = 0. It replaces Path::radius for this sphere, so whatever the caller folded
+    // into Path::radius beyond the proxy (hold allowance, growth accrued over a contact's
+    // age) must be added here as well. The path's growth and growth2 apply to every sphere.
+    double radius = 0;
+};
+
 // --- Resolved inputs -------------------------------------------------------------------
 
 // Planning limits of one agent this tick, after Config fractions, Ability::authority, the
@@ -101,6 +111,11 @@ struct AgentView {
     Vec3 point{};                    // m, guided point = position + arm
     Vec3 point_velocity{};           // m/s, velocity + w x arm
     double radius = 0;               // m, Proxy::radius
+    // The compound proxy, as World::proxy_spheres[first_sphere, first_sphere + sphere_count).
+    // sphere_count is 0 for a body that is its bounding sphere: one given without spheres,
+    // and one that spins (its spheres would not stay where the snapshot has them).
+    std::uint32_t first_sphere = 0;
+    std::uint32_t sphere_count = 0;
     Planning planning{};
     Target target{};
     Vec3 rest_velocity{};            // m/s, the rest velocity already certified: Memory's
@@ -117,6 +132,9 @@ struct ContactView {
     Vec3 position{};   // m, advanced by Contact::age
     Vec3 velocity{};   // m/s
     double radius = 0;  // m, Proxy::radius
+    // The compound proxy, as for AgentView: sphere_count 0 means "its bounding sphere".
+    std::uint32_t first_sphere = 0;
+    std::uint32_t sphere_count = 0;
     double margin = 0;  // m
     double growth = 0;  // m/s; 0 for obstacles
     double growth2 = 0;  // m/s^2
@@ -290,6 +308,13 @@ struct World {
     std::span<Path> contingency;
     std::span<Path> intent;
     std::span<std::uint8_t> decided;
+
+    // Compound proxies. `proxy_spheres` is Snapshot::proxy_spheres (body axes); the views'
+    // sphere ranges index it. `sphere_scratch` is room for the spheres of two bodies in
+    // reference axes, at least twice the longest range in use; a pair whose spheres do not
+    // fit is checked as bounding spheres, which is conservative.
+    std::span<const ProxySphere> proxy_spheres;
+    std::span<SphereAt> sphere_scratch;
 };
 
 }  // namespace flightweave::detail

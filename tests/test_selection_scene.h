@@ -43,6 +43,9 @@ struct Scene {
     std::vector<std::uint8_t> decided;
     std::vector<Vec3> destinations;
     std::vector<ActiveBody> scratch;
+    // Compound proxies: the snapshot's spheres (body axes); an input's Proxy names a range.
+    std::vector<ProxySphere> spheres;
+    std::vector<SphereAt> sphere_scratch;
     World world{};
 
     std::uint32_t add_agent(Id id, Vec3 position, Vec3 velocity, Vec3 destination,
@@ -135,6 +138,10 @@ struct Scene {
             v.point = a.position;
             v.point_velocity = a.velocity;
             v.radius = a.proxy.radius;
+            if (a.angular_velocity == Vec3{}) {
+                v.first_sphere = a.proxy.first_sphere;
+                v.sphere_count = a.proxy.sphere_count;
+            }
             v.planning = planning_of(a);
             v.target.status = Status::Valid;
             v.target.has_goal = true;
@@ -165,6 +172,10 @@ struct Scene {
             v.position = c.position;
             v.velocity = c.velocity;
             v.radius = c.proxy.radius;
+            if (c.angular_velocity == Vec3{}) {
+                v.first_sphere = c.proxy.first_sphere;
+                v.sphere_count = c.proxy.sphere_count;
+            }
             v.margin = c.margin;
             v.obstacle = c.kind == ContactKind::Obstacle;
             v.growth = v.obstacle ? 0.0 : c.velocity_uncertainty;
@@ -182,6 +193,9 @@ struct Scene {
         world.contingency = contingency;
         world.intent = intent;
         world.decided = decided;
+        sphere_scratch.assign(2 * spheres.size(), SphereAt{});
+        world.proxy_spheres = spheres;
+        world.sphere_scratch = sphere_scratch;
 
         if (with_paths) {
             for (std::size_t k = 0; k < n; ++k) {

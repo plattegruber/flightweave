@@ -61,6 +61,22 @@ Vec3 capture_virtual_slot(const AgentView& agent, const GroupView& group, std::u
     return rotate(to_frame, agent.point - group.centroid);
 }
 
+// The sphere range a body is checked with: its proxy's, unless it spins. The spheres are
+// placed with the attitude of the snapshot and taken to keep it over a prediction; a body
+// that turns is its bounding sphere, which holds for any attitude.
+void set_compound(const Proxy& proxy, Vec3 angular_velocity, const Snapshot& world,
+                  std::uint32_t& first, std::uint32_t& count) {
+    first = 0;
+    count = 0;
+    const std::uint64_t end = std::uint64_t{proxy.first_sphere} + std::uint64_t{proxy.sphere_count};
+    if (proxy.sphere_count == 0 || end > world.proxy_spheres.size() ||
+        !(angular_velocity == Vec3{})) {
+        return;
+    }
+    first = proxy.first_sphere;
+    count = proxy.sphere_count;
+}
+
 }  // namespace
 
 void resolve_contacts(const Snapshot& world, std::span<const std::uint32_t> order,
@@ -74,6 +90,7 @@ void resolve_contacts(const Snapshot& world, std::span<const std::uint32_t> orde
         view.position = in.position + in.velocity * in.age;
         view.velocity = in.velocity;
         view.radius = in.proxy.radius;
+        set_compound(in.proxy, in.angular_velocity, world, view.first_sphere, view.sphere_count);
         view.margin = in.margin;
         view.obstacle = in.kind == ContactKind::Obstacle;
         if (!view.obstacle) {
@@ -105,6 +122,7 @@ void resolve_agents(const Snapshot& world, std::span<const std::uint32_t> order,
         view.point = view.position + view.arm;
         view.point_velocity = view.velocity + cross(in.angular_velocity, view.arm);
         view.radius = in.proxy.radius;
+        set_compound(in.proxy, in.angular_velocity, world, view.first_sphere, view.sphere_count);
         // 0 means "the group's": link_groups fills it in once the group is known.
         view.spacing = in.spacing;
         out[k] = view;

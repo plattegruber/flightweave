@@ -94,7 +94,7 @@ of the tick and optional `AgentDebug` records.
 
 | Situation | Outcome |
 |---|---|
-| NaN or infinity where a finite number is required; `dt <= 0`; `dt`, seed or frame revision differing from Memory; tick not after Memory's; Memory version mismatch; `previous` and `next` aliased; snapshot age negative or above `max_snapshot_age`; latency beyond `max_latency_ticks`; an entity id equal to `no_id`; duplicate id within a kind; non-unit quaternion; non-positive radius; proxy or route range outside its array; any Ability, Style, Config, agent, group, contact or waypoint field out of its documented range; any magnitude above 1e12 | **Rejected**, `TickStatus::InvalidInput` |
+| NaN or infinity where a finite number is required; `dt <= 0`; `dt`, seed or frame revision differing from Memory; tick not after Memory's; Memory version mismatch; `previous` and `next` aliased; snapshot age negative or above `max_snapshot_age`; latency beyond `max_latency_ticks`; an entity id equal to `no_id`; duplicate id within a kind; non-unit quaternion; non-positive radius; proxy or route range outside its array; a proxy sphere reaching beyond its owner's bounding radius; any Ability, Style, Config, agent, group, contact or waypoint field out of its documented range; any magnitude above 1e12 | **Rejected**, `TickStatus::InvalidInput` |
 | More agents or groups than Memory holds; workspace unbound or bound for smaller limits; fewer output slots than agents | **Rejected**, `TickStatus::CapacityExceeded`, `Result::required` filled |
 | Agent names a group that is not in the snapshot; frame anchor not in the snapshot; `Frame::valid == false` | Committed. `Status::MissingTarget`; the agent coasts under protection. Never steered to the origin. |
 | Frame track older than `max_target_age` | Committed. `Status::StaleTarget`; same motion. |
@@ -258,6 +258,9 @@ Built from the snapshot alone. Later steps override earlier ones.
    vector, is latched, the direction turns smoothly all the way round. Up to
    `max_detour_passes` obstacles are chained; beyond that, or if the tangent leaves the
    corridor, the group reports `needs_new_route`. Speed is never changed by the detour.
+   An obstacle with a compound proxy blocks only if the segment also comes within the same
+   distance of the surface of one of its spheres; a berth counts as inside its keep-out on
+   the same terms (section 4.5).
    An agent already inside ρ is steered along unit(**n̂** − *k* **ĉ**) with *k* growing from
    0 at the surface to 0.5 once the detour margin is used up, so grazing the sphere does
    not kick the heading.
@@ -335,9 +338,40 @@ brake-outs to one rest velocity end equal only to rounding), and a radius sum th
 for ever reports a lost gap, so uncertain movers are always given a finite horizon.
 Tolerances below 1e-6 m are served at 1e-6 m.
 
-Compound proxies are not used by the selection in release A: every body is its bounding
-sphere (`Proxy::radius`). `sweep_compound` exists and is tested, but `World` carries no
-proxy spheres to feed it.
+**Compound proxies.** A body given with proxy spheres is the union of those spheres, fixed
+to it at the attitude of the snapshot (`Proxy`, `types.h`); a range may be shared by many
+bodies of one shape. Its bounding radius must hold every sphere, or the snapshot is
+rejected (`ProxyRangeInvalid` for the owner). Checks I, F and N, the limiting gap an order
+reports and the present gap of the comfort term all use the spheres (`pair_sweep` in
+`select.cpp`): the bounding spheres are swept first, and only when they do not show the gap
+asked for *with two sweep tolerances to spare* is the pair swept sphere by sphere
+(`sweep_spheres`), each sphere riding its body's path at its fixed offset with whatever the
+path's radius carries beyond the proxy (hold allowance, growth accrued over a contact's
+age). That shortcut is result-neutral: the spheres lie inside the bounding spheres, so each
+pair then truly has the gap plus two tolerances, and a sweep of such a pair reports it
+clear. The selection tests run a scene of rods and a dumbbell with every cull on and with
+all of them off and require identical decisions and Memory. A scene of plain spheres never
+enters the second stage and is decided bit for bit as before (the A01 state hashes did not
+change). The spheres of the two bodies of a pair are turned into reference axes in
+workspace scratch when they are needed (two `SphereAt` per snapshot sphere).
+
+Limits of this, stated: a body with a non-zero angular velocity is its bounding sphere (its
+spheres would not stay where the snapshot has them); an agent that turns between ticks is
+re-checked at its new attitude on the next tick, so a turn can cost a certified plan
+(assumption 4 of section 5). Passing sides, tangent candidates, the side-latch test and the
+flock terms still see the bounding sphere. The detour treats a compound obstacle as blocking
+only when the line to the aim comes within its detour distance of one of the spheres; it
+then turns the preference along the tangent of the *bounding* sphere until the line clears
+the spheres again (section 4.3). There is no route search through a compound body.
+
+Realised (tests `[compound][flight]`, reference pilot, 60 Hz, the host's chord check per
+sphere pair): a drone flies a straight line 12 m above the bar of a dumbbell (two 12 m
+balls 80 m apart, bounding radius 52 m) with 7.20 m to the bar, 40 m inside the bounding
+sphere, where the same obstacle given as a plain sphere sends it more than 40 m round; with
+the dumbbell turned a quarter the open and the blocked line change places; a line 4 m above
+the bar is turned out and climbs over the bar; two rods (bounding radius 6.5 m) pass head-on
+10 m apart with 7.00 m between their surfaces and no deviation, where as plain spheres they
+make room; a rod arrives and holds at a berth 16 m above the bar.
 
 ### 4.6 Candidates (`candidates.h`)
 
@@ -568,8 +602,9 @@ check I, a tier 0 to 3 choice always exists, and the property carries over.
 2. Pilots follow the reference motion within `tracking_tolerance` (0.25 m), never exceed
    `acceleration_cap`, and execute the expiry branch when an order runs out.
 3. `Ability` is truthful and conservative, latency included.
-4. Obstacles keep their stated velocity; proxies cover the hulls; attitude is roughly
-   constant over a prediction for compound proxies.
+4. Obstacles keep their stated velocity; proxies cover the hulls; a body with a compound
+   proxy keeps the attitude of the snapshot over a prediction (one that is reported as
+   spinning is taken as its bounding sphere).
 5. The state at a fresh start is separable (brake-outs from the initial state are clear).
 6. The rest velocity changes slowly compared with a brake-out. For rotating frames,
    ω² · |slot offset| must be small against the planning acceleration.
@@ -968,7 +1003,10 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 11. **Detours are one sphere at a time.** Clustered obstacles report `needs_new_route`
     early. That is the stated limit of A6.
 12. **Compound proxies on spinning bodies** fall back to the bounding sphere. Conservative;
-    it may block approaches release B needs.
+    it may block approaches release B needs. Sides, tangent candidates and the detour's
+    turn still go by the bounding sphere (section 4.5), so an agent is steered *round* a
+    compound body wider than its spheres require whenever it has to be steered at all; it
+    is only never kept out of a gap it can fly through on its own line.
 13. **Whole-tick rejection** for one bad track stalls guidance for everyone until orders
     expire. Per-entity quarantine is possible later without an API change (it would turn a
     rejection into a per-agent status).
@@ -1113,7 +1151,7 @@ also stated where it belongs above or in the header named.
 | A Hold plan rides its slot only while still holding on a resolving target | `path.h`, 4.10 |
 | Effort cost relative to the preferred acceleration; `keep` announces what it flies; tangent widened by the ramp; check I margin of two sweep tolerances for new plans; rest-velocity retry on tiers 1, 3, 4 | 4.6, 4.7, `candidates.h`, `select.h` |
 | `select()` publishes the chosen rest velocity in `AgentView::rest_velocity` | `model.h`, 4.7 |
-| Selection uses bounding spheres only; compound proxies are not consulted | 4.5 |
+| Compound proxies are used end to end (checks, limiting gap, comfort, detour blocking); a sphere outside its owner's bounding radius is `ProxyRangeInvalid`; workspace scratch is two `SphereAt` per snapshot sphere, inside the published 64 bytes | 4.5, 4.3, `types.h`, `arena.h` |
 | Tier 4 against a contact reports `ConflictImminent` | 4.7, `status.h` |
 | Stall: never within `progress_epsilon` of the target; waypoint reached is progress; flip retried, detour normal flipped with the side; `arrived` hysteresis | 4.9, 4.10, `progress.h` |
 | Hold plans exempt from tracking-error and achieved-acceleration derating; stopping-distance floor | 4.1, 4.11 |

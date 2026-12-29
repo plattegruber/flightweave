@@ -416,8 +416,18 @@ Clearance sweep_compound(const Path& a, std::span<const SphereAt> a_spheres, dou
         return whole;
     }
 
+    return sweep_spheres(a, a_compound ? a_spheres : std::span<const SphereAt>{}, b,
+                         b_compound ? b_spheres : std::span<const SphereAt>{}, t_begin, t_end,
+                         required_gap, tolerance);
+}
+
+Clearance sweep_spheres(const Path& a, std::span<const SphereAt> a_spheres, const Path& b,
+                        std::span<const SphereAt> b_spheres, double t_begin, double t_end,
+                        double required_gap, double tolerance) {
     // Every sphere rides its body's path at a fixed offset, with the body's radius growth.
-    // A body left as its bounding sphere is the single "sphere" its path already describes.
+    // A body without spheres is the single "sphere" its path already describes.
+    const bool a_compound = !a_spheres.empty();
+    const bool b_compound = !b_spheres.empty();
     const std::size_t a_count = a_compound ? a_spheres.size() : 1;
     const std::size_t b_count = b_compound ? b_spheres.size() : 1;
     Clearance result{};

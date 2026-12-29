@@ -70,15 +70,16 @@ struct Clearance {
 Clearance sweep(const Path& a, const Path& b, double t_begin, double t_end,
                 double required_gap, double tolerance);
 
-// One sphere of a compound proxy in reference axes (R * ProxySphere::center), attitude taken
-// as constant over the prediction.
-struct SphereAt {
-    Vec3 offset{};      // m, from the path point
-    // m, at t = 0. It replaces Path::radius for this sphere, so whatever the caller folded
-    // into Path::radius beyond the proxy (hold allowance, growth accrued over a contact's
-    // age) must be added here as well. The path's growth and growth2 apply to every sphere.
-    double radius = 0;
-};
+// The smallest sweep() result over all sphere pairs, each sphere (SphereAt, model.h) riding
+// its body's path at a fixed offset with its own radius and the path's growth. No bounding
+// sphere is consulted. An empty span stands for the single sphere the path itself describes.
+// clear and violation_time cover all pairs; gap, time and closing_speed are those of the
+// pair with the smallest gap (ties: the earlier time, then the larger closing speed, so the
+// result does not depend on the order of the spheres). Swapping the bodies gives
+// bit-identical results.
+Clearance sweep_spheres(const Path& a, std::span<const SphereAt> a_spheres, const Path& b,
+                        std::span<const SphereAt> b_spheres, double t_begin, double t_end,
+                        double required_gap, double tolerance);
 
 // The same sweep for compound proxies, used only when the bounding spheres do not show
 // `required_gap`: the smallest sweep() result over all sphere pairs, each sphere riding its
