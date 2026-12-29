@@ -9,14 +9,26 @@ if(TARGET flightweave_host)
     target_compile_options(flightweave_school PRIVATE /EHsc)
   endif()
 
-  # The acceptance runs, labelled 'acceptance' (ctest -L acceptance). They drive the real
-  # library, never the stand-in coordinator, so they are only registered once the core is
-  # complete: configure with -DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON.
+  # The acceptance runs, labelled 'acceptance' (ctest -L acceptance; ctest -LE acceptance
+  # leaves them out). They drive the real library, never the stand-in coordinator, and fail
+  # when the runner exits non-zero, which it does when any acceptance assertion of any run
+  # it made fails.
+  #
+  # A01 is registered always: the baseline alone, and the crossing run. '--shift auto' also
+  # flies the baseline, sweeps the intruder through its realised paths, and adds a run with
+  # the intruder's schedule shifted to intercept them if the nominal schedule would have
+  # passed clear, so the crossing case cannot pass by the intruder missing the school.
+  add_test(NAME acceptance.a01_school_baseline COMMAND flightweave_school)
+  add_test(NAME acceptance.a01_school_crossing
+    COMMAND flightweave_school --crossing --shift auto)
+  set_tests_properties(acceptance.a01_school_baseline acceptance.a01_school_crossing
+    PROPERTIES LABELS acceptance TIMEOUT 600)
+
+  # The other cases are registered on request until each has been accepted on its own:
+  # configure with -DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON.
   option(FLIGHTWEAVE_REGISTER_ACCEPTANCE
-    "Register the flightweave_school acceptance runs with ctest (label: acceptance)" OFF)
+    "Register the A02, A03 and A05 flightweave_school runs with ctest (label: acceptance)" OFF)
   if(FLIGHTWEAVE_REGISTER_ACCEPTANCE)
-    add_test(NAME acceptance.a01_school
-      COMMAND flightweave_school --crossing --shift auto)
     add_test(NAME acceptance.a02_weak_member
       COMMAND flightweave_school --weak 107:0.5 --deadline 150)
     add_test(NAME acceptance.a03_head_on COMMAND flightweave_school --builtin head-on)
@@ -26,7 +38,7 @@ if(TARGET flightweave_host)
     add_test(NAME acceptance.a05_replay
       COMMAND flightweave_school --replay 12 --render-hz 144)
     set_tests_properties(
-      acceptance.a01_school acceptance.a02_weak_member acceptance.a03_head_on
+      acceptance.a02_weak_member acceptance.a03_head_on
       acceptance.a03_ballistic acceptance.a03_vertical acceptance.a03_unavoidable
       acceptance.a05_replay
       PROPERTIES LABELS acceptance TIMEOUT 600)

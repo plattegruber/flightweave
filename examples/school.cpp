@@ -5,6 +5,7 @@
 //
 // It prints a summary per run and exits 0 only if every acceptance assertion of every run
 // it made holds (1: an assertion failed; 2: bad usage or unreadable scenario).
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,7 @@ struct Options {
     Id trace_agent = no_id;
     std::uint32_t trace_every = 3;
     std::string summary_path;
+    std::string debug_path;
     bool standin = false;
     bool per_agent = false;
     int render_hz = 0;
@@ -72,6 +74,9 @@ void usage() {
         "  --agent <id>         trace that agent only; outcomes do not change\n"
         "  --trace-every <n>    trace every n-th physics tick (default 3)\n"
         "  --summary-json <file>  write the summaries as JSON\n"
+        "  --debug <file>       write the library's AgentDebug records as CSV (one row per\n"
+        "                       agent per coordination tick; with --agent, that agent only);\n"
+        "                       outcomes do not change\n"
         "  --per-agent          print one line per agent\n"
         "  --render-hz <hz>     drive the run from a render loop at this rate (A05)\n"
         "  --replay <s>         also save at <s> seconds, restore, and compare state hashes (A05)\n"
@@ -165,6 +170,8 @@ bool parse_arguments(int argc, char** argv, Options& o, std::string& error) {
             o.trace_every = static_cast<std::uint32_t>(n);
         } else if (arg == "--summary-json") {
             if (!value(o.summary_path)) return false;
+        } else if (arg == "--debug") {
+            if (!value(o.debug_path)) return false;
         } else if (arg == "--render-hz") {
             double hz = 0;
             if (!value(text)) return false;
@@ -208,6 +215,79 @@ struct Run {
     Summary summary;
 };
 
+// The library's own account of every decision, one row per agent per coordination tick.
+bool write_debug_file(const std::string& path,
+                      const std::vector<flightweave::AgentDebug>& records, double dt) {
+    std::FILE* file = std::fopen(path.c_str(), "w");
+    if (file == nullptr) return false;
+    std::fputs("tick,time,id,phase,status,reason,order,candidate,tier,wrong_side,generated,"
+               "evaluated,rej_invariant,rej_clean_stop,rej_intent,cost,distance,cruise,"
+               "pref_vx,pref_vy,pref_vz,goal_vx,goal_vy,goal_vz,sel_ax,sel_ay,sel_az,"
+               "sel_vx,sel_vy,sel_vz,sidestep_x,sidestep_y,sidestep_z,requested_acc,"
+               "attainable_acc,authority,tracking_error,limiter_kind,limiter_id,limiter_check,"
+               "pref_time,pref_gap,sel_time,sel_gap,required_gap,pass_x,pass_y,pass_z,"
+               "detour_obstacle,stall_stage,stalled_for,changed\n",
+               file);
+    for (const flightweave::AgentDebug& d : records) {
+        const auto entity_text = [](flightweave::Entity kind) {
+            switch (kind) {
+                case flightweave::Entity::Agent: return "agent";
+                case flightweave::Entity::Contact: return "contact";
+                case flightweave::Entity::Group: return "group";
+                default: return "-";
+            }
+        };
+        const auto id_text = [](Id id) {
+            return id == no_id ? std::string("-") : std::to_string(id);
+        };
+        std::fprintf(file,
+                     "%llu,%.3f,%llu,%s,%s,%s,%s,%u,%u,%d,%u,%u,%u,%u,%u,%.6g,%.4f,%.4f,"
+                     "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
+                     "%.4f,%.4f,%.3f,%.4f,%s,%s,%u,%.3f,%.4f,%.3f,%.4f,%.3f,%.3f,%.3f,%.3f,%s,%u,"
+                     "%.2f,%u\n",
+                     static_cast<unsigned long long>(d.tick), static_cast<double>(d.tick) * dt,
+                     static_cast<unsigned long long>(d.id), flightweave::describe(d.phase),
+                     flightweave::describe(d.status), flightweave::describe(d.reason),
+                     flightweave::describe(d.order), static_cast<unsigned>(d.candidate_index),
+                     static_cast<unsigned>(d.tier), d.wrong_side ? 1 : 0,
+                     static_cast<unsigned>(d.candidates_generated),
+                     static_cast<unsigned>(d.candidates_evaluated),
+                     static_cast<unsigned>(d.rejected_invariant),
+                     static_cast<unsigned>(d.rejected_clean_stop),
+                     static_cast<unsigned>(d.rejected_intent), d.cost, d.distance_to_slot,
+                     d.cruise_speed, d.preferred_velocity.x, d.preferred_velocity.y,
+                     d.preferred_velocity.z, d.goal_velocity.x, d.goal_velocity.y,
+                     d.goal_velocity.z, d.selected_acceleration.x, d.selected_acceleration.y,
+                     d.selected_acceleration.z, d.selected_velocity.x, d.selected_velocity.y,
+                     d.selected_velocity.z, d.sidestep.x, d.sidestep.y, d.sidestep.z,
+                     d.requested_acceleration, d.attainable_acceleration, d.authority_scale,
+                     d.tracking_error, entity_text(d.limiter_kind),
+                     id_text(d.limiter_id).c_str(), static_cast<unsigned>(d.limiter_check),
+                     d.preferred_closest_time, d.preferred_closest_gap, d.selected_closest_time,
+                     d.selected_closest_gap, d.required_gap, d.pass_side.x, d.pass_side.y,
+                     d.pass_side.z, id_text(d.detour_obstacle).c_str(),
+                     static_cast<unsigned>(d.stall_stage), d.stalled_for,
+                     static_cast<unsigned>(d.changed));
+    }
+    return std::fclose(file) == 0;
+}
+
+// "median 0.41 ms, p95 0.78 ms, p99 0.90 ms, max 1.2 ms over 1080 calls"
+std::string step_time_note(std::vector<double> seconds) {
+    if (seconds.empty()) return {};
+    std::sort(seconds.begin(), seconds.end());
+    const auto at = [&](double q) {
+        const std::size_t k = static_cast<std::size_t>(q * static_cast<double>(seconds.size() - 1));
+        return seconds[k] * 1e3;
+    };
+    char text[200];
+    std::snprintf(text, sizeof(text),
+                  "step() wall time: median %.3f ms, p95 %.3f ms, p99 %.3f ms, max %.3f ms over "
+                  "%zu calls",
+                  at(0.5), at(0.95), at(0.99), seconds.back() * 1e3, seconds.size());
+    return text;
+}
+
 std::unique_ptr<Coordinator> make_coordinator(const Scenario& scenario, const Options& o) {
     if (o.standin) return std::make_unique<StandinCoordinator>();
     return std::make_unique<CoreCoordinator>(scenario_config(scenario), scenario_limits(scenario));
@@ -226,6 +306,9 @@ bool execute(const Scenario& scenario, const Options& o, const std::string& labe
     run.label = label;
     run.scenario = scenario;
     const std::unique_ptr<Coordinator> coordinator = make_coordinator(scenario, o);
+    CoreCoordinator* const core = o.standin ? nullptr
+                                            : static_cast<CoreCoordinator*>(coordinator.get());
+    if (core != nullptr && !o.debug_path.empty()) core->enable_debug(o.trace_agent);
     Simulator simulator(scenario, *coordinator, sim_options(o));
     if (!simulator.valid()) {
         std::cerr << "error: " << simulator.error() << "\n";
@@ -247,6 +330,10 @@ bool execute(const Scenario& scenario, const Options& o, const std::string& labe
     run.summary = evaluate(scenario, run.recording, run.clearance);
     run.summary.coordinator = coordinator->name();
     run.summary.wall_seconds = wall;
+    if (core != nullptr) {
+        const std::string note = step_time_note(core->step_seconds());
+        if (!note.empty()) run.summary.notes.push_back(note);
+    }
 
     // The first rejected tick says why the library refused, which is otherwise invisible.
     for (const CoordinationRecord& record : run.recording.coordination) {
@@ -298,6 +385,17 @@ bool execute(const Scenario& scenario, const Options& o, const std::string& labe
         const std::string path = with_suffix(o.trace_path, suffix);
         if (write_trace_file(path, scenario, run.recording, run.clearance, trace, &stats)) {
             std::cout << "trace           " << path << " (" << stats.rows << " rows)\n";
+        } else {
+            std::cerr << "error: cannot write " << path << "\n";
+            return false;
+        }
+    }
+    if (core != nullptr && !o.debug_path.empty()) {
+        const std::string path = with_suffix(o.debug_path, suffix);
+        const double dt = 1.0 / static_cast<double>(scenario.coordination_hz);
+        if (write_debug_file(path, core->debug_log(), dt)) {
+            std::cout << "debug           " << path << " (" << core->debug_log().size()
+                      << " records)\n";
         } else {
             std::cerr << "error: cannot write " << path << "\n";
             return false;

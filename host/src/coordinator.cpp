@@ -1,6 +1,7 @@
 #include "flightweave_host/coordinator.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -152,15 +153,25 @@ CoreCoordinator::CoreCoordinator(const flightweave::Config& config,
 TickOutput CoreCoordinator::step(const flightweave::Snapshot& world) {
     if (output_.size() < world.agents.size()) output_.resize(world.agents.size());
     TickOutput out;
+    const auto started = std::chrono::steady_clock::now();
     out.result = flightweave::step(world, config_, *previous_, *next_, workspace_, output_);
+    step_seconds_.push_back(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
     out.committed = out.result.committed;
     if (out.committed) {
+        const std::span<const flightweave::AgentDebug> records = workspace_.debug();
+        debug_log_.insert(debug_log_.end(), records.begin(), records.end());
         std::swap(previous_, next_);
         const std::size_t count =
             std::min<std::size_t>(out.result.guidance_count, output_.size());
         out.orders = std::span<const Guidance>(output_.data(), count);
     }
     return out;
+}
+
+void CoreCoordinator::enable_debug(Id only) {
+    debug_sink_.assign(std::max<std::size_t>(workspace_.limits().agents, 1), {});
+    workspace_.set_debug_sink(debug_sink_, only);
 }
 
 std::vector<std::byte> CoreCoordinator::save() const {

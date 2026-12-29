@@ -20,19 +20,29 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build
-    ctest --test-dir build --output-on-failure          # unit tests, host included
+    ctest --test-dir build --output-on-failure          # unit tests, host included, and the A01 runs
+    ctest --test-dir build -L acceptance                # the acceptance runs only (-LE: all but them)
 
     build/examples/flightweave_school --crossing --shift auto      # A01: baseline, crossing, shifted crossing if needed
     build/examples/flightweave_school --weak 107:0.5 --deadline 150 --per-agent   # A02
     build/examples/flightweave_school --builtin head-on            # A03 (also ballistic, vertical, unavoidable)
     build/examples/flightweave_school --replay 12 --render-hz 144  # A05: save at 12 s, restore, compare hashes
     build/examples/flightweave_school --trace run.csv --agent 107  # one agent's trace; outcomes unchanged
+    build/examples/flightweave_school --debug run.dbg.csv          # the library's AgentDebug records, one row
+                                                                   # per agent per coordination tick
     python3 tools/plot_trace.py run.csv run.svg --agent 107        # fixed-view SVG
 
 `flightweave_school` exits 0 only when every acceptance assertion of every run it made
 holds. `--standin` swaps the library for the stand-in coordinator; that checks the host and
-is never an acceptance run. The acceptance runs are registered with ctest under the label
-`acceptance` when configured with `-DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON`.
+is never an acceptance run. The A01 runs are registered with ctest under the label
+`acceptance` (`acceptance.a01_school_baseline`, `acceptance.a01_school_crossing`); the A02,
+A03 and A05 runs join them when configured with `-DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON`.
+
+Every summary ends with a note on the wall time of `flightweave::step` per coordination
+tick (median, p95, p99, max) when the library is the coordinator. `--debug` writes what the
+library recorded about each decision: candidate chosen, tier, the limiting body and the
+check it limited, the preferred and chosen gaps, the stall stage. Neither changes an
+outcome; the state hash is the same with and without them.
 
 ## Choices worth knowing
 

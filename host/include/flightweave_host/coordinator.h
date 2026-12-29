@@ -96,6 +96,12 @@ public:
     std::uint64_t state_hash() const override;
 
     bool workspace_bound() const { return workspace_.bound(); }
+    // Optional detail for diagnosis; neither changes any outcome. With debug on, the
+    // AgentDebug records of every committed tick are kept (of one agent if `only` is set).
+    void enable_debug(Id only = no_id);
+    const std::vector<flightweave::AgentDebug>& debug_log() const { return debug_log_; }
+    // Wall time of each flightweave::step call, seconds, in call order.
+    const std::vector<double>& step_seconds() const { return step_seconds_; }
     const flightweave::Memory& memory() const { return *previous_; }
     flightweave::Workspace& workspace() { return workspace_; }
     flightweave::Config& config() { return config_; }
@@ -107,6 +113,9 @@ private:
     std::unique_ptr<flightweave::Memory> previous_;
     std::unique_ptr<flightweave::Memory> next_;
     std::vector<flightweave::Guidance> output_;
+    std::vector<flightweave::AgentDebug> debug_sink_;
+    std::vector<flightweave::AgentDebug> debug_log_;
+    std::vector<double> step_seconds_;
 };
 
 struct StandinOptions {
