@@ -122,8 +122,11 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 |---|---|
 | `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON` | A01 through JetSelect. Fetches jetselect at the pinned revision, or uses `-DFLIGHTWEAVE_JETSELECT_SOURCE_DIR=<checkout>` |
 | `-DFLIGHTWEAVE_BUILD_BENCHMARKS=ON` | `flightweave_benchmark`, see [docs/benchmark.md](docs/benchmark.md) |
-| `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=ON` | The engine-free tests of the Unreal boundary |
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
+
+The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
+and are part of the 411; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene
 

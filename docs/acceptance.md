@@ -40,8 +40,11 @@ ctest --test-dir build --output-on-failure      # everything
 ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
-Full suite with every option on (JetSelect example, benchmark, Unreal boundary tests), no compiler
-warning with either. With the default options it is 411 tests, six of them acceptance flights:
+Full suite with every option on (JetSelect example and benchmark), no compiler warning with
+either. With the default options it is 411 tests, six of them acceptance flights and 28 the
+engine-free tests of the Unreal boundary, which are on by default
+(`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 20 are the 17 tests of the
+JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
 g++ 13.3.0      100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
