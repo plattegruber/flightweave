@@ -50,6 +50,23 @@ struct Clearance {
 //
 // `required_gap` only decides when to stop refining and what `clear` means; the reported gap
 // is the smallest bound found. Deterministic: pieces are visited in time order.
+//
+// What the result promises:
+//   * gap is never above the true minimum gap of the interval.
+//   * if gap < required_gap it is within `tolerance` of the true minimum (the piece that
+//     attains it was refined: both the chord error, counted twice, and the radius growth
+//     across it are inside the tolerance). If the pair is clear, gap is only a lower bound;
+//     pass required_gap = infinity to get the minimum itself to tolerance.
+//   * violation_time is never later than the true first loss of required_gap; it is exact
+//     on unaccelerated pieces with constant radii.
+//   * sweep(a, b, ...) and sweep(b, a, ...) are bit-identical.
+//   * once a violation has been found, later pieces that cannot lower the smallest gap are
+//     not refined (they cannot change any field).
+// Limits: tolerances below 1e-6 m are served at 1e-6 m. With t_end infinite, tails whose
+// relative speed is under 1e-9 m/s count as at relative rest (two brake-outs to one rest
+// velocity agree only to rounding), and a pair whose radius sum grows for ever reports
+// gap = -infinity, not clear: bound the interval for uncertain movers. Growth terms are
+// expected to be >= 0.
 Clearance sweep(const Path& a, const Path& b, double t_begin, double t_end,
                 double required_gap, double tolerance);
 
@@ -57,7 +74,10 @@ Clearance sweep(const Path& a, const Path& b, double t_begin, double t_end,
 // as constant over the prediction.
 struct SphereAt {
     Vec3 offset{};      // m, from the path point
-    double radius = 0;  // m
+    // m, at t = 0. It replaces Path::radius for this sphere, so whatever the caller folded
+    // into Path::radius beyond the proxy (hold allowance, growth accrued over a contact's
+    // age) must be added here as well. The path's growth and growth2 apply to every sphere.
+    double radius = 0;
 };
 
 // The same sweep for compound proxies, used only when the bounding spheres do not show
@@ -65,6 +85,11 @@ struct SphereAt {
 // path at a fixed offset. An empty span stands for the bounding sphere itself. A body whose
 // spin would carry a sphere further than `spin_allowance` metres within the interval
 // (|angular velocity| * time * |offset|) is left as its bounding sphere.
+// `a_spin`, `b_spin` are angular speeds in rad/s (the sign is ignored); time is
+// t_end - t_begin, so over an endless interval only a body that does not spin is compound.
+// The bounding spheres are swept first and their result returned if it is clear. clear and
+// violation_time cover all sphere pairs; gap, time and closing_speed are those of the pair
+// with the smallest gap. Swapping the bodies gives bit-identical results.
 Clearance sweep_compound(const Path& a, std::span<const SphereAt> a_spheres, double a_spin,
                          const Path& b, std::span<const SphereAt> b_spheres, double b_spin,
                          double t_begin, double t_end, double required_gap, double tolerance,

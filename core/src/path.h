@@ -36,8 +36,9 @@ double radius_at(const Path& path, double t);
 Path constant_velocity_path(Vec3 position, Vec3 velocity, double radius, double growth,
                             double growth2);
 
-// Appends a segment; zero-length segments are skipped. Returns false (and leaves the path
-// unchanged) if it is full, which the fixed layouts above never cause.
+// Appends a segment; zero-length segments are skipped (and return true). Returns false (and
+// leaves the path unchanged) if it is full, which the fixed layouts above never cause, or if
+// the duration is not finite.
 bool append(Path& path, double duration, Vec3 acceleration);
 
 // The acceleration that takes `velocity` straight toward `target` at `rate` for one period
@@ -79,7 +80,8 @@ Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 
 
 // What is left, at tick `tick`, of the plan an agent committed earlier (AgentMemory), built
 // from its REALISED position and velocity:
-//   schedule entries not yet finished, each for its remaining time
+//   schedule entries not yet finished, each for its remaining time (and none of them
+//     beyond the start of braking)
 //   hold until (brake_tick - tick) * dt + response_delay from now (not below 0); a plan that
 //     was a Stop order has no hold
 //   brake to memory.rest_velocity at memory.fallback_brake
@@ -92,7 +94,8 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
 
 // What is left of the intent it announced: straight from the realised velocity to
 // memory.intent_velocity at planning.acceleration, then hold. Without a plan, and for
-// unguided bodies, the same path as remainder_path.
+// unguided bodies, the same path as remainder_path. With OrderKind::Hold it is the ball
+// riding its slot (hold_path's start and radius, the target's velocity for ever).
 Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
                       const Config& config);
 
