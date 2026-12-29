@@ -54,12 +54,13 @@ struct AgentMemory {
     // --- The committed plan: the certified contingency of the last order. From plan_tick the
     // body follows `schedule` (one acceleration per coordination period: orders still in
     // flight because of latency, then the last order's own), holds the velocity reached until
-    // brake_tick plus response_delay, then nulls its velocity relative to rest_velocity at
-    // fallback_brake. The remainder of this plan is always a legal choice on the next tick.
+    // brake_tick, plus the schedule_count - 1 ticks the order takes to reach the pilot, plus
+    // response_delay, then nulls its velocity relative to rest_velocity at fallback_brake.
+    // The remainder of this plan is always a legal choice on the next tick.
     bool has_plan = false;
     OrderKind order = OrderKind::None;
     Tick plan_tick = 0;
-    Tick brake_tick = 0;               // == Guidance::valid_until_tick
+    Tick brake_tick = 0;               // == Guidance::valid_until_tick, counted from receipt
     std::uint8_t schedule_count = 0;   // 1 + latency ticks
     std::array<Vec3, max_latency_ticks + 1> schedule{};  // m/s^2, in order of taking effect
     Vec3 rest_velocity{};              // m/s

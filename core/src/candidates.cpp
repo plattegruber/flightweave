@@ -331,6 +331,8 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
         keep.valid = true;
         keep.rest_velocity = memory.rest_velocity;
         keep.brake_tick = memory.brake_tick;
+        // In ticks of issue: an order issued at or after brake_tick arrives when the old one
+        // has run out, so it is the brake itself.
         const bool braking = memory.order == OrderKind::Stop || world.tick >= memory.brake_tick;
         if (braking) {
             keep.acceleration = approach_acceleration(c.start_velocity, memory.rest_velocity,
@@ -338,9 +340,12 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
             keep.hold_time = 0;
         } else {
             // Coast until the old order would have expired. Time from the end of this commit
-            // to that brake:
+            // to that brake (the body brakes at plan_brake_tick, which counts the ticks the
+            // old order took to arrive, as commit_end counts those this one takes):
+            const Tick brake_tick = plan_brake_tick(memory);
             const double until_brake =
-                    static_cast<double>(memory.brake_tick - world.tick) * world.dt +
+                    static_cast<double>(brake_tick > world.tick ? brake_tick - world.tick : 0) *
+                            world.dt +
                     memory.response_delay;
             const double commit_end =
                     static_cast<double>(me.planning.latency_ticks + 1) * world.dt;

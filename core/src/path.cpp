@@ -87,13 +87,33 @@ void append_stop(Path& path, Vec3 velocity, const IntentStop& stop, double* brak
     append_run(path, velocity, stop.velocity, stop.brake);
 }
 
-// Seconds from tick `tick` until the plan's braking begins: (brake_tick - tick) * dt plus the
-// response delay, not below zero. Ticks are unsigned, so the difference is taken on the side
-// that is not negative.
+// Ticks between the issue of the plan's order and its receipt: the orders that were still in
+// flight when it was made, which the schedule lists ahead of its own.
+Tick plan_latency_ticks(const AgentMemory& memory) {
+    return memory.schedule_count > 0 ? static_cast<Tick>(memory.schedule_count - 1) : 0;
+}
+
+}  // namespace
+
+// The tick at which the plan's braking begins. brake_tick is Guidance::valid_until_tick, and
+// a pilot counts an order's validity from the moment it RECEIVES it (pilot.h): an order that
+// was issued with L orders still in flight ahead of it is received L ticks after plan_tick
+// and brakes L ticks after brake_tick. (Taking brake_tick itself made the remainder of every
+// plan of a lagged agent brake L ticks before the body does.)
+Tick plan_brake_tick(const AgentMemory& memory) {
+    const Tick latency = plan_latency_ticks(memory);
+    return memory.brake_tick <= ~Tick{0} - latency ? memory.brake_tick + latency : ~Tick{0};
+}
+
+namespace {
+
+// Seconds from tick `tick` until the plan's braking begins: (plan_brake_tick - tick) * dt
+// plus the response delay, not below zero. Ticks are unsigned, so the difference is taken on
+// the side that is not negative.
 double time_to_brake(const AgentMemory& memory, Tick tick, double dt) {
-    const double ticks = memory.brake_tick >= tick
-                             ? static_cast<double>(memory.brake_tick - tick)
-                             : -static_cast<double>(tick - memory.brake_tick);
+    const Tick brake_tick = plan_brake_tick(memory);
+    const double ticks = brake_tick >= tick ? static_cast<double>(brake_tick - tick)
+                                            : -static_cast<double>(tick - brake_tick);
     const double seconds = ticks * dt + memory.response_delay;
     return seconds > 0.0 ? seconds : 0.0;
 }
@@ -291,8 +311,10 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
     const double brake_time = stop ? infinity : time_to_brake(memory, tick, dt);
 
     // Schedule entry k covers [plan_tick + k, plan_tick + k + 1). Ticks are whole, so an entry
-    // is either finished or still entirely ahead. An entry is cut short at the brake time: an
-    // order cannot outlive its own expiry (only an inconsistent Memory gets there).
+    // is either finished or still entirely ahead. The last entry ends at plan_tick +
+    // schedule_count, which is never after plan_brake_tick for a plan that commit_plan wrote;
+    // an entry is still cut short at the brake time, so that an inconsistent Memory cannot
+    // make an order outlive its own expiry.
     const Tick elapsed = tick >= memory.plan_tick ? tick - memory.plan_tick : 0;
     const std::size_t count =
         memory.schedule_count < memory.schedule.size() ? memory.schedule_count

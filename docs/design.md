@@ -320,7 +320,20 @@ the single definition of what an order means.
 The **contingency path** of a candidate is exactly that motion, written as constant
 acceleration segments: orders still in flight (one per latency tick), the candidate's
 acceleration for `dt`, a hold of `order_grace_ticks`·dt plus the response delay, a straight
-brake to the rest velocity, then the rest velocity for ever. The **intent path** is what
+brake to the rest velocity, then the rest velocity for ever. Expiry is counted from
+receipt, so with *L* latency ticks the body brakes at issue + *L* + 1 + grace ticks, and
+the plan in Memory is read the same way on later ticks: `brake_tick` is the order's
+`valid_until_tick`, and the remainder of the plan brakes at `brake_tick` + *L*
+(`plan_brake_tick` in `path.h`; *L* is `schedule_count` − 1). As first integrated the
+remainder braked at `brake_tick` itself, *L* ticks before the body, and dropped the
+accelerations still in flight after that time. A candidate was certified with the right
+brake-out, but from the next tick every other agent planned against one that stopped
+speed × *L* × dt short of where the body would stop: 2.65 m at cruise with four ticks
+(55.03 m flown to rest, 52.38 m in the remainder). Two crossing agents, one with 0.2 s of
+latency, comfort off, coordination stopped at 15.0 s, came to rest 1.12 m apart where 1.5 m
+is claimed. The remainder now equals the flight to 1e-2 m at 0, 2 and 4 latency ticks, and
+over 18,000 such stops for each of the three the smallest gap is 1.511 m
+(tests `[latency]`). The **intent path** is what
 the agent means to do: the same start, then straight to its intent velocity at the planning
 acceleration, then hold it, and **stop for the target**: an agent with a goal holds the
 intent velocity for

@@ -461,7 +461,9 @@ TEST_CASE("geometry: the remainder of a plan is the plan, later", "[geometry][pa
             plan = contingency_path(start, acc, grace * dt + response, rest, brake);
             memory.order = OrderKind::Velocity;
             memory.schedule[latency] = acc;
-            memory.brake_tick = tick0 + latency + 1 + grace;
+            // As commit_plan writes it: Guidance::valid_until_tick, which the pilot counts
+            // from receipt. The latency is in the schedule, not in the brake tick.
+            memory.brake_tick = tick0 + 1 + grace;
             memory.response_delay = response;
         }
 

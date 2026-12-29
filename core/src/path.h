@@ -114,12 +114,18 @@ Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity
 Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 rest_velocity,
                double brake);
 
+// The tick at which the body begins to brake under the plan in `memory`, if no further order
+// reaches it: brake_tick (Guidance::valid_until_tick, which the pilot counts from receipt)
+// plus the ticks the order took to arrive, schedule_count - 1. Without latency it is
+// brake_tick.
+Tick plan_brake_tick(const AgentMemory& memory);
+
 // What is left, at tick `tick`, of the plan an agent committed earlier (AgentMemory), built
 // from its REALISED position and velocity:
 //   schedule entries not yet finished, each for its remaining time (and none of them
 //     beyond the start of braking)
-//   hold until (brake_tick - tick) * dt + response_delay from now (not below 0); a plan that
-//     was a Stop order has no hold
+//   hold until (plan_brake_tick - tick) * dt + response_delay from now (not below 0); a plan
+//     that was a Stop order has no hold
 //   brake to memory.rest_velocity at memory.fallback_brake
 // With OrderKind::Hold it is hold_path with memory.hold_allowance and that hold time, as long
 // as the agent is still holding (memory.holding) on a target that resolves; a Hold plan whose
