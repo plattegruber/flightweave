@@ -189,6 +189,18 @@ Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 
     return path;
 }
 
+namespace {
+
+// A Hold plan is a ball riding its slot only while that slot is still the one it was certified
+// on: the agent is still holding (begin_leg clears the latch when the group is retargeted or
+// the agent changes group) and the target still resolves to a point.
+bool rides_slot(const AgentView& agent, const AgentMemory& memory) {
+    return memory.order == OrderKind::Hold && memory.holding &&
+           agent.target.status == Status::Valid && agent.target.has_goal;
+}
+
+}  // namespace
+
 Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
                     const Config& config) {
     if (!agent.guided) {
@@ -198,7 +210,7 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
         return brake_now_path(agent);
     }
     const bool stop = memory.order == OrderKind::Stop;
-    if (memory.order == OrderKind::Hold) {
+    if (rides_slot(agent, memory)) {
         return hold_path(agent, memory.hold_allowance, time_to_brake(memory, tick, dt),
                          memory.rest_velocity, memory.fallback_brake);
     }
@@ -206,7 +218,11 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
     Path path;
     path.position = agent.position;
     path.velocity = agent.velocity;
-    path.radius = agent.radius;
+    // A Hold plan whose slot is gone (new leg, target lost) is flown out from where the body
+    // is, still as the larger ball it was certified as.
+    path.radius = agent.radius + (memory.order == OrderKind::Hold && memory.hold_allowance > 0.0
+                                          ? memory.hold_allowance
+                                          : 0.0);
 
     // A Stop plan brakes as soon as its schedule is through; any other plan holds the
     // velocity reached until the brake time.
@@ -249,7 +265,7 @@ Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick ti
     if (!agent.guided || !memory.has_plan) {
         return remainder_path(agent, memory, tick, dt, config);
     }
-    if (memory.order == OrderKind::Hold) {
+    if (rides_slot(agent, memory)) {
         // A holding agent means to stay: the ball riding its slot (design 4.7, table of
         // what is assumed about another body).
         return constant_velocity_path(agent.target.position - agent.arm, agent.target.velocity,

@@ -85,7 +85,10 @@ Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 
 //   hold until (brake_tick - tick) * dt + response_delay from now (not below 0); a plan that
 //     was a Stop order has no hold
 //   brake to memory.rest_velocity at memory.fallback_brake
-// With OrderKind::Hold it is hold_path with memory.hold_allowance and that hold time.
+// With OrderKind::Hold it is hold_path with memory.hold_allowance and that hold time, as long
+// as the agent is still holding (memory.holding) on a target that resolves; a Hold plan whose
+// slot has gone (new leg, target lost) is the ordinary remainder from the realised state with
+// the hold allowance kept in the radius.
 // Without a plan (fresh Memory, newly appeared agent) it is "brake now": straight to
 // agent.rest_velocity at planning.contingency_brake.
 // An unguided body gets constant_velocity_path with Safety::uncontrolled_uncertainty.
@@ -94,7 +97,7 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
 
 // What is left of the intent it announced: straight from the realised velocity to
 // memory.intent_velocity at planning.acceleration, then hold. Without a plan, and for
-// unguided bodies, the same path as remainder_path. With OrderKind::Hold it is the ball
+// unguided bodies, the same path as remainder_path. With a Hold plan still on its slot it is the ball
 // riding its slot (hold_path's start and radius, the target's velocity for ever).
 Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
                       const Config& config);

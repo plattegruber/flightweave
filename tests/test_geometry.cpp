@@ -469,6 +469,9 @@ TEST_CASE("geometry: remainder paths without a plan, holding and unguided", "[ge
         agent.target.velocity = {0, 0, 0};
         memory.has_plan = true;
         memory.order = OrderKind::Hold;
+        memory.holding = true;
+        agent.target.status = Status::Valid;
+        agent.target.has_goal = true;
         memory.plan_tick = 10;
         memory.brake_tick = 12;
         memory.response_delay = 0.1;
@@ -486,6 +489,18 @@ TEST_CASE("geometry: remainder paths without a plan, holding and unguided", "[ge
         // Long after the brake tick the hold is over, not negative.
         const Path late = remainder_path(agent, memory, 500, dt, config);
         REQUIRE(late.count == 0);
+        // Once the slot is no longer the one it was certified on (a new leg cleared the
+        // holding latch, or the target is lost) the plan is flown out from where the body is,
+        // still as the larger ball.
+        memory.holding = false;
+        const Path moved = remainder_path(agent, memory, 11, dt, config);
+        REQUIRE(moved.position == Vec3{50.2, 0, 0});
+        REQUIRE(moved.velocity == Vec3{0.01, 0, 0});
+        REQUIRE(moved.radius == Approx(4.05));
+        memory.holding = true;
+        agent.target.status = Status::MissingTarget;
+        REQUIRE(remainder_path(agent, memory, 11, dt, config).position == Vec3{50.2, 0, 0});
+        REQUIRE(remainder_intent(agent, memory, 11, dt, config).position == Vec3{50.2, 0, 0});
     }
     SECTION("an overdue plan brakes from the realised velocity at once") {
         AgentView agent = make_agent({0, 0, 0}, {6, 0, 0});
