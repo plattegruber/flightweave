@@ -3,7 +3,6 @@
 // Two kinds of test live here.
 //   [pure]         need nothing but the selection module's own code.
 //   [integration]  run selection on the real path, sweep, limits, detour and hashing modules.
-//                  While any of those is still a stub they skip themselves.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,13 +16,6 @@ using namespace selection_test;
 using Catch::Approx;
 
 namespace {
-
-#define REQUIRE_DEPENDENCIES()                                                               \
-    do {                                                                                     \
-        if (!dependencies_ready()) {                                                         \
-            SKIP("path, sweep, limits, detour or hashing is still a stub");                  \
-        }                                                                                    \
-    } while (false)
 
 bool is_unit_vector(Vec3 v) { return std::fabs(length(v) - 1.0) < 1e-12; }
 
@@ -561,7 +553,6 @@ TEST_CASE("in_flight_orders reads what is still on its way", "[selection][candid
 
 TEST_CASE("generate_candidates: fixed indices, attainable accelerations",
           "[selection][candidates][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 6, 0}, Vec3{0, 400, 0});
     s.resolve(true);
@@ -723,7 +714,6 @@ TEST_CASE("generate_candidates: fixed indices, attainable accelerations",
 
 TEST_CASE("tangent_velocity passes at the asked distance on the asked side",
           "[selection][candidates][integration]") {
-    REQUIRE_DEPENDENCIES();
     const Vec3 position{0, 0, 0};
     const Vec3 other{0, 100, 0};
     const Vec3 other_velocity{0, -2, 0};
@@ -758,7 +748,6 @@ TEST_CASE("tangent_velocity passes at the asked distance on the asked side",
 // --- Checks and tiers ------------------------------------------------------------------------
 
 TEST_CASE("evaluate: tiers follow the three checks", "[selection][evaluate][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{0, 400, 0});
 
@@ -872,7 +861,6 @@ TEST_CASE("evaluate: tiers follow the three checks", "[selection][evaluate][inte
 
 TEST_CASE("select: in open space the preferred manoeuvre is the only one looked at",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 6, 0}, Vec3{0, 400, 0});
     s.add_agent(2, Vec3{200, 0, 0}, Vec3{0, 6, 0}, Vec3{200, 400, 0});
@@ -908,7 +896,6 @@ TEST_CASE("select: in open space the preferred manoeuvre is the only one looked 
 
 TEST_CASE("select: a blocked preference gives way to a cleared alternative",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{0, 400, 0});
     s.add_contact(1, ContactKind::Obstacle, Vec3{1, 70, 0}, Vec3{}, 10);
@@ -933,7 +920,6 @@ TEST_CASE("select: a blocked preference gives way to a cleared alternative",
 }
 
 TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     // The preference here flies straight at the obstacle for ever (no detour module in this
     // test), so everything that keeps the agent out is selection.
     Scene on;
@@ -949,7 +935,6 @@ TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][in
 }
 
 TEST_CASE("select: two agents head-on pass each other", "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene on;
     on.add_agent(1, Vec3{0, -80, 0}, Vec3{0, 8, 0}, Vec3{0, 80, 0});
     on.add_agent(2, Vec3{0, 80, 0}, Vec3{0, -8, 0}, Vec3{0, -80, 0});
@@ -970,7 +955,6 @@ TEST_CASE("select: two agents head-on pass each other", "[selection][select][int
 }
 
 TEST_CASE("select: a school in step stays clear and cheap", "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene on;
     Id id = 100;
     for (int row = 0; row < 3; ++row) {
@@ -998,7 +982,6 @@ TEST_CASE("select: a school in step stays clear and cheap", "[selection][select]
 
 TEST_CASE("select: a weak agent ahead and crossing traffic, culling changes nothing",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene on;
     on.add_agent(1, Vec3{0, 0, 0}, Vec3{}, Vec3{0, 250, 0});
     on.add_agent(2, Vec3{0, 12, 0}, Vec3{}, Vec3{0, 262, 0}, 0.5);  // slow, directly ahead
@@ -1016,7 +999,6 @@ TEST_CASE("select: a weak agent ahead and crossing traffic, culling changes noth
 
 TEST_CASE("select: the kept plan carries the invariant from tick to tick",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     // Follower behind a leader that stops dead: the follower's own certified contingency is
     // all that keeps them apart, and it must stay available on every tick.
     Scene s;
@@ -1033,7 +1015,6 @@ TEST_CASE("select: the kept plan carries the invariant from tick to tick",
 
 TEST_CASE("select: a new rest velocity is adopted only when its brake-out is clear",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{}, Vec3{0, 0, 0});
     s.group_all(1, Vec3{});
@@ -1068,7 +1049,6 @@ TEST_CASE("select: a new rest velocity is adopted only when its brake-out is cle
 
 TEST_CASE("select: a start that is already too close is reported, with a bounded order",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     // +-5 m, closing at 16 m/s: no manoeuvre keeps the gap (design, section 10, A03).
     Scene s;
     s.add_agent(1, Vec3{0, -5, 0}, Vec3{0, 8, 0}, Vec3{0, 80, 0});
@@ -1089,7 +1069,6 @@ TEST_CASE("select: a start that is already too close is reported, with a bounded
 
 TEST_CASE("select: a holding agent keeps station while others pass",
           "[selection][select][integration]") {
-    REQUIRE_DEPENDENCIES();
     Scene s;
     const std::uint32_t parked = s.add_agent(1, Vec3{0, 0, 0}, Vec3{}, Vec3{0, 0, 0});
     const std::uint32_t mover = s.add_agent(2, Vec3{9, -60, 0}, Vec3{0, 8, 0}, Vec3{9, 60, 0});

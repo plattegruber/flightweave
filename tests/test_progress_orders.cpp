@@ -4,9 +4,8 @@
 // The world is built by hand here (small local fakes of what resolve, preferred and select
 // would produce). Three neighbouring modules are called by the code under test: path
 // (commit_start, state_at), sides (find_side, flip_side) and arrival (inside_arrival,
-// hold_allowance); a few checks also read the pilot's reference(). Checks that need their real
-// behaviour ask a probe first, so this file is valid both against the stubs and against the
-// finished modules; every such check also has a counterpart that holds either way.
+// hold_allowance); a few checks also read the pilot's reference(). Those are the real modules:
+// nothing here is conditional on what they do.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -31,48 +30,6 @@ using Catch::Approx;
 namespace {
 
 constexpr double dt = 0.05;
-
-// --- Probes for the neighbouring modules --------------------------------------------------
-
-bool path_live() {
-    PlanStart start;
-    start.velocity = {1, 2, 3};
-    start.dt = dt;
-    Path path;
-    path.position = {1, 0, 0};
-    path.velocity = {0, 4, 0};
-    return commit_start(start).velocity == Vec3{1, 2, 3} &&
-           state_at(path, 0.5).position == Vec3{1, 2, 0};
-}
-
-bool sides_live() {
-    AgentMemory memory;
-    memory.side_count = 1;
-    memory.sides[0] = {Entity::Contact, 7, {1, 0, 0}, 0, false};
-    const PassingSide* found = find_side(memory, Entity::Contact, 7);
-    if (found == nullptr || !flip_side(memory, Entity::Contact, 7)) {
-        return false;
-    }
-    return memory.sides[0].side == Vec3{-1, 0, 0};
-}
-
-bool arrival_live() {
-    AgentView agent;
-    agent.target.status = Status::Valid;
-    agent.target.has_goal = true;
-    const ArrivalPolicy policy;
-    return inside_arrival(agent, policy) && hold_allowance(policy, Config{}) > 0;
-}
-
-bool pilot_live() {
-    Guidance order;
-    order.kind = OrderKind::Velocity;
-    order.velocity = {1, 0, 0};
-    order.acceleration = {0, 2, 0};
-    order.commit_time = dt;
-    order.valid_until_tick = 2;
-    return reference(order, dt, dt).velocity == Vec3{1, 2 * dt, 0};
-}
 
 // --- A hand-built tick -------------------------------------------------------------------
 
@@ -351,7 +308,7 @@ TEST_CASE("stall: stage 3 flips the detour side once, and respects the cooldown"
     CHECK(m.detour_normal == Vec3{0, 0, -1});
     CHECK(m.has_flipped);
     CHECK(m.flip_tick == 260);
-    if (sides_live()) {
+    {
         // The latched side goes with the detour plane.
         CHECK(m.sides[0].side == Vec3{-1, 0, 0});
         CHECK(m.sides[0].flipped);
@@ -404,7 +361,7 @@ TEST_CASE("stall: with nothing to flip stage 3 is reached without a flip, and th
     m.side_count = 1;
     m.sides[0] = {Entity::Agent, 102, {0, 0, 1}, 280, false};
     CHECK(update_stall(a, m, s.config, 282, dt) == 3);
-    if (sides_live()) {
+    {
         CHECK(m.has_flipped);
         CHECK(m.flip_tick == 282);
         CHECK(m.sides[0].side == Vec3{0, 0, -1});
@@ -412,8 +369,6 @@ TEST_CASE("stall: with nothing to flip stage 3 is reached without a flip, and th
         CHECK(m.detour_normal == Vec3{0, 0, 1});
         CHECK(update_stall(a, m, s.config, 283, dt) == 3);
         CHECK(m.sides[0].side == Vec3{0, 0, -1});
-    } else {
-        CHECK_FALSE(m.has_flipped);
     }
 }
 
@@ -476,10 +431,6 @@ TEST_CASE("sidestep: follows the detour plane, sideways only, at the configured 
 }
 
 TEST_CASE("sidestep: uses the latched side against the limiter", "[progress]") {
-    if (!sides_live()) {
-        SUCCEED("sides module is a stub in this build");
-        return;
-    }
     Scene s;
     AgentMemory& m = s.memory[0];
     m.stall_stage = 3;
@@ -544,10 +495,6 @@ TEST_CASE("arrival: an agent without a valid target or a goal is never inside",
 }
 
 TEST_CASE("arrival: latches after the hold time without a break", "[progress]") {
-    if (!arrival_live()) {
-        SUCCEED("arrival module is a stub in this build");
-        return;
-    }
     Scene s;
     AgentView& a = s.agents[0];
     AgentMemory& m = s.memory[0];
@@ -674,10 +621,10 @@ TEST_CASE("make_order: a velocity order in open space", "[orders]") {
     start.dt = dt;
     start.radius = 3.3;
     CHECK(g.velocity == commit_start(start).velocity);
-    if (path_live()) {
+    {
         CHECK(g.velocity == Vec3{0, 10, 0});
     }
-    if (path_live() && pilot_live()) {
+    {
         // The pilot's reference at the end of the commit is the planned velocity.
         const Reference r = reference(g, dt, dt);
         CHECK(r.velocity.y == Approx(10.0 + 1.5 * dt));
@@ -1088,7 +1035,7 @@ TEST_CASE("make_order: the start velocity includes what is still in flight", "[o
     start.dt = dt;
     start.radius = a.radius;
     CHECK(g.velocity == commit_start(start).velocity);
-    if (path_live()) {
+    {
         CHECK(g.velocity.x == Approx(1.0 * dt));
         CHECK(g.velocity.y == Approx(10.0));
         CHECK(g.velocity.z == Approx(2.0 * dt));
@@ -1140,11 +1087,11 @@ TEST_CASE("commit_plan: the plan repeats the order and the checked path", "[orde
     const PathState ahead = state_at(path, dt);
     CHECK(m.planned_position == ahead.position);
     CHECK(m.planned_velocity == ahead.velocity);
-    if (path_live()) {
+    {
         CHECK(m.planned_velocity.y == Approx(10.0 + 1.5 * dt));
         CHECK(m.planned_position.y == Approx(10.0 * dt + 0.75 * dt * dt));
     }
-    if (path_live() && pilot_live()) {
+    {
         // What the pilot's reference reaches is what Memory expects to see next tick.
         CHECK(reference(g, dt, dt).velocity.y == Approx(m.planned_velocity.y));
     }
@@ -1368,7 +1315,7 @@ TEST_CASE("commit_plan: a Hold remembers its allowance and no acceleration", "[o
     CHECK(m.schedule_count == 1);
     CHECK(m.schedule[0] == Vec3{});
     CHECK(m.hold_allowance == hold_allowance(s.group_in[0].arrival, s.config));
-    if (arrival_live()) {
+    {
         CHECK(m.hold_allowance == Approx(1.5 * 0.4));
     }
 

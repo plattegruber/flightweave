@@ -2,8 +2,7 @@
 // need from modules that selection only talks to (a preference, a committed plan).
 //
 // Nothing here fakes a library symbol. The tests in test_selection.cpp marked [integration]
-// call the real path, sweep, limits, detour and hashing modules and skip themselves while
-// those are still stubs (see dependencies_ready()).
+// call the real path, sweep, limits, detour and hashing modules.
 #pragma once
 
 #include <cmath>
@@ -24,41 +23,6 @@ namespace selection_test {
 
 using namespace flightweave;
 using namespace flightweave::detail;
-
-// True once the modules selection depends on do real work.
-inline bool dependencies_ready() {
-    const Path line = constant_velocity_path(Vec3{0, 0, 0}, Vec3{1, 0, 0}, 1.0, 0.0, 0.0);
-    const Path other = constant_velocity_path(Vec3{10, 0, 0}, Vec3{0, 0, 0}, 1.0, 0.0, 0.0);
-    if (!(std::fabs(state_at(line, 2.0).position.x - 2.0) < 1e-12)) {
-        return false;  // path
-    }
-    const Clearance c = sweep(line, other, 0.0, 5.0, 0.5, 0.005);
-    if (!(std::fabs(c.gap - 3.0) < 0.02) || !c.clear) {
-        return false;  // sweep
-    }
-    Agent agent;
-    agent.ability.max_speed = 10;
-    agent.ability.max_acceleration = 2;
-    agent.ability.max_braking = 2;
-    Planning planning;
-    planning.scale = 1;
-    planning.acceleration = 1.8;
-    const Config config;
-    if (!(std::fabs(clamp_acceleration(agent, planning, config, Vec3{10, 0, 0}, Vec3{}).x - 1.8) <
-          1e-9)) {
-        return false;  // limits
-    }
-    if (!(std::fabs(limit_speed(Vec3{1, 0, 0}, Vec3{}, Vec3{}, 10.0, 0.05).x - 1.0) < 1e-12)) {
-        return false;  // limits
-    }
-    if (!(length(tangent_direction(Vec3{10, 0, 0}, 1.0, Vec3{0, 0, 1})) > 0.5)) {
-        return false;  // detour
-    }
-    if (!(length(hashed_unit_vector(1, 2, 3, channel::pair_side)) > 0.5)) {
-        return false;  // hashing
-    }
-    return true;
-}
 
 // A world built by hand. Agents and contacts must be added in ascending id.
 struct Scene {

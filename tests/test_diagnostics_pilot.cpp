@@ -424,16 +424,6 @@ TEST_CASE("pilot: expiry edge cases", "[pilot]") {
 
 namespace {
 
-// In a worktree where the hashing module is still a stub every digest is the same; the
-// sensitivity checks only mean something once it is implemented.
-bool hashing_is_live() {
-    detail::Hasher a;
-    detail::Hasher b;
-    b.add(std::uint64_t{1});
-    return a.state != b.state &&
-           detail::mix(1, 2, 3, 4) != detail::mix(2, 2, 3, 4);
-}
-
 std::vector<Guidance> some_orders() {
     std::vector<Guidance> orders;
     for (std::uint64_t k = 0; k < 9; ++k) {
@@ -470,10 +460,6 @@ TEST_CASE("pilot: the order hash does not depend on the order of the span", "[pi
 }
 
 TEST_CASE("pilot: the order hash sees every field", "[pilot][hash]") {
-    if (!hashing_is_live()) {
-        SUCCEED("hashing module is a stub in this tree; sensitivity is checked after integration");
-        return;
-    }
     const std::vector<Guidance> orders = some_orders();
     const std::uint64_t base = hash(orders);
 

@@ -1,8 +1,7 @@
 // Module "validate": every rejection cause of Problem, through the check_* functions of
 // checks.h and through the public validate().
 //
-// Two groups of cases need other modules and skip themselves (Catch2 SKIP) while those are
-// stubs; they run as soon as the modules are implemented:
+// Two groups of cases use other modules as well:
 //   - check_ids / check_snapshot WITH order scratch  -> canonical (order_by_id)
 //   - a bound Workspace (WorkspaceTooSmall, storage ok) -> arena (Workspace::bind)
 #include <algorithm>
@@ -192,15 +191,7 @@ bool only(const Validation& v, Problem problem, Entity entity, Id id = no_id) {
     return is_exactly(v, {{problem, entity, id}});
 }
 
-// True once module canonical is implemented (the stub leaves the scratch untouched).
-bool canonical_is_implemented() {
-    const std::vector<Agent> agents = {make_agent(2), make_agent(1)};
-    std::vector<std::uint32_t> order = {77, 77};
-    d::order_by_id(std::span<const Agent>{agents}, std::span<std::uint32_t>{order});
-    return order[0] == 1 && order[1] == 0;
-}
-
-// Binds `workspace` for `limits`; false while module arena is a stub.
+// Binds `workspace` for `limits`.
 bool try_bind(Workspace& workspace, std::vector<std::byte>& storage, const Limits& limits) {
     storage.assign(workspace_bytes(limits), std::byte{0});
     return workspace.bind(storage, limits);
@@ -1282,9 +1273,6 @@ TEST_CASE("validate: ids without scratch", "[validate]") {
 }
 
 TEST_CASE("validate: ids with order scratch", "[validate][integration]") {
-    if (!canonical_is_implemented()) {
-        SKIP("module canonical is still a stub (order_by_id)");
-    }
     World w = make_world();
     w.agents = {make_agent(30), make_agent(10), make_agent(20), make_agent(10),
                 make_agent(no_id), make_agent(30)};
@@ -1411,9 +1399,7 @@ TEST_CASE("validate: a bound workspace", "[validate][integration]") {
     const Snapshot s = w.snapshot();
     std::vector<std::byte> storage;
     Workspace workspace;
-    if (!try_bind(workspace, storage, Limits{4, 2, 2, 2})) {
-        SKIP("module arena is still a stub (Workspace::bind)");
-    }
+    REQUIRE(try_bind(workspace, storage, Limits{4, 2, 2, 2}));
 
     SECTION("bound for exactly the snapshot") {
         Validation v;
@@ -1658,9 +1644,6 @@ TEST_CASE("validate: more problems than can be listed", "[validate]") {
 
 TEST_CASE("validate: check_snapshot with order scratch matches validate()",
           "[validate][integration]") {
-    if (!canonical_is_implemented()) {
-        SKIP("module canonical is still a stub (order_by_id)");
-    }
     World w = make_world();
     w.agents = {make_agent(30), make_agent(10), make_agent(20), make_agent(10),
                 make_agent(no_id), make_agent(5)};
