@@ -120,6 +120,12 @@ endif()
 # The directories below are added as they come into being; the skeleton configures without them.
 # examples/CMakeLists.txt builds the JetSelect-driven example only when
 # FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE is on, linking flightweave::flightweave jetselect::jetselect.
+# The reference host: an acceleration-limited simulator, scenario loader and clearance checker
+# shared by the examples and the acceptance tests. Not part of the core.
+if((FLIGHTWEAVE_BUILD_TESTS OR FLIGHTWEAVE_BUILD_EXAMPLES OR FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE)
+   AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/host/CMakeLists.txt)
+  add_subdirectory(host)
+endif()
 if((FLIGHTWEAVE_BUILD_EXAMPLES OR FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE)
    AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt)
   add_subdirectory(examples)
