@@ -29,9 +29,15 @@ struct RouteAim {
 // corridor radius) so that members fly the route side by side.
 //
 // memory.waypoint_index advances, by at most one per call and never back, when the guided
-// point has crossed the plane through the waypoint perpendicular to the run toward it, or is
+// point has crossed the plane through the aim perpendicular to the run toward it, or is
 // within min(corridor_radius, spacing) of the aim. The run to waypoint k starts at waypoint
-// k - 1, or for k = 0 at the agent's position when the leg began (the first call).
+// k - 1. AgentMemory does not record where a leg began, so the run to waypoint 0 starts where
+// the frame origin would be if the agent were on its station now (point - R * target.offset):
+// a member heading for its aim flies parallel to that line, members get parallel first runs,
+// and waypoint 0 also counts as reached when that origin is within the same distance of it.
+// The corridor of the first run is drawn from the agent's own point and so cannot bind.
+// `group.frame.orientation` must be the orientation in force (the anchor's for an anchored
+// frame); `waypoints` is Snapshot::waypoints, indexed through Group::first_waypoint.
 RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
                    const AgentView& agent, AgentMemory& memory);
 

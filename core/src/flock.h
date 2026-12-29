@@ -26,8 +26,10 @@ struct FlockTerms {
 //               a coincident neighbour pushes along hashed_unit_vector(seed, lower id,
 //               higher id, channel::separation), negated for the higher id
 // where the agent's spacing is its own preferred spacing times Traits::spacing_factor.
-// In Formation mode, and in School mode near the berth, positions are taken relative to the
-// slots (position - slot offset) so that members are not pulled off their stations.
+// In Formation mode, and in School mode near the berth, cohesion takes positions relative to
+// the slots (position - slot offset) so that members are not pulled off their stations; in a
+// school the reduction is blended in by (1 - fade), so there is no step on the way in.
+// Separation always uses the real distances between bodies.
 // No neighbours: all zero.
 FlockTerms flock_terms(const World& world, std::uint32_t agent, const Style& style,
                        const Traits& traits, double cruise, double fade);
