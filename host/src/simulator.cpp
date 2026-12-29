@@ -286,6 +286,13 @@ void Simulator::push_frame(const std::vector<PilotOutput>* outputs) {
     recording_.frames.push_back(std::move(frame));
 }
 
+void Simulator::set_finish(std::size_t index, Vec3 finish) {
+    if (index >= scenario_.agents.size()) return;
+    scenario_.agents[index].finish = finish;
+    inside_since_[index] = -1;
+    settled_tick_ = -1;
+}
+
 void Simulator::update_finish() {
     const std::int64_t now = static_cast<std::int64_t>(tick_);
     bool all_settled = true;

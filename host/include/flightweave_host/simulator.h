@@ -186,6 +186,10 @@ public:
     double physics_dt() const;
     double coordination_dt() const;
     const Scenario& scenario() const { return scenario_; }
+    // Gives agent `index` another finish (its berth, or its destination), in the host's
+    // present coordinates, from the next coordination tick on: what a host does when it
+    // reassigns berths. Judge such a run against scenario() as it stands at the end.
+    void set_finish(std::size_t index, Vec3 finish);
     const std::vector<BodyState>& bodies() const { return bodies_; }
     const Recording& recording() const { return recording_; }
     std::uint64_t state_hash() const;

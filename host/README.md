@@ -11,6 +11,7 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `pilot.h` | The `Pilot` seam, `ReferencePilot`, and `reference_model` (the host's independent reading of an order) |
 | `coordinator.h` | Snapshot construction from realised state, the `Coordinator` seam, `CoreCoordinator` (`flightweave::step`) and `StandinCoordinator` (straight lines, no avoidance) |
 | `simulator.h` | 60 Hz physics / 20 Hz coordination, the `Recording`, state hashes, save and restore, the fixed-step render loop |
+| `reassign.h` | `BerthExchange`, a host remedy for an agent that is `Blocked` behind held berths: it hands the berths on |
 | `clearance.h` | The independent swept clearance checker |
 | `acceptance.h` | Pass/fail evaluation and the per-run `Summary` (text and JSON) |
 | `trace.h` | CSV traces, optionally of one agent |
