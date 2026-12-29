@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 #include "flight_mini.h"
@@ -110,5 +111,66 @@ TEST_CASE("latency: two agents keep the required gap when coordination stops, on
         }
         INFO("smallest swept gap over the scan " << worst << " m");
         CHECK(worst >= 1.5 - 1e-6);
+    }
+}
+
+TEST_CASE("latency: a start that is not separable is reported on the first decision",
+          "[latency][flight]") {
+    // Agent 2 cruises at +y with L latency ticks. Agent 1 sits at rest D metres ahead of it,
+    // Excluded until 12 s and Active from then on: a fresh start for the pair. Where the
+    // brake-out of agent 2 does not clear agent 1, that is an UnavoidableConflict on the first
+    // decision after the activation (limitations, assumption 5). With the keep candidate
+    // certified on a remainder that braked L ticks early, the first decision in a band of D
+    // 2.5 m wide was Valid / ContingencyKept and the conflict was reported 4 to 23 ticks
+    // later.
+    for (const double latency : {0.05, 0.1, 0.15, 0.2}) {
+        const double at_time = 12.0;
+        Vec3 at{};
+        std::uint32_t conflicts_seen = 0;
+        std::uint32_t clear_seen = 0;
+        for (double d = -1.0; d <= 66.0; d += (d < 0 ? 57.0 : 0.5)) {
+            mini::World w;
+            w.agents.push_back(
+                    mini::drone(1, d < 0 ? Vec3{500, 0, 0} : at + Vec3{0, d, 0}, Vec3{}));
+            w.agents[0].destination = w.agents[0].position;
+            w.agents[0].state = FlightState::Excluded;
+            w.agents.push_back(mini::drone(2, Vec3{}, Vec3{0, 2000, 0}));
+            w.agents[1].ability.command_latency = latency;
+            w.pilot_factory = [latency](std::size_t i) -> std::unique_ptr<fwhost::Pilot> {
+                if (i == 1) {
+                    return std::make_unique<flight_test::LaggedPilot>(latency, 0.0);
+                }
+                return std::make_unique<fwhost::ReferencePilot>();
+            };
+            w.start();
+            w.run_until(at_time);
+            if (d < 0) {
+                at = w.frames.back()[1].position;  // where agent 2 is at 12 s, flying alone
+                continue;
+            }
+            w.agents[0].state = FlightState::Active;
+            const std::size_t first = w.orders.size();
+            w.run_until(at_time + 10.0);
+            REQUIRE(w.rejected == 0);
+            std::uint32_t conflicts = 0;
+            for (std::size_t k = first; k < w.orders.size(); ++k) {
+                if (w.orders[k][1].status == Status::UnavoidableConflict) {
+                    ++conflicts;
+                }
+            }
+            INFO("latency " << latency << " s, " << d << " m ahead: first decision status "
+                            << static_cast<int>(w.orders[first][1].status) << " reason "
+                            << static_cast<int>(w.orders[first][1].reason) << ", "
+                            << conflicts << " ticks of UnavoidableConflict");
+            if (conflicts > 0) {
+                ++conflicts_seen;
+                CHECK(w.orders[first][1].status == Status::UnavoidableConflict);
+            } else {
+                ++clear_seen;
+            }
+        }
+        // The scan crosses the boundary: both kinds of start are in it.
+        CHECK(conflicts_seen > 0);
+        CHECK(clear_seen > 0);
     }
 }
