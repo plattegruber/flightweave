@@ -1103,7 +1103,11 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 2. **Cost when crowded.** One reference sweep per body per agent per tick is 7,500 sweeps
    for 84 agents before any candidate is evaluated. The provisional 2 ms p95 is at risk in
    crowded scenes; the levers are a cheaper far-field cull, fewer direction candidates, and
-   only then a spatial index. Benchmark first.
+   only then a spatial index. Benchmarked since ([benchmark.md](benchmark.md)): the target
+   is missed at 84 agents even when they hardly interact (p95 3.9 ms sparse, 14.4 ms
+   crowded, GCC), because every body is swept about twice per agent per tick however far
+   away it is; 256 agents cost 28 ms to 46 ms median. No heap allocation in any tick.
+   Nothing has been optimised yet.
 3. **Low ids do more.** The fixed decision order gives low ids precedence in every tie and
    more of the dodging. Deterministic and stable, visibly asymmetric. Rotating the order
    would trade this for oscillation risk and is not proposed.
@@ -1198,6 +1202,14 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     target with its present velocity and assumes the arrival brake. An agent whose target
     is about to be moved announces a stop it will not make; the announcement is corrected
     at the next tick, and checks I and F do not depend on it.
+21. **A late member can strand itself inside its own formation.** Found by the benchmark's
+    crowded scene ([benchmark.md](benchmark.md), "Failure found"): a School member that
+    arrives after the ranks between it and its berth have filled flies into the back of
+    the parked block at 12 m pitch, stops, blocks a neighbour's berth and stays `Blocked`
+    with `host_assist` until the run ends. Clearance is kept (no gap under 1.9 m); it is a
+    liveness failure. 2 of 86 agents in the smallest reproduction found, 7 of 256 in the
+    benchmark case. Nothing routes round occupied berths, and the stall ladder does not
+    back out. Not fixed.
 
 ---
 
@@ -1278,6 +1290,9 @@ evaluation); `examples/school.cpp` builds `flightweave_school`, and
 its A01 runs (baseline, and crossing with `--shift auto`) are registered with ctest under
 the label `acceptance`; `FLIGHTWEAVE_REGISTER_ACCEPTANCE` adds the A02, A03 and A05 runs
 (off by default: they exit 0, but have not been reviewed as A01 has; risk 1).
+`bench/` builds `flightweave_benchmark` when `FLIGHTWEAVE_BUILD_BENCHMARKS` is on
+([benchmark.md](benchmark.md)); its smallest case is registered with ctest under the label
+`benchmark` and asserts no rejected tick and no allocation inside `step()`, not a timing.
 
 With `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON` the build also takes jetselect, from
 `-DFLIGHTWEAVE_JETSELECT_SOURCE_DIR=<checkout>` or else fetched at the pinned revision
@@ -1594,4 +1609,5 @@ coordination tick over the 1,098 ticks of a flight: median 0.54 ms, p95 0.85 ms,
 0.97 ms, largest 1.9 ms to 2.1 ms from run to run (GCC 13; Clang 18: 0.45 ms, 0.72 ms,
 0.82 ms). Median and p95 were 0.89 ms and 1.11 ms in the first flight; nothing was
 optimised since, the scene is less contested. The runner prints these figures with every
-summary. They are under the provisional 2 ms p95; risk 2 (crowded scenes) stands.
+summary. They are under the provisional 2 ms p95 for this 30-agent scene; at 84 agents the
+target is missed ([benchmark.md](benchmark.md), risk 2).
