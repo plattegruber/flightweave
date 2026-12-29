@@ -23,7 +23,9 @@ namespace flightweave::detail {
 // The cruise speed in force for one agent, relative to its rest velocity:
 //   min(planning.speed_cap * Traits::speed_factor, Style::cruise_speed, route speed cap,
 //       leg_speed_cap(memory.leg_length, planning.arrival_brake, brake_leg_fraction)).
-// The leg cap never applies to an agent without a goal.
+// The leg cap never applies to an agent without a goal, and is never below the speed of the
+// agent's own slot relative to the rest velocity (w x r in a rotating frame), so that a
+// member on its station can ride it.
 double cruise_speed(const World& world, std::uint32_t agent, const Traits& traits,
                     double route_speed_cap);
 
@@ -40,8 +42,11 @@ double cruise_speed(const World& world, std::uint32_t agent, const Traits& trait
 //     phase Approach while the arrival curve sets the speed, else Transit;
 //     wants_hold = on the final leg and (inside_arrival, or already holding and not hold_lost).
 //   Target Valid without a goal, StaleTarget, MissingTarget:
-//     velocity = the agent's present velocity, feedforward zero (coast under protection).
-// Style, stall, corridor, detour and cap are then applied as listed above.
+//     velocity = the agent's present velocity, feedforward zero (coast under protection);
+//     nothing else is applied to it.
+// With a goal, style, stall, corridor, detour and cap are then applied as listed above.
+// memory.coasting is the coast deadband latch: set while |velocity error| <= coast_deadband,
+// kept up to twice that, and never set while a feedforward is being tracked.
 Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemory& memory);
 
 }  // namespace flightweave::detail

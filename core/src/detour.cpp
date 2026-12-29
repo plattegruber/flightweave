@@ -1,44 +1,306 @@
-// STUB. Module "detour". The signatures are final and documented in detour.h; every body below
-// marked FLIGHTWEAVE_STUB is a placeholder that returns a neutral value so the library links.
+// Module "detour": tangent-cone turn of the preferred velocity round obstacles, with the
+// detour plane latched per pass.
 #include "detour.h"
+
+#include <cmath>
+
+#include "hashing.h"
 
 namespace flightweave::detail {
 
+namespace {
+
+// Unit vector along the part of `v` perpendicular to the unit vector `axis`; zero when that
+// part is shorter than 1e-6 of |v| (parallel, or no direction at all).
+Vec3 across_unit(Vec3 axis, Vec3 v) {
+    const Vec3 part = v - axis * dot(axis, v);
+    const double part2 = length_squared(part);
+    if (!(part2 > 1e-12 * length_squared(v))) {
+        return {};
+    }
+    return normalized(part);
+}
+
+// Some unit vector perpendicular to the unit vector `axis`, by arithmetic alone: the cross
+// product with the coordinate axis `axis` is least aligned with. It is the last resort when
+// every documented source of a side (geometry, group, lateral axis, hash) has no direction,
+// which a working hashed_perpendicular never allows; it exists so that a detour normal is
+// always a unit vector.
+Vec3 any_perpendicular(Vec3 axis) {
+    const double ax = axis.x < 0.0 ? -axis.x : axis.x;
+    const double ay = axis.y < 0.0 ? -axis.y : axis.y;
+    const double az = axis.z < 0.0 ? -axis.z : axis.z;
+    Vec3 pick{1.0, 0.0, 0.0};
+    if (ay < ax && ay <= az) {
+        pick = {0.0, 1.0, 0.0};
+    } else if (az < ax && az < ay) {
+        pick = {0.0, 0.0, 1.0};
+    }
+    return normalized(cross(axis, pick));
+}
+
+double detour_radius(const World& world, const AgentView& agent, const ContactView& contact,
+                     const Traits& traits) {
+    const Config& config = *world.config;
+    return contact.radius + agent.radius + config.safety.min_surface_gap + contact.margin +
+           config.safety.tracking_tolerance + config.routing.detour_margin * traits.detour_factor;
+}
+
+// The side to pass on, a unit vector perpendicular to `toward` (unit, agent to obstacle
+// centre): the first source that has a direction. `ahead` is where the agent is heading
+// (aim - point); `reach` is |centre - point|.
+Vec3 choose_side(const World& world, const AgentView& agent, const AgentMemory& memory,
+                 const ContactView& contact, Vec3 toward, double reach, Vec3 ahead) {
+    // 1. The side the agent's own line to the aim passes the centre on. In the plane of the
+    //    two, the line passes the centre on the side of the part of `ahead` across `toward`.
+    if (length_squared(ahead) > 1e-12 * reach * reach) {
+        const Vec3 side = across_unit(toward, ahead);
+        if (!(side == Vec3{})) {
+            return side;
+        }
+    }
+    // 2. Dead ahead: away from the group centroid, so that a school opens round the obstacle.
+    if (agent.group != npos && world.groups[agent.group].members > 1) {
+        const Vec3 out = agent.position - world.groups[agent.group].centroid;
+        if (length_squared(out) > 1e-12 * reach * reach) {
+            const Vec3 side = across_unit(toward, out);
+            if (!(side == Vec3{})) {
+                return side;
+            }
+        }
+    }
+    // 3. Its own persistent lateral axis.
+    {
+        const Vec3 side = across_unit(toward, memory.lateral_axis);
+        if (!(side == Vec3{})) {
+            return side;
+        }
+    }
+    // 4. A direction hashed from (seed, agent, obstacle): the same on every tick.
+    {
+        const Id agent_id = agent.in != nullptr ? agent.in->id : no_id;
+        const Id contact_id = contact.in != nullptr ? contact.in->id : no_id;
+        const Vec3 side = across_unit(
+                toward, hashed_perpendicular(toward, world.seed, agent_id, contact_id,
+                                             channel::detour_side));
+        if (!(side == Vec3{})) {
+            return side;
+        }
+    }
+    return any_perpendicular(toward);
+}
+
+struct Blocker {
+    std::uint32_t index = npos;
+    double distance2 = 0.0;
+};
+
+// The nearest obstacle that blocks the segment from the guided point to `end`, among those
+// that can be routed round. `skip` is left out. The latched obstacle blocks out to its
+// release radius when `hysteresis` is set. `inside_goal` reports (first pass only) an
+// obstacle whose detour radius contains `end`.
+Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits& traits,
+                        Vec3 end, double range, std::uint32_t skip, Id latched,
+                        bool hysteresis, std::uint32_t* inside_goal) {
+    const Routing& routing = world.config->routing;
+    const Vec3 rest = preference_rest_velocity(agent);
+    const double tolerance2 = routing.static_speed_tolerance * routing.static_speed_tolerance;
+    Blocker best;
+    for (std::uint32_t k = 0; k < world.contacts.size(); ++k) {  // ascending id
+        const ContactView& contact = world.contacts[k];
+        if (!contact.obstacle || length_squared(contact.velocity - rest) > tolerance2) {
+            continue;
+        }
+        const bool is_latched =
+                latched != no_id && contact.in != nullptr && contact.in->id == latched;
+        const double distance2 = length_squared(contact.position - agent.point);
+        // An obstacle already being routed round stays in play whatever the look-ahead says.
+        if (!is_latched && !(distance2 < range * range)) {
+            continue;
+        }
+        const double rho = detour_radius(world, agent, contact, traits);
+        if (inside_goal != nullptr && *inside_goal == npos &&
+            length_squared(end - contact.position) < rho * rho) {
+            *inside_goal = k;
+        }
+        if (k == skip) {
+            continue;
+        }
+        const double radius = is_latched && hysteresis ? rho + routing.detour_release : rho;
+        if (!segment_blocked(agent.point, end, contact.position, radius)) {
+            continue;
+        }
+        if (best.index == npos || distance2 < best.distance2) {  // ties: lower id stays
+            best.index = k;
+            best.distance2 = distance2;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
 bool segment_blocked(Vec3 from, Vec3 to, Vec3 center, double radius) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(from);
-    static_cast<void>(to);
-    static_cast<void>(center);
-    static_cast<void>(radius);
-    return false;
+    const Vec3 run = to - from;
+    const Vec3 rel = center - from;
+    const double run2 = length_squared(run);
+    double t = run2 > 0.0 ? dot(rel, run) / run2 : 0.0;
+    t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+    return length_squared(rel - run * t) < radius * radius;
 }
 
 Vec3 tangent_direction(Vec3 to_center, double radius, Vec3 plane_normal) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(to_center);
-    static_cast<void>(radius);
-    static_cast<void>(plane_normal);
-    return {};
+    const double reach = length(to_center);
+    if (!(reach > 0.0)) {
+        // At the centre there is neither a cone nor an outward direction.
+        return normalized(plane_normal);
+    }
+    const Vec3 toward = to_center * (1.0 / reach);
+    // n = unit(m x c). With m = unit(c x s) for a side s across c, m x c = |c|^2 s / |c x s|:
+    // n is the side itself, re-derived each tick from the fixed plane, so it follows the agent
+    // round the obstacle instead of pointing one way in space.
+    Vec3 side = normalized(cross(plane_normal, toward));
+    if (side == Vec3{}) {
+        side = any_perpendicular(toward);  // on the plane's own axis: no side is defined
+    }
+    if (!(reach > radius)) {
+        return normalized(side - toward * 0.5);  // along the surface and outward
+    }
+    // The tangent line from an outside point makes the angle theta with the line to the
+    // centre, sin(theta) = radius / |c|. No trigonometry is needed: only sin and cos appear.
+    const double sine = radius / reach;
+    const double cosine = std::sqrt(1.0 - sine * sine);
+    return normalized(toward * cosine + side * sine);
 }
 
-DetourResult apply_detour(const World& world,
-        std::uint32_t agent,
-        Vec3 aim,
-        Vec3 preferred,
-        double cruise,
-        const Traits& traits,
-        const RouteAim* corridor,
-        AgentMemory& memory) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(aim);
-    static_cast<void>(preferred);
-    static_cast<void>(cruise);
-    static_cast<void>(traits);
-    static_cast<void>(corridor);
-    static_cast<void>(memory);
-    return {};
+DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec3 preferred,
+                          double cruise, const Traits& traits, const RouteAim* corridor,
+                          AgentMemory& memory) {
+    DetourResult result;
+    result.velocity = preferred;
+    const AgentView& self = world.agents[agent];
+    const Routing& routing = world.config->routing;
+    const Vec3 rest = preference_rest_velocity(self);
+    const double range = routing.lookahead_time * (cruise > 0.0 ? cruise : 0.0);
+
+    // --- The obstacle in force: the nearest one across the straight line to the aim.
+    std::uint32_t inside_goal = npos;
+    const Blocker first = nearest_blocker(world, self, traits, aim, range, npos,
+                                          memory.detour_obstacle, true, &inside_goal);
+    if (inside_goal != npos) {
+        // Nothing local can be done about an aim inside a keep-out. The preference and the
+        // latch are left as they are; the selection keeps the agent out of the obstacle.
+        result.goal_inside = true;
+        result.obstacle = inside_goal;
+        return result;
+    }
+    if (first.index == npos) {
+        memory.detour_obstacle = no_id;
+        memory.detour_normal = {};
+        return result;
+    }
+    result.active = true;
+    result.obstacle = first.index;
+
+    // Direction of travel in the frame the obstacles rest in. The detour only turns it.
+    const Vec3 relative = preferred - rest;
+    const double speed = length(relative);
+    Vec3 heading = speed > 0.0 ? relative * (1.0 / speed) : Vec3{};
+    bool turned = false;
+
+    const std::uint32_t passes = routing.max_detour_passes;
+    Blocker current = first;
+    Vec3 end = aim;
+    for (std::uint32_t pass = 0; pass < passes && current.index != npos; ++pass) {
+        const ContactView& contact = world.contacts[current.index];
+        const Id contact_id = contact.in != nullptr ? contact.in->id : no_id;
+        const double rho = detour_radius(world, self, contact, traits);
+        const Vec3 to_center = contact.position - self.point;
+        const double reach = std::sqrt(current.distance2);
+        const Vec3 toward = reach > 0.0 ? to_center * (1.0 / reach) : Vec3{};
+
+        // --- The plane of this pass. Only the obstacle in force is latched: its normal is
+        // chosen once and kept until the line to the aim is clear again, so the side cannot
+        // change half way round. An obstacle met along the turned direction takes its side
+        // from that direction, which is as stable as the latch it derives from.
+        Vec3 normal{};
+        const bool latched = pass == 0 && contact_id != no_id &&
+                             memory.detour_obstacle == contact_id;
+        if (latched) {
+            // Usable only while it still defines a side: unit length, and not along the line
+            // to the centre (|m x c^| is the sine of the angle between them).
+            const double size2 = length_squared(memory.detour_normal);
+            if (size2 > 0.25 && size2 < 4.0 &&
+                length_squared(cross(memory.detour_normal, toward)) > 1e-12 * size2) {
+                normal = memory.detour_normal;
+            }
+        }
+        if (normal == Vec3{} && reach > 0.0) {
+            const Vec3 side =
+                    choose_side(world, self, memory, contact, toward, reach, end - self.point);
+            normal = normalized(cross(toward, side));
+        }
+        if (pass == 0) {
+            memory.detour_obstacle = contact_id;
+            memory.detour_normal = normal;
+        }
+        if (!(speed > 0.0)) {
+            break;  // no direction to turn; the latch is kept up to date all the same
+        }
+
+        // --- Turn out of the cone. Outside the sphere the cone is {d : d . c^ > cos(theta)}.
+        // At the surface it has opened to the half space d . c^ > 0 and the tangent is the
+        // side vector n itself. An agent that coasts along a tangent arrives at the surface
+        // to within its tracking and is as often a few centimetres inside as outside, so the
+        // escape direction must start there too: n - k c^ with k growing from 0 at the surface
+        // to the full 0.5 of tangent_direction once the whole detour margin has been used up
+        // (the required separation is reached). No step in the preference at the surface.
+        const bool outside = reach > rho;
+        Vec3 tangent = tangent_direction(to_center, rho, normal);
+        double edge = 0.0;
+        if (outside) {
+            const double sine = rho / reach;
+            edge = std::sqrt(1.0 - sine * sine);
+        } else {
+            const double margin = routing.detour_margin * traits.detour_factor;
+            const double depth = rho - reach;
+            if (depth < margin) {
+                const Vec3 side = normalized(cross(normal, toward));
+                if (!(side == Vec3{})) {
+                    tangent = normalized(side - toward * (0.5 * depth / margin));
+                }
+            }
+            edge = dot(tangent, toward);
+        }
+        if (dot(heading, toward) > edge) {
+            heading = tangent;
+            turned = true;
+            // The tangent point, where this pass ends. Outside the corridor means the route
+            // itself is in the way of the detour.
+            if (outside && corridor != nullptr &&
+                outside_corridor(*corridor,
+                                 self.point + tangent * std::sqrt(reach * reach - rho * rho))) {
+                result.blocked = true;
+            }
+        }
+
+        // --- What the direction now flown runs into next, out to where this pass ends. The
+        // obstacle just handled touches that line by construction and is left out.
+        const double run = outside ? std::sqrt(reach * reach - rho * rho) : rho;
+        end = self.point + heading * run;
+        const std::uint32_t handled = current.index;
+        current = nearest_blocker(world, self, traits, end, range, handled, no_id, false, nullptr);
+    }
+    if (speed > 0.0 && current.index != npos) {
+        // Out of passes with something still across the way: a cluster this detour cannot
+        // thread. The group needs a new route.
+        result.blocked = true;
+        result.obstacle = current.index;
+    }
+    if (turned) {
+        result.velocity = rest + heading * speed;
+    }
+    return result;
 }
 
 }  // namespace flightweave::detail

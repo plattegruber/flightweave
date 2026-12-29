@@ -15,6 +15,15 @@
 
 namespace flightweave::detail {
 
+// The rest velocity a preference is built about: the one the target asks for while the agent
+// has a valid goal (the preferred velocity heads for that target), else the one it has
+// certified. Used for "at rest in the agent's rest frame" here and for the cap in preferred.h.
+inline Vec3 preference_rest_velocity(const AgentView& agent) {
+    return agent.target.status == Status::Valid && agent.target.has_goal
+                   ? agent.target.rest_velocity
+                   : agent.rest_velocity;
+}
+
 // True if the segment from `from` to `to` comes within `radius` of `center`.
 bool segment_blocked(Vec3 from, Vec3 to, Vec3 center, double radius);
 
@@ -51,7 +60,9 @@ struct DetourResult {
 //     latched (memory.detour_obstacle, memory.detour_normal).
 //   * if the direction of `preferred` relative to the obstacle lies inside the tangent cone
 //     (unit(preferred) . unit(c) > cos), it is replaced by tangent_direction; otherwise it is
-//     left alone.
+//     left alone. Inside rho the outward part of the escape direction grows with the depth,
+//     unit(n - k * unit(c)) with k from 0 at the surface to tangent_direction's 0.5 once the
+//     detour margin is used up, so the preference has no step where an agent grazes rho.
 // The turned direction is tested against the other obstacles in the same way, at most
 // Routing::max_detour_passes in all. Still blocked after that, or the tangent point lies
 // outside the corridor of `corridor` (route.h), sets `blocked`. An aim inside rho of any
