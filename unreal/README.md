@@ -24,8 +24,8 @@ Further limits of what the tests show:
   and `FQuat::RotateVector` as the engine's published source has them. They were written
   from that source, not checked against a running engine. If the engine's formulas differ,
   these tests will not notice.
-- MSVC has not compiled any of it. `.github/workflows/ci.yml` builds and runs the engine-free
-  tests with MSVC, but that workflow has not run yet.
+- MSVC compiles and passes the engine-free tests in CI (`.github/workflows/ci.yml`, job "Unreal
+  boundary, MSVC"). That is the boundary and the packaged core, not the engine-facing sketch.
 - The sketch is a starting point to be made to compile, not a plugin to install. Expect
   errors on first contact with UnrealBuildTool; the exact message is the most useful thing to
   send back.

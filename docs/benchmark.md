@@ -18,6 +18,17 @@ a **liveness failure**: six agents never reach their berths (no clearance violat
 smallest reproduction found is the same scene with 86 agents (see
 [Failure](#failure-found-agents-stranded-inside-their-own-formation)).
 
+**The core has changed once since these tables were measured** (the stall measure of
+design.md 4.9, which changes what a stalled agent does and not what a tick costs). Spot
+measurements on the changed core, GCC, the 30 and 84 cases as the smallest of three repeats
+and the 256 cases as single runs on a machine doing other work: sparse 0.428 / 0.539 ms
+(median / p95) at 30, 3.158 / 4.007 ms at 84, 30.1 / 38.3 ms at 256; crowded 0.553 / 2.713 ms,
+5.083 / 15.075 ms and 47.2 / 82.3 ms. Outcomes that moved: crowded-84 arrives 84 of 84 with
+0.20 agent-seconds of waiting (5.45 before) and a smallest gap of 2.636 m; crowded-256 arrives
+253 of 256 (250 before; agents 1011, 1033 and 1078 stranded) with a smallest gap of 1.840 m;
+86 agents still arrive 84 of 86, 88 arrive 86 of 88, 90 arrive 90 of 90. The tables below were
+not redone.
+
 Everything on this page was measured again on the code as merged (the benchmark was first
 written against an earlier core), except the `gprof` profile, which says so where it
 stands. The earlier figures are given once, under the tables, for comparison.

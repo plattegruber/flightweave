@@ -1,3 +1,14 @@
+# The smallest complete use of the public API: two drones, one step() per tick, a pilot that
+# follows reference(). It needs nothing but the library, and it is the code the README shows.
+add_executable(flightweave_minimal 01_minimal.cpp)
+target_link_libraries(flightweave_minimal PRIVATE flightweave::flightweave flightweave_warnings)
+if(MSVC)
+  target_compile_options(flightweave_minimal PRIVATE /EHsc)
+endif()
+if(FLIGHTWEAVE_BUILD_TESTS)
+  add_test(NAME examples.minimal COMMAND flightweave_minimal)
+endif()
+
 # Headless examples. flightweave_school runs fixtures/school.json (or any scenario of that
 # layout) on the reference host and exits non-zero when an acceptance assertion fails.
 if(TARGET flightweave_host)

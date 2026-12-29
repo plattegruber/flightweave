@@ -2,6 +2,10 @@
 
 Release A: free flight and formation (A1 to A6, acceptance A01 to A05).
 
+**This is the internal design record.** For using the library start with
+[api.md](api.md), [tuning.md](tuning.md), [limitations.md](limitations.md) and
+[acceptance.md](acceptance.md).
+
 **Status of this document.** It describes what the code does. Every module is implemented
 and `step()` runs the whole pipeline; where the implementation departed from the first
 design the text below was changed, and section 15 lists those changes in one place together
@@ -1218,12 +1222,13 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     rejection into a per-agent status).
 14. **Memory is a quarter megabyte** at default capacity and must not sit on a small stack.
     Every translation unit must agree on the capacity macros; the CMake target exports them.
-15. **MSVC and AppleClang have not been built.** The flags mirror jetselect's (`/W4 /WX
-    /permissive- /GR- /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 have
-    compiled the code. `.github/workflows/ci.yml` builds and tests with GCC, Clang, Clang
-    with ASan and UBSan, MSVC and AppleClang, with jetselect fetched at the pinned revision,
-    and builds the engine-free Unreal tests with GCC and MSVC; it mirrors jetselect's
-    workflow and **has not run yet**. Locally the whole suite, the JetSelect flights and the
+15. **MSVC and AppleClang are built in CI only.** The flags mirror jetselect's (`/W4 /WX
+    /permissive- /GR- /fp:precise`, `_HAS_EXCEPTIONS=0`). `.github/workflows/ci.yml` builds
+    and tests with GCC, Clang, Clang with ASan and UBSan, MSVC and AppleClang, with jetselect
+    fetched at the pinned revision, and builds the engine-free Unreal tests with GCC and
+    MSVC. It has run, and all eight jobs pass, the acceptance cases A02 to A05 included.
+    No measured number in this record comes from MSVC or AppleClang, and nothing has been
+    compiled against Unreal here. Locally the whole suite, the JetSelect flights and the
     benchmark's smoke case included, passes in a Debug build under GCC's ASan and UBSan
     (`-fsanitize=address,undefined -fno-sanitize-recover=all`; 350 of 350, and the reference
     A01 baseline and crossing fly to the Release hashes); Clang's sanitizer runtime was not installed. A
@@ -1235,8 +1240,8 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     merges a module's sources); no test holds a `Memory` in its stack frame any more; and
     the wall-clock ceiling in `tests/test_geometry.cpp` (0.7 s; 0.30 s was measured in the
     sanitised Debug build, so a loaded runner could have failed it) is now 20 s, wide enough
-    to catch only a refinement that runs away. `/W4`-only diagnostics in the core (C4127,
-    C4702, C4701) remain unverified until a Windows build exists.
+    to catch only a refinement that runs away. The `/W4`-only diagnostics in the core (C4127,
+    C4702, C4701) are now exercised by the MSVC job, which builds with `/W4 /WX`.
 16. **Braking stronger than acceleration** is closed (4.1): a candidate is shortened to
     what lasts the whole period, and the order's cap covers the braking share. What remains
     is its cost: 20 bisection steps for a candidate of such an agent that would pass rest
@@ -1276,7 +1281,9 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     or costs more than standing; the ladder's sidestep and flip act across a preference
     that still points through the block, and neither backs out. Its orders did not always
     say what it waited for; they do now (4.9), which changed one arrival in 256 and not the
-    failure. What is missing is a route to a berth round occupied berths: new behaviour,
+    failure. Flown again after the progress measure of 4.9 changed: 2 of 86 and 2 of 88
+    still stranded, 90 arrive, and 3 of 256 (smallest gap 1.840 m). What is missing is a
+    route to a berth round occupied berths: new behaviour,
     with A01's berthing to keep intact, and not attempted during integration. Until then
     the remedy is the host's: the agents ask for it (`Blocked`, `host_assist`) and slots
     are the host's to reassign. **Not fixed.**

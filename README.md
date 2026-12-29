@@ -1,31 +1,89 @@
 # flightweave
 
-Tell a group of independently piloted spacecraft where to go; get back coordinated guidance for
-each one, every tick. A standalone C++20 library with no runtime dependencies, companion to
+Tell a group of independently piloted spacecraft where to go; get back one coordinated order for
+each of them, every tick. The orders keep the drones clear of each other, of obstacles and of
+traffic that does not yield, with the acceleration each drone really has. A standalone C++20
+library with no runtime dependencies, companion to
 [jetselect](https://github.com/plattegruber/jetselect): flightweave decides what each drone should
 do next, a pilot (for example jetselect) decides how the thrusters do it.
 
-**Early and moving fast.** The public headers may still change. This page is kept current with
-what works and what is in progress.
+```cpp
+namespace fw = flightweave;
+
+fw::Snapshot world;                                   // everything, sampled at one instant
+world.clock  = {.tick = tick, .dt = 0.05, .seed = 1};
+world.agents = agents;                                // position, velocity, radius, ability, goal
+
+const fw::Result result = fw::step(world, config, *previous, *next, workspace, orders);
+std::swap(previous, next);                            // Memory is a plain value
+
+// orders[i]: one fw::Guidance per agent, in ascending id. Between two ticks the pilot asks
+const fw::Reference r = fw::reference(orders[i], 0.05, seconds_since_the_order);
+// and steers to r.velocity with real thrust, never above orders[i].acceleration_cap.
+```
+
+[examples/01_minimal.cpp](examples/01_minimal.cpp) is that program in full, about 100 lines: two drones
+fly at each other at 8 m/s, each bound for where the other started. Built and run by the tests:
+
+```
+$ build/examples/flightweave_minimal
+both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.000 m)
+```
 
 ## Status
 
+Release A (free flight and formation) is implemented. Releases B (rendezvous, assignment) and C
+(assembly adapter) are not started. The public headers may still change.
+
+**Read the [known limitations](docs/limitations.md) before you build on it.** Everything below was
+measured in a simulator, on one scene per case and one seed. It has not flown in a game.
+
 | | State |
 |---|---|
-| Core `flightweave::step` (release A: free flight, formation, traffic, routing) | Implemented. See [docs/design.md](docs/design.md) |
-| A01, the 30-drone school round an obstacle, reference host | **Passes** on realised trajectories, with and without the crossing intruder (30 of 30 arrive at 54.9 s, minimum swept gap 3.10 m, 3.05 m with the intruder, against 1 m required) |
-| Compound sphere proxies | In progress (bodies are treated as their bounding spheres today) |
-| A01 with real JetSelect-driven drone bodies | **Passes**, baseline and crossing: rigid bodies moved by JetSelect nozzle forces, same checker (30 of 30 at 54.9 s, 3.10 m between agents and 3.05 m with the intruder, peak 1.8 m/s², no saturation). Build with `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON`; see [examples/jetselect](examples/jetselect/README.md) |
-| A02 weak member (agent 107 at 0.5 m/s²) | **Passes**, baseline and crossing: it selects 7.7 m/s against 13.3, starts slowing 104 m out against 87 m, arrives at 97.9 s (150 s allowed) while the other 29 are in by 56.2 s; minimum swept gap 3.11 m. The fixture's intruder never comes nearer than 4.7 m to the weak member's own path, so its own avoidance of the vessel is not exercised |
-| A03 encounters | **Passes**: head-on, ballistic second body and both axis permutations pass clear by 4.5 m to 4.7 m and arrive within 0.13 s of an unobstructed flight, identically when repeated and when the input is shuffled; the unavoidable ±5 m pair reports the conflict on its first decision with a bounded order |
-| A04 membership and moving home | **Passes** on a mission of the reference host's making (the brief gives no numbers): six escorts on a moving leader, four sent to a moving target, a same-tick exchange, a target velocity change, recall, a second swarm through the formation. One order per agent per tick, 3.20 m minimum swept gap, 5.5 m between the swarms, home held at the leader's 6 m/s |
-| A05 replay and bad inputs | **Passes**: save at 12 s and replay, shuffled input, 24/60/144 Hz are identical tick for tick; a reference origin moved by (1e5, −2e5, 3e4) m changes relative paths by 3e-8 m; bad inputs are rejected with Memory intact or committed with finite orders |
-| Benchmark at 30, 84 and 256 agents | Measured, no allocation in `step()`. Median per step, sparse / crowded: 0.42 / 0.54 ms at 30, 3.1 / 5.0 ms at 84, 28 / 47 ms at 256; the provisional 2 ms p95 at 84 agents is missed (3.9 ms and 14.6 ms), and in the crowded scene from 86 agents up a few late members do not reach their berths. See [docs/benchmark.md](docs/benchmark.md) |
-| Unreal boundary, CI, MSVC | CI passes on GCC, Clang, AppleClang and MSVC (library, tests, examples), plus Clang sanitizers, the JetSelect example and the engine-free Unreal boundary. The engine-facing Unreal sketch has not been compiled here against Unreal; an integrator reports the core module building and linking under Unreal 5.9 with MSVC. See [unreal/README.md](unreal/README.md) |
-| User documentation (API tour, tuning, limitations) | In progress |
-| Release B (rendezvous, assignment) and C (assembly adapter) | Not started |
+| A01, the 30-drone school round an obstacle | **Passes** on realised trajectories, with and without the crossing intruder: 30 of 30 arrive, last at 54.883 s; smallest swept gap 3.105 m, 3.048 m with the intruder; 1 m required |
+| A01 with JetSelect-driven rigid bodies | **Passes**, same checker, same figures; the bodies follow the reference host's flight to 4.1e-11 m. No saturation, peak 1.8 m/s² |
+| A02, one weaker member | **Passes**: agent 107 at 0.5 m/s² flies 7.7 m/s where the others fly 13.3, and arrives at 97.9 s of 150 s allowed |
+| A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
+| A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
+| A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
+| Compound sphere proxies | Implemented and unit-tested. No acceptance flight uses them |
+| Cost of one `step()` | 0.55 ms median for the 30-drone school. The provisional target of 2 ms p95 at 84 agents is **missed** (4.0 ms sparse, 15.1 ms crowded). No allocation |
+| Crowded schools of 86 agents and more | A few late members **do not reach their berths**. Clearance is kept. Not fixed |
+| Compilers | CI builds and tests with GCC, Clang, AppleClang and MSVC, and with Clang's sanitizers. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Unreal | A thin example. Its engine-free boundary is compiled and tested, by GCC and MSVC. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
 
-Linux only so far: GCC 13 and Clang 18.
+The commands and the measured output behind each row are in
+[docs/acceptance.md](docs/acceptance.md).
+
+## Who decides what
+
+| Owner | Decides |
+|---|---|
+| **Host** (your simulation) | Time, physics, collisions. Which drones exist, which group each is in, where each group goes, routes, slots and priority. Builds one snapshot per tick and applies nothing but what its pilots do |
+| **flightweave** | One order per drone per tick: fly on, change velocity, hold station or stop. Which side to pass on, when to slow down, who gives way. A status and a reason with every order, and a request for help when it has no good answer |
+| **Pilot** (for example jetselect) | How the thrusters produce the ordered motion, at the physics rate, within the cap the order carries. Attitude. What to do when the order runs out: the order says it |
+
+The library recommends and never moves anything. It does not own a drone, decide a mission or
+close a latch.
+
+## Use it
+
+- **In a CMake project:** `add_subdirectory` this repository and link `flightweave::flightweave`.
+  Include `flightweave/flightweave.h`.
+- **Anywhere else:** compile `core/src/*.cpp` with `core/include` on the include path. Any C++20
+  compiler should do; they also compile as one translation unit.
+- **In Unreal:** see [unreal/README.md](unreal/README.md), and read its first section before
+  anything else.
+
+Then read [docs/api.md](docs/api.md). The three things most often got wrong:
+
+- **Put every drone of the region in one snapshot.** Two groups stepped separately do not see each
+  other.
+- **A pilot must do what an order says when it runs out.** By default that is 0.1 s after it was
+  issued: brake to the order's `rest_velocity` at its `fallback_brake`. That branch is what the
+  library checked.
+- **Tell the truth in `Ability`.** The library plans inside the acceleration and braking you
+  declare. A drone that has less than it says will be late to stop.
 
 ## Build and test
 
@@ -34,35 +92,145 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 ctest --test-dir build --parallel 4
 ```
 
-The tests use Catch2 (an installed copy, or downloaded). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds
-without it.
+342 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+`-LE acceptance` leaves them out). The tests use Catch2: an installed copy, or a download at
+configure time. `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
+
+| Option | Adds |
+|---|---|
+| `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON` | A01 through JetSelect. Fetches jetselect at the pinned revision, or uses `-DFLIGHTWEAVE_JETSELECT_SOURCE_DIR=<checkout>` |
+| `-DFLIGHTWEAVE_BUILD_BENCHMARKS=ON` | `flightweave_benchmark`, see [docs/benchmark.md](docs/benchmark.md) |
+| `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=ON` | The engine-free tests of the Unreal boundary |
+| `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 ## Fly the 30-drone scene
 
+Headless. It prints a summary per run and exits nonzero if an acceptance assertion fails.
+
 ```sh
-build/examples/flightweave_school --crossing --trace out/school.csv
+build/examples/flightweave_school --crossing --shift auto --trace out/school.csv
 python3 tools/plot_trace.py out/school.csv out/school.svg
 ```
 
-The example creates `out/` (any missing directory of a file it writes).
-`flightweave_school --case a02` (and `a03`, `a04`, `a05`) flies an acceptance case with all
-its runs and assertions; `--help` lists the other options. The run is headless; it prints a
-summary and exits nonzero if an acceptance assertion fails.
+```
+min swept gap   3.048 m (agent 104 vs agent 110, t=39.067 s, tick 2345); required 1.000 m
+  intruder      4.773 m (agent 111 vs intruder 902, t=33.128 s, tick 1988)
+arrived         30 of 30, last at 54.883 s
+result          PASS
+```
 
-## Use it
+![The 30-drone school with the crossing intruder](docs/img/a01_crossing.svg)
 
-In a CMake project, `add_subdirectory` this repository and link `flightweave::flightweave`.
-Include `flightweave/flightweave.h`. Each coordination tick, build one `Snapshot` of every agent,
-group and contact in the region and call `step`; hand each `Guidance` to that drone's pilot.
-`flightweave::reference()` in `pilot.h` defines exactly what an order means, including what to do
-when it expires.
+The runner flies the baseline first and writes its trace as `out/school.baseline.csv`. The plot
+needs Python 3 and nothing else. `flightweave_school --case a02` (and `a03`, `a04`, `a05`) flies
+a whole acceptance case; `--help` lists the rest.
+
+## Why did that drone change course?
+
+Trace one agent. Outcomes do not change: the state hash is the same with and without the trace.
+
+```sh
+build/examples/flightweave_school --crossing --agent 111 \
+    --trace out/a111.csv --debug out/a111.dbg.csv
+```
+
+`out/a111.csv` has what the drone did, one row per traced physics tick: position, velocity, the
+order in force, its status and reason, the body the library named as limiting, and the realised
+gap to the nearest body. `out/a111.dbg.csv` has why, one row per coordination tick, straight from
+the library's `AgentDebug` record. The row where agent 111 first reacts to the intruder:
+
+| Column | Value at tick 502, t = 25.100 s | Meaning |
+|---|---|---|
+| `reason` | `avoiding traffic` | |
+| `candidate` | 6 | A tangent manoeuvre, see [docs/tuning.md](docs/tuning.md#reading-a-debug-row) |
+| `tier` | 0 | Clear on every check |
+| `limiter_kind`, `limiter_id` | `contact`, 902 | The intruder |
+| `pref_gap`, `pref_time` | 2.681 m, 7.965 s | What its preferred manoeuvre would have come to |
+| `sel_gap`, `sel_time` | 4.915 m, 8.030 s | What the chosen one is predicted to keep |
+| `required_gap` | 1.250 m | The hard gap, tracking tolerance included |
+| `sel_ax`, `sel_ay`, `sel_az` | −0.499, 0.430, 0.420 m/s² | The order |
+| `changed` | 38 | Bits: candidate, limiter and phase changed on this tick |
+
+So: 3.1 s after the intruder appeared, 111 saw that its own course would pass 2.7 m from it eight
+seconds later, inside the comfort distance, and turned gently to keep 4.9 m. It realised 4.773 m.
+
+## Reproduce a bad frame
+
+A run is a pure function of its command line. The summary prints the seed (it comes from the
+scenario file) and every finding carries its tick, so the report to send is the command, the seed
+and the tick.
+
+- **Same build:** run the command again. Orders and state are identical bit for bit, and so is the
+  `state hash` line. Then read the tick in the `--debug` file.
+- **From the middle:** `--replay 12` saves the whole state at 12 s, restores it into a second
+  simulator and compares the rest of the flight tick by tick. A divergence is reported with its
+  first tick.
+
+  ```
+  note            replay: saved at 12 s and restored, 2574 ticks compared, state hashes identical; repeated run identical over 3294 ticks
+  ```
+
+- **In your own host:** keep the `Snapshot` arrays and the `Memory` you passed as `previous` for
+  the tick in question. Calling `step` with them again gives the same orders. `fw::hash(memory)`
+  and `fw::hash(orders)` are the two numbers to log per tick.
+
+Across compilers and CPUs results agree to tolerance only, not bit for bit.
 
 ## Where to look
 
+- [docs/limitations.md](docs/limitations.md): what each safety claim assumes, what is not
+  supported, what is slow, what is weak
+- [docs/api.md](docs/api.md): the API, its conventions, what a pilot must do, memory and capacity
+- [docs/tuning.md](docs/tuning.md): the art-direction parameters, the two presets, and what to do
+  about a stuck group
+- [docs/acceptance.md](docs/acceptance.md): the evidence, case by case, with commands
+- [docs/benchmark.md](docs/benchmark.md): what one `step()` costs at 30, 84 and 256 agents
+- [docs/design.md](docs/design.md): the internal design record, with the algorithm, the flights
+  that shaped it and the full list of risks
+- [host/README.md](host/README.md): the reference simulator and the independent clearance checker
+- [examples/jetselect/README.md](examples/jetselect/README.md): the JetSelect pilot
 - [docs/brief/](docs/brief): the developer brief, integration contract and acceptance tests
-- [docs/design.md](docs/design.md): the design record, with measured results and known risks
-- [core/include/flightweave/](core/include/flightweave): the public headers, documented field by field
+- [core/include/flightweave/](core/include/flightweave): the public headers, documented field by
+  field
 
-Found a problem? Please open an issue with the command, seed and tick.
+## Pin record
 
-The licence is not decided yet.
+What the numbers on these pages were measured with.
+
+| | |
+|---|---|
+| flightweave | 0.1.0 |
+| jetselect | `545b50dc4428a94191fae0e29b6f864b791f1b18` (`FLIGHTWEAVE_JETSELECT_REVISION`) |
+| Compilers | g++ 13.3.0 and clang++ 18.1.3, Ubuntu 24.04, x86-64 |
+| Build | CMake 3.28, `-DCMAKE_BUILD_TYPE=Release`: `-O3 -DNDEBUG -std=c++20`, no `-march`, no LTO |
+| Core flags | `-fno-exceptions -fno-rtti -ffp-contract=off`, and `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror`. MSVC: `/W4 /WX /permissive- /GR- /fp:precise`, `_HAS_EXCEPTIONS=0` |
+| Fixed step | Physics 1/60 s, coordination 1/20 s |
+| Seed | 47031, from `fixtures/school.json` |
+| Capacity | `FLIGHTWEAVE_MAX_AGENTS` 256, `FLIGHTWEAVE_MAX_GROUPS` 32 |
+| Test framework | Catch2 3.16.1, tests only |
+
+## Provenance and licence
+
+No third-party code is incorporated in the library, the host, the examples or the tools. Catch2
+(BSL-1.0) is fetched at configure time for the tests and is not part of any library target.
+jetselect is fetched, or supplied by you, for one example only; the core never links it.
+
+The algorithm is this project's own (a fixed set of attainable manoeuvres, each checked together
+with its brake-to-rest contingency, see [docs/design.md](docs/design.md)). It draws on published
+ideas and uses none of their code:
+
+- flock terms (cohesion, alignment, separation): C. Reynolds, "Flocks, herds and schools: a
+  distributed behavioral model", SIGGRAPH 1987, and <https://www.red3d.com/cwr/boids/>
+- reasoning about closest approach in velocity space: P. Fiorini and Z. Shiller, "Motion planning
+  in dynamic environments using velocity obstacles", IJRR 1998; J. van den Berg et al.,
+  "Reciprocal n-body collision avoidance" (ORCA), ISRR 2009; and "Reciprocal collision avoidance
+  with acceleration-velocity obstacles", ICRA 2011. No reciprocity is assumed here and no linear
+  program is solved
+- keeping a checked braking manoeuvre in hand at all times: related to inevitable collision
+  states, T. Fraichard and H. Asama, "Inevitable collision states: a step towards safer
+  robots?", Advanced Robotics 2004
+- seeded variation: the splitmix64 finaliser (S. Vigna, public domain). Hashes: FNV-1a
+
+**The licence is to be decided by the owner.** Until then the repository states none.
+
+Found a problem? Please open an issue with the command, the seed and the tick.
