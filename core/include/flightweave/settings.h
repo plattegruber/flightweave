@@ -63,7 +63,8 @@ struct Safety {
 struct Authority {
     // (0, 1). Multiplies the scale on each tick with PilotStatus::Saturated, with an achieved
     // acceleration below `achieved_fraction` of the order, or with the realised position off
-    // the planned one by more than half the tracking tolerance.
+    // the planned one by more than half the tracking tolerance (and by more than 1e-6 m,
+    // so that a tolerance of 0 does not derate on rounding).
     double derate = 0.8;
     // (0, 1]. The scale never drops below this.
     double floor = 0.25;

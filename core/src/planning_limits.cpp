@@ -121,7 +121,10 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
         memory.settling = false;  // a Hold, or nothing ordered: the next order starts a run
     }
     if (!derate) {
-        derate = tracking_error > config.safety.tracking_tolerance / 2.0;
+        // Never on less than tracking_floor: a tolerance of zero is in range, and the
+        // rounding of a pilot that tracks exactly is not an error of the pilot.
+        const double allowed = config.safety.tracking_tolerance / 2.0;
+        derate = tracking_error > (allowed > tracking_floor ? allowed : tracking_floor);
     }
 
     if (derate) {

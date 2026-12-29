@@ -813,7 +813,9 @@ acceleration inside the latency is not predicted; that is left to the hold allow
 
 On `PilotStatus::Saturated`, on an achieved acceleration below 60 % of what was ordered, or
 on a realised position more than half the tracking tolerance from the planned one (the
-last two are not judged for a Hold plan, whose pilot is allowed the wider hold allowance),
+last two are not judged for a Hold plan, whose pilot is allowed the wider hold allowance;
+the position test never fires on 1e-6 m or less, so a tolerance of 0 does not derate a pilot
+that tracks exactly on its rounding),
 the remembered authority scale is multiplied by 0.8 (floor 0.25) and the agent reports
 `LimitedAuthority`.
 

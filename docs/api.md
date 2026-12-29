@@ -221,7 +221,8 @@ Attitude is the pilot's in release A. `Guidance::has_orientation` is never set.
 Fill `Agent::feedback` from what the pilot reports and the library adapts:
 
 - `PilotStatus::Saturated`, an achieved acceleration below 60 % of the order, or a realised
-  position more than half the tracking tolerance from the planned one, each multiply that agent's
+  position more than half the tracking tolerance from the planned one (and more than 1e-6 m,
+  whatever the tolerance), each multiply that agent's
   authority scale by 0.8 (floor 0.25). It reports `LimitedAuthority`, asks for less, brakes earlier
   and flies slower. After 1 s without such a tick the scale recovers by 2 % per tick.
 - A pilot is not judged during the `response_time` its `Ability` declares.

@@ -23,7 +23,7 @@ namespace flightweave::detail {
 //       schedule entry of the period that just ended; never judged for a Hold plan or once
 //       the schedule has run out, and not before the order has been steady for
 //       Ability::response_time: see below), or
-//     tracking_error > Safety::tracking_tolerance / 2.
+//     tracking_error > max(Safety::tracking_tolerance / 2, tracking_floor).
 //   otherwise, once recovery_delay has passed since derated_tick, authority_scale is
 //     multiplied by recovery_rate per elapsed tick, up to 1.
 // A pilot is not judged for the response time its Ability declares. The acceleration that
@@ -35,6 +35,10 @@ namespace flightweave::detail {
 // still passes: it is then within two bands of the present order, which asks for at least
 // 0.2 of the planning acceleration. With response_time zero every order is judged, as before.
 // Returns true if it derated on this tick (Status::LimitedAuthority).
+// m. A tracking error at or below this never derates, whatever the tolerance: with
+// Safety::tracking_tolerance 0 the test would otherwise fire on the rounding of a pilot
+// that is exactly on the planned path (some 1e-15 m near the origin).
+inline constexpr double tracking_floor = 1e-6;
 bool update_authority(const AgentView& agent, AgentMemory& memory, const Config& config,
                       Tick tick, std::uint32_t elapsed_ticks, double dt);
 
