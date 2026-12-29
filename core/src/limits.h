@@ -14,11 +14,14 @@ namespace flightweave::detail {
 
 // Execution feedback, once per tick per guided agent, before planning_limits.
 //   tracking_error = |position - planned_position| when the last plan was issued exactly one
-//                    tick ago, else 0.
+//                    tick ago and was not a Hold (a holding pilot is allowed the hold
+//                    allowance about its slot, which is wider than this test), else 0.
 //   derate (authority_scale *= Authority::derate, not below floor; derated_tick = tick) when
 //     Feedback::status == Saturated, or
 //     has_achieved_acceleration and the last order asked for more than 0.2 of the planning
-//       acceleration and |achieved| < achieved_fraction * |ordered|, or
+//       acceleration and |achieved| < achieved_fraction * |ordered| (the order being the
+//       schedule entry of the period that just ended; never judged for a Hold plan or once
+//       the schedule has run out), or
 //     tracking_error > Safety::tracking_tolerance / 2.
 //   otherwise, once recovery_delay has passed since derated_tick, authority_scale is
 //     multiplied by recovery_rate per elapsed tick, up to 1.
@@ -31,10 +34,13 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
 //   acceleration      = Safety::acceleration_fraction * max_acceleration * s
 //   contingency_brake = Safety::contingency_brake_fraction * max_braking * s, and no more
 //                       than v^2 / (2 * stopping_distance) when the pilot reported a stopping
-//                       distance for the present speed v relative to the rest velocity
+//                       distance (> 0) for the present speed v relative to the rest velocity;
+//                       that reduction stops at Authority::floor of the nominal value, so the
+//                       brake stays positive when v is near zero and the ratio is noise
 //   arrival_brake     = Safety::arrival_brake_fraction * (contingency_brake /
 //                       contingency_brake_fraction)
-//   latency_ticks     = ceil((command_latency + snapshot_age) / dt)   (validated <= max)
+//   latency_ticks     = ceil((command_latency + snapshot_age) / dt - 1e-9), at most
+//                       max_latency_ticks   (validated <= max)
 //   response_delay    = Ability::response_time
 Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Config& config,
                          double dt, double snapshot_age, Vec3 velocity_relative_to_rest);
@@ -57,6 +63,10 @@ Vec3 clamp_acceleration(const Agent& agent, const Planning& planning, const Conf
 // `acceleration` with as much removed as is needed for |velocity + acceleration * dt -
 // rest_velocity| <= speed_cap: the component that raises the relative speed is scaled back.
 // A velocity already above the cap may only keep or lower its relative speed.
+// The end velocity is taken back to the cap along its own radius, so turning at the cap stays
+// possible; the result is never larger than `acceleration` but may be tilted slightly against
+// the motion. Where both apply, call this first and clamp_acceleration second: shortening
+// afterwards keeps the speed bound, while this after a clamp could leave an axis-limit box.
 Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double speed_cap,
                  double dt);
 

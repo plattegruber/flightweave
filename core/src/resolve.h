@@ -27,6 +27,7 @@ void resolve_contacts(const Snapshot& world, std::span<const std::uint32_t> orde
 //   body   = state != Excluded
 //   guided = state == Active && ability.authority > 0 && feedback.status != NoControl.
 // `group`, `planning`, `target` and `rest_velocity` are left for the functions below.
+// `spacing` is Agent::spacing as given; link_groups replaces a zero with the group's.
 void resolve_agents(const Snapshot& world, std::span<const std::uint32_t> order,
                     std::span<AgentView> out);
 
@@ -43,6 +44,7 @@ void resolve_groups(const Snapshot& world, const Config& config,
 
 // Sets AgentView::group for every agent (npos for no_id or an unknown id) and fills each
 // group's members, centroid and mean_velocity over its body members, summing in ascending id.
+// A grouped agent with Agent::spacing == 0 gets its group's Style::spacing.
 void link_groups(std::span<AgentView> agents, std::span<GroupView> groups);
 
 // The target of one guided agent.
@@ -50,7 +52,9 @@ void link_groups(std::span<AgentView> agents, std::span<GroupView> groups);
 //     offset   = Agent::slot if has_slot, else the virtual slot (captured into `memory` the
 //                first time on each leg: School and Formation take the agent's offset from the
 //                group centroid, Escort takes standoff * unit(offset from the frame origin),
-//                both expressed in frame axes; a zero offset uses channel::bearing)
+//                both expressed in frame axes; a zero offset uses channel::bearing; the
+//                offset is that of the guided point, and it is only latched for a guided
+//                agent)
 //     position = frame position + R * offset
 //     velocity = frame velocity + w x (R * offset)
 //     acceleration = frame acceleration + w x (w x (R * offset))

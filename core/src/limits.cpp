@@ -1,76 +1,295 @@
-// STUB. Module "limits". The signatures are final and documented in limits.h; every body below
-// marked FLIGHTWEAVE_STUB is a placeholder that returns a neutral value so the library links.
+// Module "limits": what an agent can really do. See limits.h.
+//
+// Every value returned here is at most what Ability promises, times the scale in force.
 #include "limits.h"
+
+#include <cmath>
 
 namespace flightweave::detail {
 
-bool update_authority(const AgentView& agent,
-        AgentMemory& memory,
-        const Config& config,
-        Tick tick,
-        std::uint32_t elapsed_ticks,
-        double dt) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(memory);
-    static_cast<void>(config);
-    static_cast<void>(tick);
-    static_cast<void>(elapsed_ticks);
-    static_cast<void>(dt);
+namespace {
+
+double clamp(double value, double low, double high) {
+    return value < low ? low : (value > high ? high : value);
+}
+
+// base^exponent by squaring: multiplications only, and exactly `base` for exponent 1, so a
+// run that never skips a tick recovers by one plain multiplication per tick.
+double power(double base, std::uint64_t exponent) {
+    double result = 1.0;
+    double square = base;
+    while (exponent != 0) {
+        if ((exponent & 1U) != 0) {
+            result *= square;
+        }
+        exponent >>= 1U;
+        if (exponent != 0) {
+            square *= square;
+        }
+    }
+    return result;
+}
+
+// How many of the last `elapsed` ticks, ending with `tick`, lie at least `delay` seconds
+// after `since`: ticks t in (tick - elapsed, tick] with (t - since) * dt >= delay.
+std::uint64_t ticks_past_delay(Tick tick, Tick since, std::uint32_t elapsed, double delay,
+                               double dt) {
+    if (tick < since || !(dt > 0)) {
+        return 0;
+    }
+    const std::uint64_t age = tick - since;
+    if (!(static_cast<double>(age) * dt >= delay)) {
+        return 0;
+    }
+    // The smallest age that qualifies. delay / dt <= age here, so the cast is in range; the
+    // two loops only correct the rounding of the quotient and run a step or two.
+    const double quotient = delay / dt;
+    std::uint64_t first = quotient > 0 ? static_cast<std::uint64_t>(quotient) : 0;
+    if (first > age) {
+        first = age;
+    }
+    while (first > 0 && static_cast<double>(first - 1) * dt >= delay) {
+        --first;
+    }
+    while (first < age && static_cast<double>(first) * dt < delay) {
+        ++first;
+    }
+    const std::uint64_t qualifying = age - first + 1;
+    return qualifying < elapsed ? qualifying : elapsed;
+}
+
+// The acceleration the committed plan asked for over the period that has just ended, if it
+// was a scheduled one. A Hold plan has no scheduled acceleration: the pilot closes its own
+// position loop there.
+bool last_ordered(const AgentMemory& memory, Tick tick, Vec3& ordered) {
+    if (!memory.has_plan || memory.order == OrderKind::Hold || tick <= memory.plan_tick) {
+        return false;
+    }
+    const std::uint64_t period = tick - 1 - memory.plan_tick;
+    const std::size_t count = memory.schedule_count < memory.schedule.size()
+                                      ? memory.schedule_count
+                                      : memory.schedule.size();
+    if (period >= count) {
+        return false;  // past the schedule: holding a velocity or braking out
+    }
+    ordered = memory.schedule[static_cast<std::size_t>(period)];
+    return true;
+}
+
+}  // namespace
+
+bool update_authority(const AgentView& agent, AgentMemory& memory, const Config& config,
+                      Tick tick, std::uint32_t elapsed_ticks, double dt) {
+    const Agent& in = *agent.in;
+    const Authority& policy = config.authority;
+    const double floor = clamp(policy.floor, 0.0, 1.0);
+    // Config may change between ticks: keep the remembered scale inside today's range.
+    double scale = clamp(memory.authority_scale, floor, 1.0);
+
+    // Realised against planned position. Only a plan issued exactly one tick ago predicts
+    // this instant. A Hold plan is excluded: its planned position is the slot itself, and
+    // the pilot is allowed the hold allowance around it, which is larger than this test.
+    double tracking_error = 0;
+    if (memory.has_plan && memory.order != OrderKind::Hold && memory.plan_tick + 1 == tick) {
+        tracking_error = length(agent.position - memory.planned_position);
+    }
+    memory.tracking_error = tracking_error;
+
+    bool derate = in.feedback.status == PilotStatus::Saturated;
+    if (!derate && in.feedback.has_achieved_acceleration) {
+        Vec3 ordered{};
+        if (last_ordered(memory, tick, ordered)) {
+            // Small orders are not judged: the ratio is noise there.
+            const double planning = config.safety.acceleration_fraction *
+                                    in.ability.max_acceleration * in.ability.authority * scale;
+            const double asked = length(ordered);
+            const double achieved = length(in.feedback.achieved_acceleration);
+            derate = asked > 0.2 * planning && achieved < policy.achieved_fraction * asked;
+        }
+    }
+    if (!derate) {
+        derate = tracking_error > config.safety.tracking_tolerance / 2.0;
+    }
+
+    if (derate) {
+        scale = scale * policy.derate;
+        if (scale < floor) {
+            scale = floor;
+        }
+        memory.authority_scale = scale;
+        memory.derated = true;
+        memory.derated_tick = tick;
+        return true;
+    }
+
+    if (scale < 1.0 && policy.recovery_rate > 1.0) {
+        const std::uint64_t ticks = ticks_past_delay(tick, memory.derated_tick, elapsed_ticks,
+                                                     policy.recovery_delay, dt);
+        if (ticks > 0) {
+            scale = scale * power(policy.recovery_rate, ticks);
+            if (!(scale < 1.0)) {
+                scale = 1.0;
+            }
+        }
+    }
+    memory.authority_scale = scale;
     return false;
 }
 
-Planning planning_limits(const Agent& agent,
-        const AgentMemory& memory,
-        const Config& config,
-        double dt,
-        double snapshot_age,
-        Vec3 velocity_relative_to_rest) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(memory);
-    static_cast<void>(config);
-    static_cast<void>(dt);
-    static_cast<void>(snapshot_age);
-    static_cast<void>(velocity_relative_to_rest);
-    return {};
+Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Config& config,
+                         double dt, double snapshot_age, Vec3 velocity_relative_to_rest) {
+    const Ability& ability = agent.ability;
+    const Safety& safety = config.safety;
+    const double floor = clamp(config.authority.floor, 0.0, 1.0);
+    const double remembered = clamp(memory.authority_scale, floor, 1.0);
+    const double scale = clamp(ability.authority, 0.0, 1.0) * remembered;
+
+    Planning planning{};
+    planning.scale = scale;
+    planning.speed_cap = safety.speed_fraction * ability.max_speed * scale;
+    planning.acceleration = safety.acceleration_fraction * ability.max_acceleration * scale;
+    planning.contingency_brake = safety.contingency_brake_fraction * ability.max_braking * scale;
+
+    if (agent.feedback.has_stopping_distance && agent.feedback.stopping_distance > 0) {
+        // A stop from speed v over distance d is a mean deceleration of v^2 / (2 d). If the
+        // pilot shows less than is planned, plan with what it shows: the contingency then
+        // needs at least the distance the pilot says it needs.
+        // Near rest both v^2 and d vanish and the ratio is noise, so the result is never
+        // taken below what the authority floor would leave. That also keeps the brake
+        // positive, which every brake-out time (speed / brake) relies on.
+        const double shown = length_squared(velocity_relative_to_rest) /
+                             (2.0 * agent.feedback.stopping_distance);
+        const double least = safety.contingency_brake_fraction * ability.max_braking *
+                             clamp(ability.authority, 0.0, 1.0) * floor;
+        double limited = planning.contingency_brake;
+        if (shown < limited) {
+            limited = shown;
+        }
+        if (limited < least) {
+            limited = least;
+        }
+        if (limited < planning.contingency_brake) {
+            planning.contingency_brake = limited;
+        }
+    }
+
+    // The arrival curve uses the same (possibly reduced) braking, at its own fraction.
+    planning.arrival_brake =
+            safety.contingency_brake_fraction > 0
+                    ? safety.arrival_brake_fraction *
+                              (planning.contingency_brake / safety.contingency_brake_fraction)
+                    : 0.0;
+
+    // Whole ticks of delay, rounded up. The tolerance keeps a latency that is a whole number
+    // of periods (0.15 s at 0.05 s) from gaining a tick through the rounding of the quotient.
+    std::uint32_t latency = 0;
+    if (dt > 0) {
+        const double periods = (ability.command_latency + snapshot_age) / dt - 1e-9;
+        if (periods > 0) {
+            const double limit = static_cast<double>(max_latency_ticks);
+            if (periods >= limit) {
+                latency = static_cast<std::uint32_t>(max_latency_ticks);  // validated; a guard
+            } else {
+                latency = static_cast<std::uint32_t>(periods);
+                if (static_cast<double>(latency) < periods) {
+                    ++latency;
+                }
+            }
+        }
+    }
+    planning.latency_ticks = latency;
+    planning.response_delay = ability.response_time;
+    return planning;
 }
 
 double attainable_acceleration(const Agent& agent, double scale, Vec3 direction, Vec3 heading) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(scale);
-    static_cast<void>(direction);
-    static_cast<void>(heading);
-    return 0.0;
+    const Ability& ability = agent.ability;
+    const Vec3 d = normalized(direction);
+    if (d == Vec3{} || !(scale > 0)) {
+        return 0.0;
+    }
+    const double forward = ability.max_acceleration * scale;
+    const double braking = ability.max_braking * scale;
+    if (!(forward > 0) || !(braking > 0)) {
+        return 0.0;
+    }
+
+    // Half an ellipsoid of revolution about the heading: `forward` in every direction that
+    // does not oppose the motion, `braking` straight against it, and for a direction with
+    // cosine c < 0 to the heading the radius r of the ellipse
+    //   (r c / braking)^2 + (r^2 (1 - c^2)) / forward^2 = 1.
+    double limit = forward;
+    const Vec3 h = normalized(heading);
+    const double c = clamp(dot(d, h), -1.0, 1.0);
+    if (c < 0) {
+        const double along = c / braking;
+        limit = 1.0 / std::sqrt(along * along + (1.0 - c * c) / (forward * forward));
+    }
+
+    if (ability.has_axis_limits) {
+        // The request in body axes must stay inside the box: along each axis the component
+        // t * b_i may not pass the face on its side, so t <= face_i / |b_i|.
+        const Vec3 b = rotate(conjugate(agent.orientation), d);
+        const double components[3] = {b.x, b.y, b.z};
+        const double positive[3] = {ability.axis_positive.x, ability.axis_positive.y,
+                                    ability.axis_positive.z};
+        const double negative[3] = {ability.axis_negative.x, ability.axis_negative.y,
+                                    ability.axis_negative.z};
+        for (int i = 0; i < 3; ++i) {
+            double reach = infinity;
+            if (components[i] > 0) {
+                reach = positive[i] * scale / components[i];
+            } else if (components[i] < 0) {
+                reach = negative[i] * scale / -components[i];
+            }
+            if (reach < limit) {
+                limit = reach;
+            }
+        }
+    }
+    return limit > 0 ? limit : 0.0;
 }
 
-Vec3 clamp_acceleration(const Agent& agent,
-        const Planning& planning,
-        const Config& config,
-        Vec3 acceleration,
-        Vec3 heading) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(planning);
-    static_cast<void>(config);
-    static_cast<void>(acceleration);
-    static_cast<void>(heading);
-    return {};
+Vec3 clamp_acceleration(const Agent& agent, const Planning& planning, const Config& config,
+                        Vec3 acceleration, Vec3 heading) {
+    const double size = length(acceleration);
+    if (!(size > 0) || !is_finite(size)) {
+        return {};
+    }
+    const double limit = config.safety.acceleration_fraction *
+                         attainable_acceleration(agent, planning.scale, acceleration, heading);
+    if (size <= limit) {
+        return acceleration;
+    }
+    // Shortened along its own direction, never turned.
+    return acceleration * (limit / size);
 }
 
-Vec3 limit_speed(Vec3 acceleration,
-        Vec3 velocity,
-        Vec3 rest_velocity,
-        double speed_cap,
-        double dt) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(acceleration);
-    static_cast<void>(velocity);
-    static_cast<void>(rest_velocity);
-    static_cast<void>(speed_cap);
-    static_cast<void>(dt);
-    return {};
+Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double speed_cap,
+                 double dt) {
+    if (!(dt > 0)) {
+        return acceleration;
+    }
+    // Relative to the rest velocity: u now, u1 after one period of `acceleration`.
+    const Vec3 u = velocity - rest_velocity;
+    const Vec3 u1 = u + acceleration * dt;
+    const double speed = length(u);
+    const double next = length(u1);
+    // Already above the cap, the present speed is the bound: keep or lower, never raise.
+    const double bound = speed > speed_cap ? speed : speed_cap;
+    if (next <= bound) {
+        return acceleration;
+    }
+    // u1 lies outside the ball |u| <= bound and u inside it. Take the end velocity back to
+    // the surface along its own radius: exactly the excess speed is removed and the part of
+    // the change that turns the velocity is kept, so an agent at the cap can still steer.
+    // Projection onto a ball is a contraction that leaves u where it is, so the returned
+    // acceleration is never larger than the one given. For a request across the velocity it
+    // comes out tilted against the motion by about |a| dt / (2 bound), a fraction of a
+    // degree; a caller with direction-dependent limits should clamp after this, not before
+    // (shortening afterwards cannot bring the speed back over the bound).
+    const Vec3 capped = u1 * (bound / next);
+    return (capped - u) * (1.0 / dt);
 }
 
 }  // namespace flightweave::detail
