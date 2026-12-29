@@ -434,7 +434,7 @@ What an agent assumes about another body:
 |---|---|---|
 | Cooperating agent earlier in decision order | the contingency it just chose | the intent it just chose |
 | Cooperating agent later in decision order | the remainder of its last contingency | its last intent |
-| Agent with no plan yet (fresh Memory, just appeared) | brake now to its rest velocity | the same |
+| Agent with no plan yet (fresh Memory, just appeared) | brake now to its rest velocity | once it has decided, what it chose; before that its preference: straight to its preferred velocity at the planning acceleration, then as any intent (`first_intent`) |
 | Holding agent | a ball of radius *r* + allowance riding its slot | the same; it takes no share |
 | Uncontrolled agent | constant velocity, radius growing at `uncontrolled_uncertainty` | the same |
 | Traffic contact | constant velocity, growing radius | the same |
@@ -945,7 +945,7 @@ covered in section 6; each bad input maps to a row of the table in section 2.
 | Pass-latch overflow claimed harmless | Table of 8; eviction replaces the stalest entry and is counted in `Result::side_evictions`. |
 | Style carried solver policy | `Style` is art direction only. Fractions, margins and horizons are `Config`. |
 | Flying at the hard limits | Speed 0.95, acceleration 0.90, braking 0.85 of the limits; the runner asserts realised peaks. |
-| First tick has no certified plan | An agent without a plan is treated as "brake now"; A03 and A04 start that way and must yield `Valid`, with `UnavoidableConflict` only in the ±5 m case. |
+| First tick has no certified plan | An agent without a plan is treated as "brake now" by checks I and F; A03 and A04 start that way and must yield `Valid`, with `UnavoidableConflict` only in the ±5 m case. Check N takes its preference as its intent, so nobody plans round a stop that nobody means to make. |
 | Stopping in a crossing vessel's path | Check F and the tier 0 over tier 1 preference. |
 | Validation must not share a bug with the library | The swept-clearance checker in `host/` is written independently of `sweep.cpp`. |
 
@@ -1185,6 +1185,7 @@ stands. The checker and its thresholds are the ones of the first flight.
 | 3. Velocity costs against the speed asked for | 30, 69.0 s | 1.860 m | 602 / 11 | 0.50 m |
 | 4. Comfort charges the loss only; tangent round the velocity at closest approach (`f807987a4054c9f8`) | 30, 55.6 s | 3.095 m | 0 / 0 | 0.138 m |
 | 5. `loose()` cohesion 0.1 (`25f126c12bc7f6ee`) | 30, 54.9 s | 3.182 m | 0 / 0 | 0.138 m |
+| 6. An agent without a plan announces its preference (`47e791267c84e0fa`) | 30, 54.9 s | 3.105 m | 0 / 0 | 0.138 m |
 
 What each flight showed, from the `AgentDebug` records (candidate, tier, limiter per tick):
 
@@ -1199,15 +1200,31 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 3. One slow agent left: 115, traced in section 4.7.
 4. Clean arrivals. The transit still showed the school closing up along its length, and
    agent 107 pulsing behind 119 (section 7, risk 19).
-5. As accepted below.
+5. As accepted at the time; the clean start was still missing (below).
+6. Clean start. Compound proxies went in before this flight and left flight 5's hashes as
+   they were.
+
+**Re-flown after each later change to the core** (baseline and crossing with
+`--shift auto`, both `ctest -L acceptance`; same checker, same thresholds; every status
+`Valid` on all 32,940 agent-ticks of every run, no rejected tick, peak acceleration
+1.800 m/s²):
+
+| Change | Arrived, last | Agents | Obstacle | Intruder (crossing) | Intruder through the baseline | Tracking error | Hash, baseline / crossing |
+|---|---|---|---|---|---|---|---|
+| Compound proxies (4.5) | 30, 54.90 s | 3.182 m | 4.268 m | 4.721 m | −0.750 m | 0.138 m | `25f126c12bc7f6ee` / `fea9e2a42fc63553` (unchanged) |
+| Clean start (`first_intent`) | 30, 54.88 s | 3.105 m; crossing 3.048 m (104, 110; 39.1 s) | 4.249 m | 4.773 m | −1.131 m | 0.138 m; crossing 0.140 m | `47e791267c84e0fa` / `c39d31f54f9aaa63` |
 
 Two defects of the first flight were not traced to a line and are recorded as such: the
 tracking error above the 0.25 m tolerance (0.39 m, then 0.31 m and 0.50 m in flights 2 and
 3, on agents that were changing candidate every tick near their berths) is 0.138 m since
 flight 4, and agent 124's `Blocked` with no limiter named has not occurred since flight 2.
-Neither has a test that would catch its return other than the acceptance runs.
+Both now have a regression test (`tests/test_flight_a01.cpp`): the largest tracking error
+any pilot reports stays inside the tolerance, rounding on Velocity, Coast and Stop orders,
+and no order is `Blocked` or lacks a reason and, for a stall, a limiter.
 
 **A01 as accepted** (flight 5; `ctest -L acceptance`, plots from `tools/plot_trace.py`).
+The table and the list of qualities under it are those of flight 5; what the later changes
+did to the figures the runner prints is in the table above.
 
 | Quantity | Baseline | Crossing, nominal schedule | Required |
 |---|---|---|---|
@@ -1241,16 +1258,18 @@ Qualities, measured on the traces and debug records of these two flights:
   drifting alongside a slower leader over several seconds (104 beside 110 is the plainest,
   9.7 m to the side at 36 s and back in trail at its berth). Two isolated bursts of full
   acceleration of one or two ticks remain per flight (agents 103 and 106; risk 19).
-- *The first three ticks are not clean.* With a fresh Memory a body that has not decided yet
-  counts as braking to rest (section 4.7), so on tick 0 every row but the front one sees a
-  leader standing 12 m ahead and 15 agents start on a full-acceleration axis or corner
-  candidate; 9 still do on tick 1 and 4 on tick 2, and from tick 3 all 30 fly `preferred`.
-  That puts up to 0.15 m/s sideways (agent 101: 0.14 m/s at 0.1 s), and it goes slowly,
-  because the preferred acceleration is spent on the forward deficit until cruise is
-  reached: half is left at 3 s, by when agent 101 has drifted 0.31 m to the side. It does
-  not show in the wide view. Giving an undecided body its
-  preference as its intent in check N would remove it; that changes a frozen rule that A03
-  and A04 start from and was left.
+- *A clean start.* With a fresh Memory a body that has not decided yet has no plan. Checks
+  I and F take it as braking to rest, the only thing that can be certified. Check N used to
+  take the same path as its intent, so on tick 0 every row but the front one saw a leader
+  12 m ahead that meant to stand still for ever, failed check N on its own preference, and
+  15 agents left on a full-acceleration axis or corner candidate (9 on tick 1, 4 on tick 2),
+  which put up to 0.15 m/s sideways (agent 101: 0.14 m/s at 0.1 s, 0.31 m of drift by 3 s).
+  An undecided agent without a plan now announces its preference (`first_intent`, section
+  4.7): all 30 fly `preferred` at tier 0 from tick 0 on, and the largest velocity across an
+  agent's first preferred heading in the first half second is 0.0003 m/s. A block of 24
+  ungrouped drones leaving from rest keeps velocity components across its course of exactly
+  zero (tests `[start]`). The rule only changes a prediction: checks I and F, and with them
+  the invariant, are as they were.
 - *Local avoidance:* section 9; 19 of 30 agents move less than 5 cm from their baseline
   path when the intruder crosses.
 

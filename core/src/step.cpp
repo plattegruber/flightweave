@@ -20,7 +20,8 @@
 //                          present velocity), planning_limits, remainder_path and
 //                          remainder_intent into World::contingency / intent; update_stall.
 //   6. Per guided agent, ascending id:
-//                          preferred_velocity (snapshot states and own latches only).
+//                          preferred_velocity (snapshot states and own latches only); for
+//                          one that has no plan yet, first_intent into World::intent.
 //   7. Per guided agent, in decision_order:
 //                          select (collect_bodies, generate_candidates, evaluate); it
 //                          replaces the agent's paths in the World with the chosen ones.
@@ -209,6 +210,11 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
                                                               memory[k])
                                  : Preference{};
         decisions[k] = Decision{};
+        // An agent that has no plan yet announces what it would like to do, not a stop it
+        // does not mean to make (path.h, first_intent). Only check N of the others reads it.
+        if (agents[k].guided && !memory[k].has_plan) {
+            model.intent[k] = detail::first_intent(agents[k], preferences[k].velocity, dt);
+        }
     }
 
     // --- 7. Selection, sequential in decision order.

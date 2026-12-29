@@ -346,4 +346,18 @@ Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick ti
     return path;
 }
 
+Path first_intent(const AgentView& agent, Vec3 preferred_velocity, double dt) {
+    Path path;
+    path.position = agent.position;
+    path.velocity = agent.velocity;
+    path.radius = agent.radius;
+    if (dt > 0.0) {
+        append(path, static_cast<double>(agent.planning.latency_ticks) * dt, Vec3{});
+    }
+    const Vec3 velocity =
+        append_run(path, agent.velocity, preferred_velocity, agent.planning.acceleration);
+    append_stop(path, velocity, intent_stop(agent), nullptr);
+    return path;
+}
+
 }  // namespace flightweave::detail

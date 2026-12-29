@@ -139,4 +139,14 @@ Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick
 Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
                       const Config& config);
 
+// The intent of a guided agent that has no plan yet (fresh Memory, just appeared) and has
+// not decided on this tick: what it would do if it were alone. It holds its velocity until
+// an order issued now can take hold (its latency ticks), goes straight to
+// `preferred_velocity` at planning.acceleration, holds that, and stops for its target as
+// intent_path does. Check N of the agents that decide before it uses this; its contingency
+// stays "brake now" (remainder_path), which is what checks I and F are entitled to assume.
+// Without it every agent behind another at a start from rest sees a leader that means to
+// stand still for ever, fails check N on its own preference, and leaves sideways.
+Path first_intent(const AgentView& agent, Vec3 preferred_velocity, double dt);
+
 }  // namespace flightweave::detail
