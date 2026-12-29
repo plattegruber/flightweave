@@ -17,6 +17,10 @@ unless `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE` is on.
 
 ## Commands
 
+With Ninja or Makefiles, as below. With Visual Studio or another multi-configuration generator
+add `--config Release` to the build and `-C Release` to `ctest`; the runner is then
+`build\examples\jetselect\Release\flightweave_school_jetselect.exe`.
+
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
           -DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON \
           -DFLIGHTWEAVE_JETSELECT_SOURCE_DIR=/path/to/jetselect     # omit to fetch the pinned revision

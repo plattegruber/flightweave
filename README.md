@@ -87,10 +87,31 @@ Then read [docs/api.md](docs/api.md). The three things most often got wrong:
 
 ## Build and test
 
+Linux and macOS, GCC or Clang (Makefiles or Ninja):
+
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
-ctest --test-dir build --parallel 4
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --parallel 4
 ```
+
+Windows, MSVC (a Visual Studio generator):
+
+```bat
+cmake -B build
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --parallel 4
+build\examples\Release\flightweave_school.exe --crossing --shift auto
+```
+
+The second and third lines are the same on both, and they are what CI runs on every platform.
+A Visual Studio, Xcode or Ninja Multi-Config build tree holds several configurations: it ignores
+`CMAKE_BUILD_TYPE`, builds Debug unless `--config Release` is given, and `ctest` without
+`-C Release` there does not find the test programs and reports tests as failed (`Not Run`). Its
+binaries are one directory further down: `build\examples\Release\flightweave_school.exe` where
+these pages write `build/examples/flightweave_school`. The Windows commands were not run here
+(there is no Windows machine behind these pages; CI runs them on windows-2022). The same three
+lines were run here with `-G "Ninja Multi-Config"` on Linux: 379 of 379 pass.
 
 379 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out). CMake 3.21 or newer. The tests use Catch2: an installed copy,

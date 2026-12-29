@@ -118,7 +118,9 @@ compiled and linked as a DLL, with a second module using the public headers
 
 ## The tests
 
-    cmake -S unreal/tests -B build-unreal && cmake --build build-unreal && ctest --test-dir build-unreal
+    cmake -S unreal/tests -B build-unreal -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-unreal --config Release
+    ctest --test-dir build-unreal -C Release
 
 packages the plugin into `build-unreal/Plugins`, compiles the core from that package and runs
 27 Catch2 test cases plus the packaging test (28 ctest entries; needs Python 3.8 or newer).

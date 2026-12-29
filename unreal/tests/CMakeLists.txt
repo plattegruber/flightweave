@@ -4,7 +4,9 @@
 #
 # On its own, as CI runs it:
 #
-#   cmake -S unreal/tests -B build-unreal && cmake --build build-unreal && ctest --test-dir build-unreal
+#   cmake -S unreal/tests -B build-unreal -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build-unreal --config Release
+#   ctest --test-dir build-unreal -C Release
 #
 # packages the plugin with tools/package_unreal.py and compiles the core and the two boundary
 # headers FROM THE PACKAGE, the core file by file under Unreal's compiler rules, so the

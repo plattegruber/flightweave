@@ -48,6 +48,11 @@ g++ 13.3.0      100% tests passed, 0 tests failed out of 398   (acceptance: 8 te
 clang++ 18.1.3  100% tests passed, 0 tests failed out of 398   (acceptance: 8 tests)
 ```
 
+With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
+`cmake --build build --config Release` and test with `ctest --test-dir build -C Release`
+(without `-C` such a tree does not find the test programs and reports tests as `Not Run`); the binaries are then in
+`build\examples\Release\`. See the [README](../README.md#build-and-test).
+
 All commands below are run from the repository root; the binaries are in `build/examples/`. The
 seed, 47031, is in `fixtures/school.json` and is printed by every run.
 

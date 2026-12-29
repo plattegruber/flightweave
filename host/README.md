@@ -20,6 +20,10 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 
 ## Commands
 
+With Ninja or Makefiles, as below. With Visual Studio (MSVC) or another multi-configuration
+generator: `cmake -S . -B build`, `cmake --build build --config Release`,
+`ctest --test-dir build -C Release ...`, and the binaries are in `build\examples\Release\`.
+
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build
     ctest --test-dir build --output-on-failure          # unit tests, host included, and the acceptance runs
