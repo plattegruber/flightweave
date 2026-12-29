@@ -435,7 +435,9 @@ Each candidate is predicted against every other body. Three checks:
   plan certified once still passes when it is swept again a tick later.
 - **F (clean stop).** Its contingency against traffic, uncontrolled agents, moving
   obstacles and cooperating agents with a *different* rest velocity, until
-  `traffic_dwell` after both have come to rest (at most `max_horizon`).
+  `traffic_dwell` after both have come to rest (at most `max_horizon`). The gap asked is
+  the required gap, except from a body that keeps moving when flying on is seen to stay
+  further from it than that ("the stop that is the closer call", below).
 - **N (intent).** Its intent against the other's intent over the pair's anticipation time
 
       τ = anticipation_min + c / (2 η a_pair),   at most anticipation_max
@@ -470,6 +472,41 @@ Tiers, best first:
 
 Preferring tier 0 over tier 1 is what keeps an agent from parking in a crossing vessel's
 path: when a clean stop short of it exists, that is chosen.
+
+**The stop that is the closer call.** Taken alone, that preference turns against its
+purpose in front of the track of a vessel that is still seconds away. For as long as the
+brake-out of flying on would end on the track inside the dwell time, every candidate that
+flies on is tier 1, and the one clean stop left is to brake now and stand at the track's
+edge: at the bare required gap, on nothing but the prediction of the vessel's track, while
+the agent would have been across long before it (measured, section 9). So the preferred
+manoeuvre, which is always predicted first, sets what a stop has to offer. If it is tier 1,
+then for every check F body that it has no clean stop from and that is still moving
+relative to the agent's rest velocity once both contingencies have run out, the preferred
+*intent* is swept against that body's announced motion over the check F horizon. With G the
+gap flying on keeps over that time, a contingency counts as a clean stop from that body
+only if it keeps
+
+    min(G − 4 sweep tolerances, comfort gap), and never less than the required gap.
+
+A stop that comes closer to the vessel than the flight it replaces is then tier 1 like the
+flight, and the two are ranked by cost: the agent flies on. What does not change:
+
+- check I, the tiers and their order, and so everything section 5 claims;
+- an obstacle, a hovering contact, any body at rest relative to the agent's rest velocity:
+  a stop short of it is clear of it for good, whatever the gap, and stays tier 0;
+- a stop that does keep its distance (the comfort gap, or as much as the flight keeps): it
+  is tier 0 and wins as before;
+- a vessel on a collision course: where flying on is itself predicted inside the required
+  gap, within the anticipation time (check N, tier 2 or 3) or later within the check F
+  horizon (G below the required gap), stops are judged at the required gap as before and
+  giving way is the clean choice.
+
+The price is stated by the status: for the 1.5 s to 2.7 s in which its brake-out would end
+on the track, the agent flies `Valid` with `NoCleanStop`, where before it braked. In that
+window an emergency stop (loss of coordination, expiry) would leave it standing on the
+track with the vessel due there within `traffic_dwell` of its coming to rest, against
+standing 1.25 m beside the track for certain. The culls honour the raised gap (it is set before any cull is applied), and the
+choice is the same with culling on or off (tests `[crossing]`).
 
 Within tiers 0 to 2 candidates are ordered by: not passing a body on the wrong side inside
 the comfort gap; then cost; then index. Costs within 1e-9 relative are equal.
@@ -881,24 +918,64 @@ the baseline flight, tick for tick:
 | the other 19 | 25.4 m and more | under 0.05 m |
 
 The first displacement above 5 cm is at 24.3 s (agent 106), 2.3 s after the intruder
-appears. Arrival times change by 0.23 s at most (agent 106). Schedules shifted by −3, −2,
-−1, −0.5, +0.35, +0.7 (the runner's intercepting shift), +1.5 and +2.5 s pass with 4.1 m to
-5.4 m to the intruder and the same last arrival (54.9 s).
+appears. Arrival times change by 0.23 s at most (agent 106).
 
-Later schedules pass too, but not gracefully, and they show what risk 5 costs. Agent 106 is
-the last of its file to cross the intruder's track. Delayed by 2.5 s or more the intruder is
-still short of that file when 106 comes up to the track: flying on is predicted clear by a
-wide margin (check N passes), but for part of the approach a brake-out would come to rest
-on the track less than `traffic_dwell` before the intruder sweeps it, so every candidate
-but `brake` fails check F (26 or 27 of them, tick after tick), and tier 0 is preferred to
-tier 1. At +2.5 s 106 brakes for 2.1 s and flies on; at +3.2, +4, +5 and +6 s it brakes for
-4.2 s to 7.6 s, to a stand at the edge of the track at +4 s and later, and lets the intruder
-by at 1.88 m, 1.25 m (the planned minimum: 1.252 m), 1.83 m and 3.49 m. It then arrives at
-59.5 s to 63.4 s, with up to 28 `Waiting` agent-ticks at +6 s. No other agent stops, every
-status stays `Valid` or `Waiting`, and every one of these runs passes the acceptance
-assertions; a stop beside a passing vessel when a 4 m sidestep would have cleared its track
-is nevertheless not the behaviour the brief describes, and it is one schedule change away
-from the accepted run.
+**Other schedules.** The intruder shifted by −3 s to +6 s, each run under the acceptance
+assertions (`flightweave_school --shift`). Earlier and slightly later schedules never
+showed a defect; from +2.5 s on they did, and it is fixed (section 4.7, "the stop that is
+the closer call"). Agent 106 is the last of its file to cross the intruder's track. With
+the intruder 2.5 s or more late it is still short of that file when 106 comes up to the
+track: flying on is predicted clear by a wide margin (check N passes), but for about two
+seconds of the approach a brake-out would come to rest on the track less than
+`traffic_dwell` before the intruder sweeps it, so every candidate but `brake` failed
+check F (26 or 27 of them, tick after tick), tier 0 was preferred to tier 1, and 106 braked
+to the edge of the track and let the intruder by.
+
+| Shift | Before: intruder gap (agent) | 106 lowest speed, 25 s to 36 s | last arrival | After: intruder gap (agent) | 106 to the intruder | 106 lowest speed | last arrival | 106 ticks `NoCleanStop` |
+|---|---|---|---|---|---|---|---|---|
+| −3 s | 5.437 m (129) | 12.52 m/s | 54.883 s | 5.437 m (129) | 18.3 m | 12.52 m/s | 54.883 s | 0 |
+| −2 s | 5.185 m (124) | 12.46 | 54.883 | 5.185 m (124) | 13.6 m | 12.46 | 54.883 | 0 |
+| −1 s | 4.916 m (111) | 12.62 | 54.883 | 4.916 m (111) | 5.27 m | 12.62 | 54.883 | 0 |
+| −0.5 s | 4.780 m (106) | 12.47 | 54.883 | 4.780 m (106) | 4.78 m | 12.47 | 54.883 | 0 |
+| 0 (A01) | 4.773 m (111) | 12.58 | 54.883 | 4.773 m (111) | 4.90 m | 12.58 | 54.883 | 0 |
+| +0.35 s | 4.449 m (106) | 12.52 | 54.883 | 4.449 m (106) | 4.45 m | 12.52 | 54.883 | 0 |
+| +0.7 s | 4.786 m (111) | 12.36 | 54.883 | 4.786 m (111) | 4.99 m | 12.36 | 54.883 | 0 |
+| +1.5 s | 4.685 m (105) | 12.48 | 54.883 | 4.685 m (105) | 4.91 m | 12.48 | 54.883 | 0 |
+| +2.5 s | **1.374 m** (106) | **3.05** | **58.917** | 4.963 m (105) | 5.18 m | 12.42 | 54.883 | 42 |
+| +3.2 s | **1.431 m** (106) | **2.67** | **59.650** | 6.121 m (126) | 7.54 m | 12.47 | 54.883 | 46 |
+| +4 s | **1.252 m** (106) | **1.86** | **61.500** | 4.768 m (125) | 13.0 m | 12.52 | 54.883 | 35 |
+| +5 s | **1.946 m** (106) | **1.86** | **62.600**, 9 `Waiting` | 4.409 m (119) | 20.0 m | 12.52 | 54.883 | 30 |
+| +6 s | **3.517 m** (106) | **1.86** | **63.317**, 26 `Waiting` | 4.034 m (107) | 27.1 m | 12.52 | 54.883 | 30 |
+
+"Before" is the commit before the change, flown with the same runner; up to +1.5 s the two
+are the same flight, tick for tick (the rule never fires there: no agent is ever tier 1).
+Before, at +4 s, 106 chose `brake` from 29.5 s to 37.0 s and stood at 0.07 m/s, 1.25 m from
+the intruder's swept track, when the intruder went by at 37.3 s. After, every run has
+every status `Valid` on all 32,940 agent-ticks and no `Waiting`; 106 is the only agent that
+is ever without a clean stop, for 30 to 46 ticks (1.5 s to 2.3 s) while it crosses; the
+smallest gap to the intruder over all thirteen schedules is 4.034 m; and from +3.2 s on the
+whole school is across before the intruder arrives (the closest agents are then the last
+rows: 126, 125, 119, 107). Shifts of +7, +8 and +10 s give 3.952 m, 4.321 m and 14.0 m.
+
+One drone and one vessel (radius 8 m, 10 m/s, crossing the drone's line at right angles;
+`tests/test_crossing.cpp`), the vessel timed from 4 s ahead of the drone at the crossing
+point to 10 s behind it in steps of 0.25 s, realised at 60 Hz:
+
+| Vessel at the crossing point | What the drone does | Swept gap |
+|---|---|---|
+| 4 s to 2 s before the drone | flies on behind it at 13.25 m/s | 21.6 m to 5.64 m |
+| 1.75 s before to level | eases off (13.2 m/s down to 12.2 m/s) and passes behind it | 4.68 m to 4.24 m |
+| 0.25 s to 1.5 s after | gives way: brakes to between 4.6 m/s and 2.0 m/s and passes behind it | 1.83, 1.63, 1.28, 1.25, 2.47, 2.12 m |
+| 1.75 s to 10 s after | flies on ahead of it at 13.25 m/s | 4.64 m, 4.72 m, 5.68 m, then 8 m more per second |
+
+Before the change the same test file, built against the previous commit, fails 80
+assertions in five of its seven cases: the drone braked for every timing from 1.5 s to 7 s
+after, from 3.5 s on to a stand (0.00 m/s to 0.06 m/s), and let the vessel by at 1.25 m to
+3.5 m.
+
+The third row is what is left of risk 5: where the conflict is real and the drone gives
+way, it still waits as close to the track as the required gap allows (1.25 m planned,
+1.252 m realised), because a stop at the required gap is a clean stop there.
 
 **The hard encounter for first review.** Agent 101 starts 12 m directly behind 107. In A02
 it out-accelerates 107 by 1.35 m/s² and uses up the 3.9 m of slack in about 2.4 s. The pair
@@ -973,7 +1050,7 @@ covered in section 6; each bad input maps to a row of the table in section 2.
 | Style carried solver policy | `Style` is art direction only. Fractions, margins and horizons are `Config`. |
 | Flying at the hard limits | Speed 0.95, acceleration 0.90, braking 0.85 of the limits; the runner asserts realised peaks. |
 | First tick has no certified plan | An agent without a plan is treated as "brake now" by checks I and F; A03 and A04 start that way and must yield `Valid`, with `UnavoidableConflict` only in the ±5 m case. Check N takes its preference as its intent, so nobody plans round a stop that nobody means to make. |
-| Stopping in a crossing vessel's path | Check F and the tier 0 over tier 1 preference. |
+| Stopping in a crossing vessel's path | Check F and the tier 0 over tier 1 preference; a stop only counts as clean from a moving body if it keeps as far from it as flying on would (4.7). |
 | Validation must not share a bug with the library | The swept-clearance checker in `host/` is written independently of `sweep.cpp`. |
 
 Two concerns are **not** solved by design and are carried as risks: the cost in a crowded
@@ -1003,18 +1080,24 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
    already missing, so nothing in the selection opens a gap that is inside the comfort
    distance but outside the required one; only separation does, and `precise()` has little
    of it.
-5. **Timid near crossing traffic.** Preferring a clean stop makes agents slow down before a
-   crossing vessel's lane more often than strictly needed, and one that cannot stop cleanly
-   flies through on prediction alone (tier 1). Measured (section 9): with the A01 intruder
-   2.5 s to 6 s late, agent 106 brakes, from +4 s on to a stand 1.25 m from the intruder's
-   swept track, although its own crossing was predicted clear by seconds. `brake` is
-   tier 0 for as long as it stops short. A tangent candidate is built round the vessel, but
-   it turns the intent: the brake-out after its first tick still ends on the track, so it
-   is tier 1 like the rest, and nothing ranks a tier 1 candidate that is on its way off the
-   track above stopping. (Check F reaches `traffic_dwell`, 4 s, past the agent's own
-   brake-out, so a vessel that sweeps the stopping place later than that does not count.) The
-   nominal schedule does not trigger it: there the agents that meet the intruder are turned
-   by check N early enough that their brake-outs clear it too.
+5. **Crossing traffic: giving way at the bare gap, and crossing without a clean stop.**
+   The measured defect is closed: with the A01 intruder 2.5 s to 6 s late, agent 106 braked,
+   from +4 s on to a stand 1.25 m from the intruder's swept track, although its own
+   crossing was predicted clear by seconds. A stop that is a closer call than the flight it
+   replaces no longer counts as clean (section 4.7), and on shifts of −3 s to +6 s no agent
+   stops for the intruder and none comes nearer to it than 4.03 m (section 9). Two things
+   remain, both by construction. (a) Where the conflict is real (a vessel 0.25 s to 1.5 s
+   behind a lone drone at the crossing point) the drone gives way and waits as close as the
+   required gap allows: 1.25 m realised. Nothing asks a stop for more room than that when
+   flying on would be worse. (b) Crossing ahead of a vessel means 1.5 s to 2.7 s as tier 1
+   (`NoCleanStop`): an emergency stop in that window would end on the track, with the
+   vessel due there within `traffic_dwell` of the agent's coming to rest. That was true of every agent that crossed ahead of a vessel
+   before, but then only when no stop short of the track existed; now it is chosen
+   whenever the flight keeps more room than the stop would. A vessel whose stopping place
+   is swept later than `traffic_dwell` (4 s) after the agent's own brake-out never counted
+   and does not count now. The rule also takes G from the vessel's *announced* track: a
+   vessel that speeds up inside its declared uncertainty is covered by the growth of its
+   radius, one that turns outside it is not (section 5, not claimed).
 6. **Brake-to-rest is conservative in columns** behind a weaker agent: the follower is held
    to the pace its own brake-out allows until it overtakes.
 7. **Moving and rotating frames.** Agents of groups with different rest velocities are only
@@ -1252,6 +1335,16 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 | Compound proxies (4.5) | 30, 54.90 s | 3.182 m | 4.268 m | 4.721 m | −0.750 m | 0.138 m | `25f126c12bc7f6ee` / `fea9e2a42fc63553` (unchanged) |
 | Clean start (`first_intent`) | 30, 54.88 s | 3.105 m; crossing 3.048 m (104, 110; 39.1 s) | 4.249 m | 4.773 m | −1.131 m | 0.138 m; crossing 0.140 m | `47e791267c84e0fa` / `c39d31f54f9aaa63` |
 | Ability (sustained clamp, cap, boxed brake, judged runs) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (Memory gained fields, and they are hashed; the trajectories are the same) |
+| The stop that is the closer call (check F, 4.7) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged) |
+
+**A late intruder** (section 9, "Other schedules"; tests `[crossing]`). Found by flying the
+crossing with the intruder's schedule shifted, not by A01: at +2.5 s to +6 s agent 106
+braked to the edge of the intruder's track (to 0.07 m/s, 1.252 m from its swept path at
++4 s) and arrived 4.0 s to 8.4 s after the rest. Check F now asks a stop to keep as far
+from a moving body as the flight it replaces (4.7). A01 itself is the same flight, tick for
+tick and hash for hash (`0f2ac60d42fd12a9` / `71a8370601975698`): no agent in it is ever
+tier 1, so the rule never fires. `step()` for 30 agents: median 0.555 ms (baseline) and
+0.585 ms (crossing), unchanged.
 
 **Other abilities, flown** (tests `[ability]`; reference pilot at 60 Hz, and for the slow
 agent a test pilot that holds every order back by the declared latency and slews its thrust

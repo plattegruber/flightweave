@@ -88,10 +88,18 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
 //             A new contingency must show the required gap plus two sweep tolerances; `keep`
 //             must show the required gap. The difference is the sweep's own one-sided error,
 //             so a path that was certified once still passes when it is swept again.
-//   check F   sweep(contingency, other's contingency or track) over [0, horizon] for the rest
+//   check F   sweep(contingency, other's contingency or track) over [0, horizon] for the rest,
+//             against ActiveBody::stop_gap. That is the required gap as the list is
+//             collected. select() raises it, after predicting the preferred manoeuvre and
+//             before anything else, for a body that keeps moving relative to the agent's
+//             rest velocity when the preferred manoeuvre is tier 1 and has no clean stop
+//             from it: to min(G - 4 sweep tolerances, comfort gap), G being the gap the
+//             preferred intent keeps from the body's announced motion over the same
+//             horizon. A stop that is a closer call than the flight it replaces is not a
+//             clean stop (select.cpp, raise_stop_gaps; design 4.7).
 //   check N   sweep(intent, other's intent) over [0, anticipation]; a holding agent
 //             (intent_exempt) skips cooperating agents here
-// each against required_gap, in that order, bodies in list order. I failing stops the
+// I and N against required_gap, in that order, bodies in list order. I failing stops the
 // evaluation (tier 4). Otherwise the tier follows model.h, and
 //   cost = base_cost + weight_comfort * sum over bodies of
 //          2 * share * max(0, m^2 - m0^2) / (1 + t_N / 2)

@@ -427,6 +427,7 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
         body.body = ref;
         const Kinematics other = kinematics(world, ref);
         body.required_gap = required_gap(world, agent, ref);
+        body.stop_gap = body.required_gap;
 
         const Vec3 r = me.position - other.position;
         const Vec3 v = me.velocity - other.velocity;
@@ -525,8 +526,9 @@ void apply_culls(const World& world, std::uint32_t agent, const PassFrame& frame
         // The sweep takes the growth of an uncertain mover per piece, and pieces differ from
         // candidate to candidate: no bound here covers that, so such bodies are always swept.
         if (plan.growth == 0 && plan.growth2 == 0) {
+            const double asked = body.invariant ? body.required_gap : body.stop_gap;
             const Clearance c = sweep(reference, plan, 0.0, contingency_end(body, reference, plan),
-                                      body.required_gap + frame.stray + slack, tolerance);
+                                      asked + frame.stray + slack, tolerance);
             ++pair_checks;
             if (c.clear) {
                 body.check_contingency = false;
@@ -673,7 +675,7 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
         const Path& other = contingency_of(world, body.body, storage);
         const Clearance c = pair_sweep(world, mine, contingency, shape_of(world, body.body),
                                        other, contingency_end(body, contingency, other),
-                                       body.required_gap, shortcut, pair_checks);
+                                       body.stop_gap, shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
@@ -687,6 +689,67 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
         }
     }
     return true;
+}
+
+// The stop that is the closer call. Check F prefers a manoeuvre whose brake-out stays clear
+// of a non-cooperating body to one whose brake-out does not. In front of the track of a body
+// that keeps moving, that preference alone turns against its purpose: while the preferred
+// manoeuvre's brake-out would end on the track, the only "clean" stop left is the one that
+// ends at the track's edge, and an agent that would have been across seconds ahead of the
+// body stands at the bare required gap while it goes by, on nothing but the prediction of
+// its track.
+//
+// So, when the preferred manoeuvre keeps the required gap in flight (check N) and has no
+// clean stop from such a body, its INTENT is swept against the body's announced motion over
+// the horizon of check F. If flying on keeps a gap G over that time, a stop only counts as
+// clean from that body if it keeps min(G, comfort gap) too: a stop that comes closer to the
+// body than the flight it replaces is no better a stop than none, and the two are then
+// ranked by what they cost. Nothing else changes:
+//   - check I is untouched, so nothing a cooperating agent was promised is traded;
+//   - a body that ends at rest relative to this agent's rest velocity (an obstacle, a hovering
+//     contact) is left alone: a stop short of it is clear of it for good, whatever its gap;
+//   - a stop that keeps its distance is still tier 0 and still wins;
+//   - where flying on is itself predicted to lose the required gap inside the horizon, the
+//     stop is judged at the required gap as before, and giving way stays the clean choice.
+//
+// Called after the preferred manoeuvre has been predicted and before any other candidate or
+// cull, with the preferred manoeuvre's paths.
+void raise_stop_gaps(const World& world, const Shape& mine, const Path& contingency,
+                     const Path& intent, std::span<ActiveBody> bodies, bool shortcut,
+                     std::uint32_t& pair_checks) {
+    const double tolerance = world.config->safety.sweep_tolerance;
+    Path plan_storage;
+    Path intent_storage;
+    for (ActiveBody& body : bodies) {
+        if (body.invariant || !(body.comfort_gap > body.required_gap)) {
+            continue;
+        }
+        const Path& plan = contingency_of(world, body.body, plan_storage);
+        const double settled = contingency.rest_time > plan.rest_time ? contingency.rest_time
+                                                                      : plan.rest_time;
+        if (state_at(plan, settled).velocity == state_at(contingency, settled).velocity) {
+            continue;
+        }
+        const Shape theirs = shape_of(world, body.body);
+        const double end = contingency_end(body, contingency, plan);
+        const Clearance stop = pair_sweep(world, mine, contingency, theirs, plan, end,
+                                          body.required_gap, shortcut, pair_checks);
+        if (stop.clear) {
+            continue;
+        }
+        const Path& announced = intent_of(world, body.body, intent_storage);
+        const Clearance flight = pair_sweep(world, mine, intent, theirs, announced, end,
+                                            body.comfort_gap, shortcut, pair_checks);
+        // A sweep that is not clear reports the minimum to within two tolerances; two more
+        // keep a stop that is exactly as far away as the flight from failing on that error.
+        double gap = flight.clear ? body.comfort_gap : flight.gap - 4.0 * tolerance;
+        if (gap > body.comfort_gap) {
+            gap = body.comfort_gap;
+        }
+        if (gap > body.stop_gap) {
+            body.stop_gap = gap;
+        }
+    }
 }
 
 // Check N, the comfort terms and the passing sides. Same convention for `best`.
@@ -909,6 +972,11 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         predict(candidates[candidate::preferred], nullptr, &limiters, e);
         out.preferred = e;
         take(candidates[candidate::preferred], e);
+        if (e.tier == tier::no_clean_stop) {
+            // It keeps its distance in flight (check N) but not in a stop: is a stop the
+            // closer call?
+            raise_stop_gaps(world, mine, contingency, intent, bodies, cull, stats.pair_checks);
+        }
     }
 
     if (limiters.count > 0) {

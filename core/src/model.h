@@ -259,6 +259,10 @@ struct Evaluation {
 struct ActiveBody {
     BodyRef body{};
     double required_gap = 0;   // m, surface gap this pair must keep (select.h)
+    // m. Check F: the gap a contingency must keep from this body to count as a clean stop
+    // from it. required_gap, unless the preferred manoeuvre shows that stopping would be the
+    // closer call (select.h, "the stop that is the closer call").
+    double stop_gap = 0;
     double comfort_gap = 0;    // m, surface gap this agent would like
     double anticipation = 0;   // s, how far the intents are compared
     double horizon = infinity;  // s, how far the contingency is checked; infinity under I
