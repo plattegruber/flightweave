@@ -99,8 +99,11 @@ Things the code accepts but no flight has shown:
   route. A corridor is a preference, not a constraint of the check: agents slow for a turn so
   as to stay inside the next run's corridor, but an agent that reaches a turn with less room
   than its slow-down needs, joins a run from outside it, or is pushed out by avoidance does
-  leave it. While it is outside, its reason is `RouteBlocked` and the group reports
-  `needs_new_route`. The slow-down looks one turn ahead only: an agent that comes out of one turn
+  leave it. So does an agent whose way round an obstacle lies outside: with an obstacle of
+  radius 8 m on the axis of a corridor of 8 m it flew up to 16.1 m from the axis. While it is
+  outside, its reason is `RouteBlocked` and the group reports `needs_new_route` (in that flight
+  from several seconds before it left); its status stays `Valid` and it does not stop. A
+  corridor does not keep agents out of anything: declare that as a contact. The slow-down looks one turn ahead only: an agent that comes out of one turn
   faster than a short run lets it slow for the next is not held back for the second in advance.
 - **A `Hold` on a moving or rotating frame through JetSelect.** A01 through JetSelect holds fixed
   berths only.

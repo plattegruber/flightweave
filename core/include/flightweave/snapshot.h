@@ -180,6 +180,13 @@ struct Frame {
 // Members slow before a waypoint so that the turn there keeps the corridor of the next run;
 // a member that is outside the corridor of its run has Reason::RouteBlocked and its group
 // reports needs_new_route.
+//
+// A corridor is advisory: it shapes what a member prefers and is not part of the clearance
+// check. A member does leave it when the way round an obstacle lies outside (the request for
+// a new route is raised as soon as the detour is planned, seconds before, and stays up until
+// the member is back inside), when avoidance pushes it out, or when it has no room to slow
+// for a turn. Its Status stays Valid while it does: the order is safe and the member gets
+// on. Do not use a corridor to keep members out of something; give that as a Contact.
 struct Waypoint {
     Vec3 position{};                     // m
     double corridor_radius = infinity;   // m, > 0; infinity: no corridor

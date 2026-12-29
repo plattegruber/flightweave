@@ -2,6 +2,7 @@
 // module are in test_preference.cpp).
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -296,4 +297,69 @@ TEST_CASE("route: an agent outside its corridor says so", "[route][corridor][fli
     CHECK(outside_corridor_reason == 0);
     CHECK(inside_reported == 0);
     CHECK(w.workspace().group_reports()[0].ready);
+}
+
+TEST_CASE("route: a detour that leaves the corridor is reported for as long as the agent is "
+          "outside",
+          "[route][corridor][detour][flight]") {
+    // An obstacle of radius 8 stands on the axis of a corridor of radius 8 (and of 12): the
+    // way round it lies outside the corridor. A corridor is not a constraint of the check,
+    // so the agent does go round, up to 16 m from the axis. What the host is owed is the
+    // signal: from before the agent leaves the corridor until it is back inside, its group
+    // asks for a new route, and the order does not read "held inside a corridor". The
+    // request used to end as the agent passed the obstacle, at its furthest outside.
+    for (const double radius : {8.0, 12.0}) {
+        const Vec3 w0{0, 50, 0};
+        const Vec3 w1{0, 300, 0};
+        mini::World w;
+        w.waypoints = {{w0, radius, infinity}, {w1, radius, infinity}};
+        w.groups.push_back(routed_group({0, 400, 0}, 2));
+        Agent a = mini::drone(10, {0, 0, 0}, Vec3{}, 3.3);
+        a.has_destination = false;
+        a.group = 1;
+        a.has_slot = true;
+        a.slot = {0, 0, 0};
+        w.agents.push_back(a);
+        Contact rock;
+        rock.id = 900;
+        rock.position = {0.3, 200, 0};
+        rock.proxy.radius = 8.0;
+        w.contacts.push_back(rock);
+        w.start();
+        std::uint32_t outside = 0;
+        std::uint32_t outside_unreported = 0;
+        std::uint32_t outside_other_reason = 0;
+        std::uint32_t reported_before_leaving = 0;
+        double furthest = 0;
+        for (int k = 0; k < 75 * mini::World::coordination_hz; ++k) {
+            const Vec3 at = w.frames.back()[0].position;
+            w.run_until(static_cast<double>(k + 1) / mini::World::coordination_hz);
+            const bool reported = w.workspace().group_reports()[0].needs_new_route;
+            const double off = std::hypot(at.x, at.z);
+            if (at.y > w0.y && at.y < w1.y && off > radius) {
+                ++outside;
+                outside_unreported += !reported;
+                outside_other_reason += w.orders.back()[0].reason != Reason::RouteBlocked;
+                furthest = std::max(furthest, off);
+            } else if (outside == 0) {
+                reported_before_leaving += reported;
+            }
+        }
+        INFO("corridor " << radius << " m: outside on " << outside << " ticks, furthest "
+                         << furthest << " m from the axis; not reported on "
+                         << outside_unreported << ", another reason than RouteBlocked on "
+                         << outside_other_reason << "; asked for a new route on "
+                         << reported_before_leaving << " ticks before leaving");
+        // It does leave: this pins that a corridor is advisory under a detour.
+        CHECK(outside > 0);
+        CHECK(furthest < 8.0 + 3.3 + 6.0);
+        CHECK(outside_unreported == 0);
+        CHECK(outside_other_reason == 0);
+        // The host has several seconds of warning before the agent is outside.
+        CHECK(reported_before_leaving >= 5 * mini::World::coordination_hz);
+        CHECK(w.rejected == 0);
+        CHECK(w.gap_to_contact(0, 0).gap >= 1.25);
+        CHECK(w.workspace().group_reports()[0].ready);
+        CHECK_FALSE(w.workspace().group_reports()[0].needs_new_route);
+    }
 }
