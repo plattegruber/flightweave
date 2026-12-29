@@ -25,9 +25,8 @@ target_compile_definitions(flightweave_benchmark PRIVATE
 
 # A short run under ctest (label: benchmark): the smallest sparse case once. It fails on a
 # rejected tick or on a heap allocation inside step() after the first tick; it asserts no
-# timing.
-if(BUILD_TESTING OR FLIGHTWEAVE_BUILD_TESTS)
-  add_test(NAME benchmark.smoke
-    COMMAND flightweave_benchmark --agents 30 --case sparse --repeat 1)
-  set_tests_properties(benchmark.smoke PROPERTIES LABELS benchmark TIMEOUT 600)
-endif()
+# timing. It is registered whenever the benchmark is built, with or without the test suite
+# (FLIGHTWEAVE_BUILD_TESTS): the top-level file enables testing for this directory.
+add_test(NAME benchmark.smoke
+  COMMAND flightweave_benchmark --agents 30 --case sparse --repeat 1)
+set_tests_properties(benchmark.smoke PROPERTIES LABELS benchmark TIMEOUT 600)
