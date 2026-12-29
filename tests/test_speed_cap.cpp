@@ -113,3 +113,38 @@ TEST_CASE("speed cap: without avoidance the cap is the cruise speed", "[orders][
     CHECK(calm.above_cruise == 0);
     CHECK(calm.least_cap == 1.5);
 }
+
+TEST_CASE("speed cap: an agent that starts faster than its cruise is not capped below itself",
+          "[orders][flight]") {
+    // One drone 30 m from its destination at 12 m/s: the leg's cruise is 3.8 m/s, and the
+    // first orders brake from 12. They carried a speed_cap of 3.795 under a reference at
+    // 12.000 (92 of 400 orders, worst by 8.205 m/s).
+    mini::World w;
+    w.agents.push_back(mini::drone(1, {0, 0, 0}, {0, 30, 0}));
+    w.agents[0].velocity = {0, 12, 0};
+    w.start();
+    w.run_until(20.0);
+    std::size_t moving = 0, over = 0, above_cruise = 0;
+    double worst = 0;
+    for (const auto& tick : w.orders) {
+        const Guidance& o = tick[0];
+        if (o.kind != OrderKind::Velocity && o.kind != OrderKind::Coast &&
+            o.kind != OrderKind::Stop) {
+            continue;
+        }
+        ++moving;
+        for (const double t : {0.0, 0.025, 0.05}) {
+            const double speed = length(reference(o, 0.05, t).velocity - o.rest_velocity);
+            if (speed > o.speed_cap + 1e-9) {
+                ++over;
+                worst = std::max(worst, speed - o.speed_cap);
+            }
+        }
+        above_cruise += o.speed_cap > 11.0;
+    }
+    INFO(over << " reference samples of " << moving << " moving orders above the cap, worst by "
+              << worst << " m/s");
+    CHECK(moving > 50);
+    CHECK(over == 0);
+    CHECK(above_cruise > 0);  // the first order says 12 m/s, which is what it starts from
+}
