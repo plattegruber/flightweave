@@ -9,9 +9,11 @@ with the flights of `fixtures/school.json` (acceptance A01, which passes) and wh
 showed. Section 9 sets the measured values of those flights against its arithmetic. The
 figures in section 10 are still arithmetic from the brief and the fixture (a kinematic
 model of the paths, not the solver): predictions, not yet compared with realised
-trajectories. The jetselect figures in section 8 are quoted
-from the measurements taken at revision `545b50dc` while preparing this design; they were
-not repeated here.
+trajectories. A01 has also been flown with every drone a rigid body driven by jetselect
+(`examples/jetselect/`, built with `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE`); it passes, and
+section 15 records it. The jetselect figures in section 8 were measured with that example
+at revision `545b50dc`, except where a figure is marked as quoted from the preparation of
+this design.
 
 Contents: [decisions](#1-decisions) · [contract](#2-the-contract-in-one-page) ·
 [one tick](#3-one-tick) · [algorithm](#4-algorithm) · [safety](#5-safety-what-is-claimed-and-on-what-assumptions) ·
@@ -795,37 +797,69 @@ distance (risk 18).
 
 ## 8. Order kinds and jetselect
 
-The core does not link jetselect. A pilot calls `reference(order, dt, seconds)` every
-physics tick and feeds jetselect from it. Attitude is the host's (`Attitude::orientation(q)`
-holds it fixed; excursion for this drone from zero spin: none).
+The core does not link jetselect. The mapping below is built in `examples/jetselect/`
+(`fwjet::JetSelectPilot`, behind the reference host's `Pilot` seam) and measured there; the
+A01 flights through it are in section 15. A pilot calls `reference(order, dt, seconds)`
+every physics tick, at the start and at the end of the tick, and feeds jetselect from it.
+Attitude is the host's: the pilot gives the attitude the body had on its first tick as an
+explicit `Attitude::orientation` goal on every step (largest excursion in the A01 flights:
+9.0e-17 degrees).
 
 | flightweave | jetselect command each physics tick | Notes |
 |---|---|---|
-| `None` | no `step` on the library's behalf | body is parked, locked or flown by someone else |
-| `Coast` | `Translation::free()` | inertia preserved |
-| `Velocity` | `Translation::match({.target = {.velocity = r.velocity, .acceleration = r.acceleration}})` | for this drone with a 2 m/s² ramp updated at 60 Hz: 0.000 m/s speed error, 2.000 m/s² peak |
+| `None` | no `step` on the library's behalf | body is parked, locked or flown by someone else; it drifts |
+| no order yet, `Coast` | `Translation::free()` | inertia preserved; the attitude goal is still given |
+| `Velocity` | `Translation::match({.target = {.velocity = s, .acceleration = (s' - s) / h}, .control_point = order.control_point})`, `s` the velocity setpoint now and `s'` at the end of the tick | for this drone under a 1.8 m/s² order: 1.800000 m/s² peak, 5.5e-15 m/s from the setpoint, 2.3e-13 m from the reference motion |
 | `Stop`, any expired order | the same `match`, on the expiry branch of `reference()` | never a `go_to` to the present position |
-| `Hold` | `match` on `r.velocity` plus a position term toward `r.position`, limited by the pilot to `speed_cap` and `acceleration_cap`; `control_point` from the order | the pilot closes the position loop at 60 Hz against same-instant target data |
+| `Hold` | the same `match`; the setpoint is steered by a station-keeping loop toward `r.position` (critically damped, 2 rad/s, closing at no more than half the order's `velocity_tolerance`), limited like every setpoint | the pilot closes the position loop at 60 Hz against same-instant target data |
 | `Approach` (B) | `go_to` with moving target, `control_point`, `max_speed`, plus `Attitude::orientation` | reserved; not issued in A |
 
-Why not the obvious mappings: a `velocity` goal stepped to 14 m/s peaks at 13.1 m/s², a
-`velocity` setpoint ramped at 20 Hz still peaks at 2.33 m/s² per physics tick, and `go_to`
-plans its braking at 0.8 of real thruster authority (about 7.4 m/s² here). jetselect has
-no acceleration limit, so the limit has to live in the reference the pilot follows. The
-reference never changes faster than `acceleration_cap`, and it is re-based on the realised
-velocity at every order, so error does not accumulate.
+**The setpoint.** jetselect goals carry no acceleration limit: its velocity loop takes an
+error e out at 9 e per second at 60 Hz (measured: a h / e = 0.15), up to everything the
+thrusters have, which for this drone on its sixteen trim jets is 7.51 m/s² along x, 9.24
+to 13.11 m/s² along y and 10.43 to 12.62 m/s² along z. So the limit lives in what the pilot
+asks for. The setpoint `s` starts at the realised velocity when an order is received and
+moves toward the reference by at most `limit * h` per tick, `limit` being the smaller of
+`Guidance::acceleration_cap` and what `Ability` allows in that direction; its speed
+relative to the order's rest velocity stays within `Ability::max_speed`. jetselect is asked
+to have velocity `s` now and to change it by exactly the setpoint's change over the tick. A
+body on its setpoint therefore gets force = mass x that change and nothing from jetselect's
+velocity loop. For a `Velocity` order the reference already obeys the cap, the setpoint is
+the reference, and the limiter does not act (0 ticks in A01); when it does act the tick is
+reported as saturated.
 
-Feedback to return in `Agent::feedback`: `Saturated` when jetselect reports
-`Status::Saturated` or `force_fraction < 1`; the achieved acceleration from
-`report.achieved`; optionally `estimate_stop().distance`. The JetSelect run must record
-tracking error against the 0.25 m tolerance before any safety figure is carried over from
-the reference host.
+Why not the obvious mappings, measured on this drone: a `velocity` goal stepped to 14 m/s
+peaks at 7.5 to 13.1 m/s² (whatever the axis has); a `velocity` setpoint on a 1.8 m/s² ramp
+without the feedforward lags 0.17 m/s; the same setpoint stepped at 20 Hz peaks at
+2.10 m/s² in a physics tick, above the scene's 2; and `go_to` plans its braking at 0.8 of
+real thruster authority (about 7.4 m/s² here; quoted, not repeated). Because the setpoint
+is re-based on the realised velocity at every order, error does not accumulate over a
+flight, and a wrong mass shows as a different achieved acceleration rather than as a
+growing tracking error (section 15).
 
-`step` for jetselect must run at the physics rate (stepped at 20 Hz, a velocity step that
-settles in 1.5 to 2.2 s takes 2.65 to 3.3 s), with one `jetselect::Memory` per body. The drone's centre of mass is
-0.12 m from its body origin; the example decides once that flightweave positions are body
-origins (`control_point` zero for free flight) and converts with
-`BodyState::from_center_of_mass`.
+**Feedback.** The reference host builds `Agent::feedback` from what the pilot reports, as
+for any pilot: the achieved acceleration is the realised change of velocity over the
+coordination period, and `PilotStatus::Saturated` is set when the pilot reported saturation
+in it. The JetSelect pilot reports saturation when its limiter cut the demand or when the
+jets did not deliver the feedforward. For the second it compares the force that came back
+with the force it asked for, in jetselect's own model of the body, whenever a jet is at its
+cap. jetselect's own report does not suffice and this was found by test: it cuts its request
+back to what the layout can do before allocating, so `force_fraction` stays 1, and it
+reports `Status::Saturated` for a `match` only once the velocity error has grown, which
+after a re-base takes more than one tick. Both are still counted. `estimate_stop()` is not
+called: `Feedback::has_stopping_distance` stays false and the library plans its braking from
+`Ability::max_braking`, which this drone exceeds on every axis.
+
+`step` for jetselect runs at the physics rate, once per body per tick, with one
+`jetselect::Memory` per body (stepped at 20 Hz, a velocity step that settles in 1.5 to
+2.2 s takes 2.65 to 3.3 s; the 20 Hz figure is quoted, not repeated). The drone's centre of
+mass is 0.12 m from its body origin. flightweave positions are body origins: the pilot
+passes `control_point` (zero in free flight) so that jetselect steers that point, and the
+example's integrator converts between origin and centre of mass (`rigid_body.h`). The
+returned nozzle forces are summed into one force and one torque about the centre of mass
+and integrated once per tick with a fourth-order Runge-Kutta step (quaternion and Euler's
+equations included), which at a held attitude is exact constant acceleration. No velocity
+is written anywhere.
 
 ---
 
@@ -1103,8 +1137,12 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 7. **Moving and rotating frames.** Agents of groups with different rest velocities are only
    predicted over a finite horizon. A hard-turning leader, or a fast-spinning formation
    frame, erodes the guarantee for its own escorts (assumption 6).
-8. **Hold on a jetselect pilot.** The capped tracker is example code that does not exist
-   yet; until it is measured, the 0.75 m hold allowance is an assumption.
+8. **Hold on a jetselect pilot.** The capped tracker now exists (`examples/jetselect/`) and
+   was measured in A01: 0.138 m from the point to keep at most, 0.28 position tolerances
+   against the 1.5 the hold allowance certifies. That is with a perfectly known body. With
+   the body 60 % heavier than jetselect is told it was 0.26 m, with thrust caps at a tenth
+   0.33 m (section 15); neither is a disturbance model, and a Hold on a moving or rotating
+   frame (A03, A04) has not been flown through jetselect.
 9. **Response time is modelled crudely**, as extra hold before the expiry brake. A pilot
    with a slow thrust response also lags inside the commit: the paths that are checked
    change acceleration at once. That part is left to the tracking tolerance (the plan is
@@ -1178,7 +1216,7 @@ and C are additive:
 | `GroupReport::unmatched` | `report.h` | B: unmatched members |
 | `Snapshot` (sockets to be appended) | `snapshot.h` | B: `assign(candidates, sockets, policy, workspace)` in its own header |
 | `Workspace`, `Limits` | `workspace.h` | B: scratch for `assign()` (a new field in `Limits`) |
-| `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE`, pinned revision, `FLIGHTWEAVE_JETSELECT_SOURCE_DIR` | `CMakeLists.txt` | C: the adapter is a separate target `flightweave_assembly` linking `jetselect::jetselect`; the core never does |
+| `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE`, pinned revision, `FLIGHTWEAVE_JETSELECT_SOURCE_DIR` | `CMakeLists.txt` | A: `examples/jetselect/` (section 8). C: the adapter is a separate target `flightweave_assembly` linking `jetselect::jetselect`; the core never does |
 
 Deliberately out of A: sockets and assignment, approach axes and corridors with occupancy,
 a rotating-frame approach constraint, contact right-of-way headway (every contact already
@@ -1240,6 +1278,17 @@ evaluation); `examples/school.cpp` builds `flightweave_school`, and
 its A01 runs (baseline, and crossing with `--shift auto`) are registered with ctest under
 the label `acceptance`; `FLIGHTWEAVE_REGISTER_ACCEPTANCE` adds the A02, A03 and A05 runs
 (off by default: they exit 0, but have not been reviewed as A01 has; risk 1).
+
+With `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON` the build also takes jetselect, from
+`-DFLIGHTWEAVE_JETSELECT_SOURCE_DIR=<checkout>` or else fetched at the pinned revision
+`FLIGHTWEAVE_JETSELECT_REVISION` (both ways were built; the runner's first line says which
+revision it was built from, and CMake warns when a checkout is not the pinned one).
+`examples/jetselect/` then builds `flightweave_jetselect_host` (the drone of
+`fixtures/hardware.json` as a `jetselect::Ship`, rigid-body integration, the JetSelect
+pilot), the runner `flightweave_school_jetselect`, and `flightweave_jetselect_tests`; the
+runner's two A01 runs are registered as `acceptance.a01_school_jetselect_baseline` and
+`acceptance.a01_school_jetselect_crossing`. These are the only targets that link
+jetselect. `examples/jetselect/README.md` has the commands.
 
 **Provenance.** No third-party code is incorporated. The splitmix64 finaliser constants are
 public domain (S. Vigna). The design draws on published ideas (Reynolds' flocking terms,
@@ -1442,6 +1491,102 @@ of it is a matter of a metre or two. The fixture's own seed is on the intercepti
 0.75 m. An address- and undefined-behaviour-sanitised Debug build gives the same state
 hashes. Flight 4 of the table above was flown again from the present code with cohesion
 set back to 0.3 and gave its hash, `f807987a4054c9f8`.
+
+**A01 through JetSelect.** `flightweave_school_jetselect` (`examples/jetselect/`; jetselect
+`545b50dc4428a94191fae0e29b6f864b791f1b18`, both from a checkout and fetched) flies the same
+scenario on the same host: the same simulator loop, snapshot construction, swept checker,
+acceptance evaluation and thresholds. Only the pilot differs. Each of the 30 drones is the
+rigid body of `fixtures/hardware.json` (4500 kg, centre of mass 0.12 m up the body z axis,
+16 trim jets; `Main_01` in the layout with `Availability::Disabled`), with its own
+`jetselect::Memory`; `jetselect::step` runs once per body per 60 Hz tick (98,820 calls a
+flight) and the nozzle forces it returns are integrated once (section 8). The scene's
+14 m/s and 2 m/s² stay what the library plans with; the drone could do 7.5 to 13 m/s².
+Registered as `acceptance.a01_school_jetselect_baseline` and `..._crossing` (`--crossing
+--shift auto`). GCC 13 and Clang 18 Release print the same figures and hashes, and an
+address- and undefined-behaviour-sanitised Debug build flies the baseline to the same hash.
+
+| Quantity | Baseline | Crossing, nominal schedule | Required |
+|---|---|---|---|
+| Result | PASS | PASS | |
+| Arrived, last arrival | 30 of 30, 54.900 s | 30 of 30, 54.900 s | 30 by 90 s |
+| Smallest swept gap | 3.182 m (106 vs 112, 23.723 s) | 3.182 m (106 vs 112, 23.727 s) | 1.000 m |
+| To the obstacle | 4.268 m (112) | 4.268 m (112) | 1.000 m |
+| To the intruder | none | 4.721 m (111, 33.121 s) | 1.000 m |
+| Peak speed | 13.3000 m/s | 13.3000 m/s | 14 m/s |
+| Peak acceleration, realised | 1.800000 m/s² | 1.800000 m/s² | 2 m/s² |
+| Asked of jetselect at most | 1.800000 m/s² | 1.800000 m/s² | |
+| Saturation: thrusters, pilot limiter | 0, 0 agent physics ticks | 0, 0 | recorded |
+| jetselect status | ok 98,820; all others 0 | ok 98,820; all others 0 | |
+| Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m | 0.25 m tolerance |
+| Velocity, from the setpoint | 5.503e-15 m/s | 5.503e-15 m/s | |
+| Station keeping (Hold) | 0.1377 m, 0.275 position tolerances | 0.1379 m, 0.276 | 1.5 certified |
+| Attitude, from the one to keep | 9.035e-17 degrees | 9.035e-17 degrees | runner fails above 1 degree |
+| Main engine | 0 N | 0 N | runner fails above 0 |
+| Trim jets, largest throttle | 0.2338 | 0.2392 | |
+| Impulse, propellant, all bodies | 5.082e+06 N s, 1209.92 kg | 5.088e+06 N s, 1211.40 kg | |
+| `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | |
+| Status counts | valid 32,940 | valid 32,940 | |
+| State hash | `b122aa4a3ca87925` | `38002d21c670b597` | |
+
+The nominal intruder would have hit the JetSelect baseline (gap -0.750 m at agent 106), so
+the nominal crossing run is the avoidance run and no shifted run is added.
+
+What it shows, and what it does not. The JetSelect flight is the reference-host flight:
+positions differ from the point-mass run by 6.6e-11 m at most over the whole flight (the
+state hashes differ from flight 5's, as they must when any last digit does). That is what the mapping of section 8 is for.
+The feedforward asks for exactly the force the order's acceleration needs, the drone has
+four to seven times the authority asked of it, and no jet passed 24 % throttle. It is also
+the limit of the evidence: the body is exactly the one jetselect is told about, thrust
+follows the command within the tick, and there is no noise or delay. "Tracking error" in
+the reference host's summary line (0.138 m) is the distance at which a Hold takes over
+from the approach, as on the reference host; the error against the reference motion of
+Velocity orders is the 2.3e-13 m of the table.
+
+Diagnostic flights, not acceptance runs (`--thrust-factor`, `--true-mass-factor`; the runner
+says so on its second line), flown to see the tracking and saturation paths do something.
+Each is `--crossing --shift auto`; the ranges are over its two or three runs.
+
+| Drone | Result | Last arrival | Smallest gap, to intruder | Realised peak | Saturated ticks | Library statuses other than `Valid` |
+|---|---|---|---|---|---|---|
+| mass x 0.95, jetselect told 4500 kg | PASS | 54.917 s | 3.191 m, 4.587 m | 1.8947 m/s² | 0 | none |
+| mass x 1.1 | PASS | 54.883 s | 3.172 m, 4.688 m | 1.6779 m/s² | 0 | none |
+| mass x 1.25 | PASS | 54.950 s | 3.203 m, 4.517 m | 1.5212 m/s² | 0 | none |
+| mass x 1.6 | PASS | 60.267 s, 55.267 s | 3.170 m, 4.619 m | 1.2456 m/s² | 0 | `Waiting` 949 to 1,579 agent-ticks |
+| mass x 0.85 | **FAIL** `[limits]` | 54.967 s | 3.261 m, 4.378 m | 2.1176 m/s² | 0 | none |
+| thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.267 s to 55.283 s | 3.136 m, 4.281 m | 1.8000 m/s² | 99 to 105 | `LimitedAuthority` 33 to 35 |
+| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 57.067 s to 59.083 s | 2.923 m, 4.254 m | 1.8000 m/s² | 639 to 1,197 | `LimitedAuthority` 213 to 399, `UnavoidableConflict` 1 |
+| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28 of 30 by 90 s | 2.930 m, 3.834 m | 1.7298 m/s² | 11,531 to 11,642 | `LimitedAuthority` 3,844 to 3,881, `Waiting` 488 to 602, `Blocked` 3 to 8 |
+
+- *A wrong mass* is not seen as tracking error (at most 3.7e-4 m and 0.031 m/s in these
+  flights), because every order re-bases the reference on the realised velocity. It is
+  seen as a realised acceleration of the asked one divided by the mass factor, which the
+  achieved-acceleration feedback carries. jetselect's own velocity loop removes little of
+  it in the 50 ms an order lasts.
+- *A body lighter than jetselect is told* breaks the scene's acceleration limit: 1.8 m/s²
+  asked is 2.1176 m/s² realised at mass x 0.85, on every agent from the first tick, and the
+  checker says so. The pilot shapes what it asks, not what the body does; the margin
+  between `acceleration_cap` (1.8) and the scene's 2 covers a body 5 % lighter (1.8947 m/s²
+  flown; 10 % by arithmetic), not 15 %. The library is told (achieved acceleration) but has
+  no rule for a body that over-delivers, and nothing was changed to hide it.
+- *At mass x 1.6* the realised acceleration is 62.5 % of the ordered one, just above the
+  60 % at which section 4.11 reports `LimitedAuthority`, so the library goes on planning
+  with authority the body does not have. Clearance holds (3.17 m), every agent arrives by
+  the scene's rule (within 1 m below 0.15 m/s for 2 s), but the approach to the berths is
+  slow and `Waiting`: in the two crossing runs the scene's rule ended the flight before a
+  single Hold had been issued. In the nominal one, traced, all 30 agents were then 0.57 m
+  to 0.71 m from their berths on Velocity orders, `Waiting` (the farthest three with reason
+  "stalled").
+- *Weak jets* are reported: the pilot's own shortfall test counts 99 to 11,642 saturated
+  ticks, the library answers with `LimitedAuthority`, and the school still arrives with
+  clearance down to thrust x 0.15. At x 0.1 `Ability` promises 2 m/s² to a body that has
+  0.75 to 1.31; two agents are still on their way at 90 s (agent 109 0.23 m from its berth,
+  agent 118 2.4 m to 10 m), with no clearance failure (2.93 m). Assumption 3 of section 5
+  (a truthful `Ability`) is what the three weak-jet rows violate, by design.
+- jetselect's `Status::Saturated` alone would have reported 16 to 19 of the 99 to 105
+  saturated ticks at thrust x 0.2 (section 8).
+
+Not done through JetSelect: A02 to A05; a Hold on a moving frame; disturbances, thrust lag,
+sensor noise or command latency; `estimate_stop()` as stopping-distance feedback.
 
 **Cost.** `flightweave::step` for the 30-agent scene on the build machine (Intel Xeon at
 2.3 GHz, one core), wall time per
