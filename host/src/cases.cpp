@@ -776,7 +776,9 @@ CaseReport run_a03(const CaseOptions& options) {
             if (!spec.controlled || outcome == nullptr) continue;
             // What the same agent needs for the same leg with nobody in its way.
             Scenario alone = scene.scenario;
-            alone.agents = {spec};
+            // assign, not `= {spec}`: GCC 13 at -O3 with -fsanitize=address reports a false
+            // -Warray-bounds on the one-element initializer list, and warnings are errors.
+            alone.agents.assign(1, spec);
             const Flown solo = fly(alone);
             const AgentOutcome* unimpeded = outcome_of(solo.summary, spec.id);
             const double solo_time = unimpeded != nullptr && unimpeded->arrived ? unimpeded->arrival_time : 0;
