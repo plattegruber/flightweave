@@ -13,12 +13,12 @@ what works and what is in progress.
 | | State |
 |---|---|
 | Core `flightweave::step` (release A: free flight, formation, traffic, routing) | Implemented. See [docs/design.md](docs/design.md) |
-| A01, the 30-drone school round an obstacle, reference host | **Passes** on realised trajectories, with and without the crossing intruder (30 of 30 arrive at 54.9 s, minimum swept gap 3.18 m against 1 m required) |
+| A01, the 30-drone school round an obstacle, reference host | **Passes** on realised trajectories, with and without the crossing intruder (30 of 30 arrive at 54.9 s, minimum swept gap 3.10 m, 3.05 m with the intruder, against 1 m required) |
 | Compound sphere proxies | In progress (bodies are treated as their bounding spheres today) |
-| A01 with real JetSelect-driven drone bodies | **Passes**, baseline and crossing: rigid bodies moved by JetSelect nozzle forces, same checker (30 of 30 at 54.9 s, 3.18 m between agents, peak 1.8 m/s², no saturation). Build with `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON`; see [examples/jetselect](examples/jetselect/README.md) |
+| A01 with real JetSelect-driven drone bodies | **Passes**, baseline and crossing: rigid bodies moved by JetSelect nozzle forces, same checker (30 of 30 at 54.9 s, 3.10 m between agents and 3.05 m with the intruder, peak 1.8 m/s², no saturation). Build with `-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON`; see [examples/jetselect](examples/jetselect/README.md) |
 | A02 weak member, A03 encounters, A05 replay and bad inputs | Runner cases exist and exit 0; not yet reviewed or in ctest |
 | A04 membership and moving home | In progress |
-| Benchmark at 30, 84 and 256 agents | Measured, no allocation in `step()`. Median per step, sparse / crowded: 0.41 / 0.53 ms at 30, 3.1 / 4.9 ms at 84, 28 / 46 ms at 256. See [docs/benchmark.md](docs/benchmark.md) |
+| Benchmark at 30, 84 and 256 agents | Measured, no allocation in `step()`. Median per step, sparse / crowded: 0.42 / 0.54 ms at 30, 3.1 / 5.0 ms at 84, 28 / 47 ms at 256; the provisional 2 ms p95 at 84 agents is missed (3.9 ms and 14.6 ms), and in the crowded scene from 86 agents up a few late members do not reach their berths. See [docs/benchmark.md](docs/benchmark.md) |
 | Unreal boundary, CI, MSVC | Engine-free boundary compiled and tested with GCC and Clang; the engine-facing sketch has not been compiled here against Unreal. CI (GCC, Clang, MSVC) is set up; its first runs are in progress. See [unreal/README.md](unreal/README.md) |
 | User documentation (API tour, tuning, limitations) | In progress |
 | Release B (rendezvous, assignment) and C (assembly adapter) | Not started |

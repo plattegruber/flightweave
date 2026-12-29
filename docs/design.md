@@ -612,6 +612,15 @@ choice). The first school flight had one, at the berths; its cause was intents t
 on through their berths (sections 4.4 and 15), and with intents that stop the A01 flights
 have no `Waiting` tick at all. Gridlock is detected and reported, not solved.
 
+The ladder acts on the limiter the last order named (`AgentMemory::limiter`). An agent that
+has stalled usually stands still, and standing still comes close to nothing, so its own
+manoeuvre names nobody. A stalled order therefore names what its *preferred* manoeuvre ran
+into when its own names none (`orders.h`): the body of a failed check, or a neighbour inside
+the comfort gap that makes moving on cost more than waiting. Without that the benchmark's
+crowded scenes had `Waiting` and `Blocked` orders that named no limiter, and a ladder with
+nothing to step round or flip against (section 15, triage). What the ladder cannot do is in
+risk 21.
+
 ### 4.10 Arrival and holding (`arrival.h`)
 
 Velocity orders are used all the way in: the arrival curve gives 0.36 m/s at 0.5 m and
@@ -716,7 +725,8 @@ investigate, not a tolerated event: it means an assumption was broken.
 - **Memory.** A plain value: `Memory{}` is reset; copying is save and restore; `operator==`
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
-  `rebase()` transforms together. Sizes at default capacity: 246,832 bytes (960 per agent).
+  `rebase()` transforms together. Sizes at default capacity: 257,072 bytes (1,000 per agent;
+  246,832 and 960 before the fields of section 4.11 were added).
 - **Membership** is the difference between the snapshot and Memory at the tick boundary.
   There is no event API to get out of step with. Join and leave in one tick is a `Moved`
   event resolved in id order; unaffected agents' memory is untouched byte for byte.
@@ -803,7 +813,7 @@ A01 flights through it are in section 15. A pilot calls `reference(order, dt, se
 every physics tick, at the start and at the end of the tick, and feeds jetselect from it.
 Attitude is the host's: the pilot gives the attitude the body had on its first tick as an
 explicit `Attitude::orientation` goal on every step (largest excursion in the A01 flights:
-9.0e-17 degrees).
+1.0e-16 degrees).
 
 | flightweave | jetselect command each physics tick | Notes |
 |---|---|---|
@@ -1103,11 +1113,11 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 2. **Cost when crowded.** One reference sweep per body per agent per tick is 7,500 sweeps
    for 84 agents before any candidate is evaluated. The provisional 2 ms p95 is at risk in
    crowded scenes; the levers are a cheaper far-field cull, fewer direction candidates, and
-   only then a spatial index. Benchmarked since ([benchmark.md](benchmark.md)): the target
-   is missed at 84 agents even when they hardly interact (p95 3.9 ms sparse, 14.4 ms
-   crowded, GCC), because every body is swept about twice per agent per tick however far
-   away it is; 256 agents cost 28 ms to 46 ms median. No heap allocation in any tick.
-   Nothing has been optimised yet.
+   only then a spatial index. Benchmarked since ([benchmark.md](benchmark.md)), and again
+   on the merged code: the target is missed at 84 agents even when they hardly interact
+   (p95 3.9 ms sparse, 14.6 ms crowded, GCC), because every body is swept about twice per
+   agent per tick however far away it is; 256 agents cost 28 ms to 47 ms median. No heap
+   allocation in any tick. Nothing has been optimised yet.
 3. **Low ids do more.** The fixed decision order gives low ids precedence in every tie and
    more of the dodging. Deterministic and stable, visibly asymmetric. Rotating the order
    would trade this for oscillation risk and is not proposed.
@@ -1142,10 +1152,10 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
    predicted over a finite horizon. A hard-turning leader, or a fast-spinning formation
    frame, erodes the guarantee for its own escorts (assumption 6).
 8. **Hold on a jetselect pilot.** The capped tracker now exists (`examples/jetselect/`) and
-   was measured in A01: 0.138 m from the point to keep at most, 0.28 position tolerances
+   was measured in A01: 0.140 m from the point to keep at most, 0.28 position tolerances
    against the 1.5 the hold allowance certifies. That is with a perfectly known body. With
    the body 60 % heavier than jetselect is told it was 0.26 m, with thrust caps at a tenth
-   0.33 m (section 15); neither is a disturbance model, and a Hold on a moving or rotating
+   0.39 m (section 15); neither is a disturbance model, and a Hold on a moving or rotating
    frame (A03, A04) has not been flown through jetselect.
 9. **Response time is modelled crudely**, as extra hold before the expiry brake. A pilot
    with a slow thrust response also lags inside the commit: the paths that are checked
@@ -1178,12 +1188,20 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     compiled the code. `.github/workflows/ci.yml` builds and tests with GCC, Clang, Clang
     with ASan and UBSan, MSVC and AppleClang, with jetselect fetched at the pinned revision,
     and builds the engine-free Unreal tests with GCC and MSVC; it mirrors jetselect's
-    workflow and **has not run yet**. Locally the suite passes under GCC's ASan and UBSan
-    (`-fsanitize=address,undefined -fno-sanitize-recover=all`); Clang's sanitizer runtime
-    was not installed. A read-through for MSVC found one certain failure outside the core
-    (`std::fopen` in `examples/school.cpp` is C4996 under `/WX`; silenced for that target)
-    and one hazard in a core test (a wall-clock ceiling of 0.7 s in
-    `tests/test_geometry.cpp`, measured at 0.036 s under GCC's sanitizers here).
+    workflow and **has not run yet**. Locally the whole suite, the JetSelect flights and the
+    benchmark's smoke case included, passes in a Debug build under GCC's ASan and UBSan
+    (`-fsanitize=address,undefined -fno-sanitize-recover=all`; 350 of 350, and the reference
+    A01 baseline and crossing fly to the Release hashes); Clang's sanitizer runtime was not installed. A
+    read-through for MSVC found one certain failure outside the core (`std::fopen` in
+    `examples/school.cpp` is C4996 under `/WX`; silenced for that target). Three things that
+    read-through and the Unreal packaging turned up are closed: the core now compiles as a
+    single translation unit, which the build checks (`flightweave_unity_check`; three
+    helpers shared a name across unnamed namespaces, a redefinition once UnrealBuildTool
+    merges a module's sources); no test holds a `Memory` in its stack frame any more; and
+    the wall-clock ceiling in `tests/test_geometry.cpp` (0.7 s; 0.30 s was measured in the
+    sanitised Debug build, so a loaded runner could have failed it) is now 20 s, wide enough
+    to catch only a refinement that runs away. `/W4`-only diagnostics in the core (C4127,
+    C4702, C4701) remain unverified until a Windows build exists.
 16. **Braking stronger than acceleration** is closed (4.1): a candidate is shortened to
     what lasts the whole period, and the order's cap covers the braking share. What remains
     is its cost: 20 bisection steps for a candidate of such an agent that would pass rest
@@ -1215,10 +1233,18 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     crowded scene ([benchmark.md](benchmark.md), "Failure found"): a School member that
     arrives after the ranks between it and its berth have filled flies into the back of
     the parked block at 12 m pitch, stops, blocks a neighbour's berth and stays `Blocked`
-    with `host_assist` until the run ends. Clearance is kept (no gap under 1.9 m); it is a
-    liveness failure. 2 of 86 agents in the smallest reproduction found, 7 of 256 in the
-    benchmark case. Nothing routes round occupied berths, and the stall ladder does not
-    back out. Not fixed.
+    with `host_assist` until the run ends. Clearance is kept (no gap under 1.86 m in any
+    count flown); it is a liveness failure. On the merged code: 2 of 86 agents in the
+    smallest reproduction found, 6 of 256 in the benchmark case, 9 of 160 at worst; 84, 90
+    and 92 agents arrive. The stranded agent rests in a pocket closed by parked members
+    and by the neighbour it keeps out of its berth; every moving candidate fails check N
+    or costs more than standing; the ladder's sidestep and flip act across a preference
+    that still points through the block, and neither backs out. Its orders did not always
+    say what it waited for; they do now (4.9), which changed one arrival in 256 and not the
+    failure. What is missing is a route to a berth round occupied berths: new behaviour,
+    with A01's berthing to keep intact, and not attempted during integration. Until then
+    the remedy is the host's: the agents ask for it (`Blocked`, `host_assist`) and slots
+    are the host's to reassign. **Not fixed.**
 
 ---
 
@@ -1295,7 +1321,10 @@ planning-limits header is not called `limits.h`, which would hide the C header o
 Options: `FLIGHTWEAVE_BUILD_TESTS`, `FLIGHTWEAVE_BUILD_EXAMPLES` (on when top level),
 `FLIGHTWEAVE_BUILD_BENCHMARKS`, `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE` (off),
 `FLIGHTWEAVE_CHECK_HEADERS` (every public and internal header compiled on its own under the
-strict flags), `FLIGHTWEAVE_MAX_AGENTS`, `FLIGHTWEAVE_MAX_GROUPS`. `tests/`, `examples/` and
+strict flags, and the whole core compiled as one translation unit,
+`flightweave_unity_check`, because that is how UnrealBuildTool compiles a module unless
+told otherwise), `FLIGHTWEAVE_BUILD_UNREAL_TESTS` (the engine-free boundary of `unreal/`),
+`FLIGHTWEAVE_MAX_AGENTS`, `FLIGHTWEAVE_MAX_GROUPS`. `tests/`, `examples/` and
 `tools/` are picked up when they exist. `host/` is the reference host (scenario loader,
 acceleration-limited simulator, reference pilot, independent clearance checker, acceptance
 evaluation); `examples/school.cpp` builds `flightweave_school`, and
@@ -1366,6 +1395,8 @@ also stated where it belongs above or in the header named.
 
 | **After acceptance:** candidates are shortened with `sustained_acceleration`; the expiry brake of a boxed agent is its smallest face; the achieved acceleration is judged per run of steady orders (`AgentMemory::settling`, `settled_order`, `settled_tick`; `memory_version` 2) | 4.1, 4.11, `planning_limits.h`, `memory.h` |
 | An agent without a plan announces its preference as its intent (`first_intent`) | 4.7, `path.h`, `step.cpp` |
+| **After the merge of the example, the benchmark and the Unreal boundary:** a stalled order (`Waiting`, sidestep, flip, `Blocked`) whose own manoeuvre names no limiter names what its preferred manoeuvre ran into, and that is what the stall ladder remembers | 4.9, `orders.h` |
+| `has_goal`, `Named` and `name_of` are defined once, in `model.h`; the core compiles as a single translation unit and `flightweave_unity_check` builds it that way | section 14, `model.h`, `CMakeLists.txt` |
 
 Not changed although raised: no leg-start field was added to `AgentMemory` (risk 17); the
 default `max_snapshot_age` stays 0.25 s (section 2 says when it binds).
@@ -1412,6 +1443,7 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 | Clean start (`first_intent`) | 30, 54.88 s | 3.105 m; crossing 3.048 m (104, 110; 39.1 s) | 4.249 m | 4.773 m | −1.131 m | 0.138 m; crossing 0.140 m | `47e791267c84e0fa` / `c39d31f54f9aaa63` |
 | Ability (sustained clamp, cap, boxed brake, judged runs) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (Memory gained fields, and they are hashed; the trajectories are the same) |
 | The stop that is the closer call (check F, 4.7) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged) |
+| After the merge: one translation unit; a stalled order names what its preference ran into (4.9) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged: A01 has no stalled tick) |
 
 **A late intruder** (section 9, "Other schedules"; tests `[crossing]`). Found by flying the
 crossing with the intruder's schedule shifted, not by A01: at +2.5 s to +6 s agent 106
@@ -1525,64 +1557,75 @@ scenario on the same host: the same simulator loop, snapshot construction, swept
 acceptance evaluation and thresholds. Only the pilot differs. Each of the 30 drones is the
 rigid body of `fixtures/hardware.json` (4500 kg, centre of mass 0.12 m up the body z axis,
 16 trim jets; `Main_01` in the layout with `Availability::Disabled`), with its own
-`jetselect::Memory`; `jetselect::step` runs once per body per 60 Hz tick (98,820 calls a
+`jetselect::Memory`; `jetselect::step` runs once per body per 60 Hz tick (98,790 calls a
 flight) and the nozzle forces it returns are integrated once (section 8). The scene's
 14 m/s and 2 m/s² stay what the library plans with; the drone could do 7.5 to 13 m/s².
 Registered as `acceptance.a01_school_jetselect_baseline` and `..._crossing` (`--crossing
 --shift auto`). GCC 13 and Clang 18 Release print the same figures and hashes, and an
-address- and undefined-behaviour-sanitised Debug build flies the baseline to the same hash.
+address- and undefined-behaviour-sanitised Debug build passes both registered runs.
 
-| Quantity | Baseline | Crossing, nominal schedule | Required |
-|---|---|---|---|
-| Result | PASS | PASS | |
-| Arrived, last arrival | 30 of 30, 54.900 s | 30 of 30, 54.900 s | 30 by 90 s |
-| Smallest swept gap | 3.182 m (106 vs 112, 23.723 s) | 3.182 m (106 vs 112, 23.727 s) | 1.000 m |
-| To the obstacle | 4.268 m (112) | 4.268 m (112) | 1.000 m |
-| To the intruder | none | 4.721 m (111, 33.121 s) | 1.000 m |
-| Peak speed | 13.3000 m/s | 13.3000 m/s | 14 m/s |
-| Peak acceleration, realised | 1.800000 m/s² | 1.800000 m/s² | 2 m/s² |
-| Asked of jetselect at most | 1.800000 m/s² | 1.800000 m/s² | |
-| Saturation: thrusters, pilot limiter | 0, 0 agent physics ticks | 0, 0 | recorded |
-| jetselect status | ok 98,820; all others 0 | ok 98,820; all others 0 | |
-| Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m | 0.25 m tolerance |
-| Velocity, from the setpoint | 5.503e-15 m/s | 5.503e-15 m/s | |
-| Station keeping (Hold) | 0.1377 m, 0.275 position tolerances | 0.1379 m, 0.276 | 1.5 certified |
-| Attitude, from the one to keep | 9.035e-17 degrees | 9.035e-17 degrees | runner fails above 1 degree |
-| Main engine | 0 N | 0 N | runner fails above 0 |
-| Trim jets, largest throttle | 0.2338 | 0.2392 | |
-| Impulse, propellant, all bodies | 5.082e+06 N s, 1209.92 kg | 5.088e+06 N s, 1211.40 kg | |
-| `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | |
-| Status counts | valid 32,940 | valid 32,940 | |
-| State hash | `b122aa4a3ca87925` | `38002d21c670b597` | |
+The example was written against the core as it stood before the clean start, the `Ability`
+work and the late-intruder fix (the table of re-flown flights above). The flights below
+are those of the merged code; the first flights are in the last column so that the change
+can be seen. It is the change the reference host shows for the same core changes, figure
+for figure: the JetSelect flight follows the reference flight, whichever core flies it.
 
-The nominal intruder would have hit the JetSelect baseline (gap -0.750 m at agent 106), so
-the nominal crossing run is the avoidance run and no shifted run is added.
+| Quantity | Baseline | Crossing, nominal schedule | Required | First flights, before the merge (baseline; crossing) |
+|---|---|---|---|---|
+| Result | PASS | PASS | | PASS; PASS |
+| Arrived, last arrival | 30 of 30, 54.883 s | 30 of 30, 54.883 s | 30 by 90 s | 30 of 30, 54.900 s; the same |
+| Smallest swept gap | 3.105 m (106 vs 112, 23.750 s) | 3.048 m (104 vs 110, 39.067 s) | 1.000 m | 3.182 m (106 vs 112); the same |
+| To the obstacle | 4.249 m (109, 23.432 s) | 4.249 m (109) | 1.000 m | 4.268 m (112); the same |
+| To the intruder | none | 4.773 m (111, 33.128 s) | 1.000 m | none; 4.721 m (111) |
+| Peak speed | 13.3000 m/s | 13.2867 m/s | 14 m/s | 13.3000 m/s; the same |
+| Peak acceleration, realised | 1.800000 m/s² | 1.800000 m/s² | 2 m/s² | 1.800000 m/s²; the same |
+| Asked of jetselect at most | 1.800000 m/s² | 1.800000 m/s² | | 1.800000 m/s²; the same |
+| Saturation: thrusters, pilot limiter | 0, 0 agent physics ticks | 0, 0 | recorded | 0, 0; 0, 0 |
+| jetselect status | ok 98,790; all others 0 | ok 98,790; all others 0 | | ok 98,820; the same |
+| Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m | 0.25 m tolerance | 2.274e-13 m; the same |
+| Velocity, from the setpoint | 5.498e-15 m/s | 5.511e-15 m/s | | 5.503e-15 m/s; the same |
+| Station keeping (Hold) | 0.1379 m, 0.276 position tolerances | 0.1399 m, 0.280 | 1.5 certified | 0.1377 m; 0.1379 m |
+| Attitude, from the one to keep | 1.006e-16 degrees | 1.006e-16 degrees | runner fails above 1 degree | 9.035e-17 degrees; the same |
+| Main engine | 0 N | 0 N | runner fails above 0 | 0 N; 0 N |
+| Trim jets, largest throttle | 0.2360 | 0.2389 | | 0.2338; 0.2392 |
+| Impulse, propellant, all bodies | 5.076e+06 N s, 1208.52 kg | 5.103e+06 N s, 1215.04 kg | | 5.082e+06 N s, 1209.92 kg; 5.088e+06 N s, 1211.40 kg |
+| `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | | 0, 0, 0; 0, 0, 0 |
+| Status counts | valid 32,940 | valid 32,940 | | valid 32,940; the same |
+| State hash | `cc922b192f6c9e55` | `ae99f635ba844751` | | `b122aa4a3ca87925`; `38002d21c670b597` |
+
+The nominal intruder would have hit the JetSelect baseline (gap -1.131 m at agent 106;
+-0.750 m in the first flights), so the nominal crossing run is the avoidance run and no
+shifted run is added.
 
 What it shows, and what it does not. The JetSelect flight is the reference-host flight:
-positions differ from the point-mass run by 6.6e-11 m at most over the whole flight (the
-state hashes differ from flight 5's, as they must when any last digit does). That is what the mapping of section 8 is for.
+arrival, gaps and peaks are those of the reference host's row "Ability" above to the last
+printed digit, and positions differ from the point-mass run by 4.1e-11 m at most over the
+whole flight (6.6e-11 m in the first flights; the state hashes differ from the reference
+host's, as they must when any last digit does). That is what the mapping of section 8 is for.
 The feedforward asks for exactly the force the order's acceleration needs, the drone has
 four to seven times the authority asked of it, and no jet passed 24 % throttle. It is also
 the limit of the evidence: the body is exactly the one jetselect is told about, thrust
 follows the command within the tick, and there is no noise or delay. "Tracking error" in
-the reference host's summary line (0.138 m) is the distance at which a Hold takes over
-from the approach, as on the reference host; the error against the reference motion of
-Velocity orders is the 2.3e-13 m of the table.
+the reference host's summary line (0.138 m, 0.140 m in the crossing) is the distance at
+which a Hold takes over from the approach, as on the reference host; the error against the
+reference motion of Velocity orders is the 2.3e-13 m of the table.
 
 Diagnostic flights, not acceptance runs (`--thrust-factor`, `--true-mass-factor`; the runner
 says so on its second line), flown to see the tracking and saturation paths do something.
-Each is `--crossing --shift auto`; the ranges are over its two or three runs.
+Each is `--crossing --shift auto`; the ranges are over its two or three runs. Re-flown on
+the merged code; the outcomes (which pass, which fail and why) are those of the first
+flights, the figures moved.
 
 | Drone | Result | Last arrival | Smallest gap, to intruder | Realised peak | Saturated ticks | Library statuses other than `Valid` |
 |---|---|---|---|---|---|---|
-| mass x 0.95, jetselect told 4500 kg | PASS | 54.917 s | 3.191 m, 4.587 m | 1.8947 m/s² | 0 | none |
-| mass x 1.1 | PASS | 54.883 s | 3.172 m, 4.688 m | 1.6779 m/s² | 0 | none |
-| mass x 1.25 | PASS | 54.950 s | 3.203 m, 4.517 m | 1.5212 m/s² | 0 | none |
-| mass x 1.6 | PASS | 60.267 s, 55.267 s | 3.170 m, 4.619 m | 1.2456 m/s² | 0 | `Waiting` 949 to 1,579 agent-ticks |
-| mass x 0.85 | **FAIL** `[limits]` | 54.967 s | 3.261 m, 4.378 m | 2.1176 m/s² | 0 | none |
-| thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.267 s to 55.283 s | 3.136 m, 4.281 m | 1.8000 m/s² | 99 to 105 | `LimitedAuthority` 33 to 35 |
-| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 57.067 s to 59.083 s | 2.923 m, 4.254 m | 1.8000 m/s² | 639 to 1,197 | `LimitedAuthority` 213 to 399, `UnavoidableConflict` 1 |
-| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28 of 30 by 90 s | 2.930 m, 3.834 m | 1.7298 m/s² | 11,531 to 11,642 | `LimitedAuthority` 3,844 to 3,881, `Waiting` 488 to 602, `Blocked` 3 to 8 |
+| mass x 0.95, jetselect told 4500 kg | PASS | 54.900 s | 3.105 m, 4.073 m | 1.8947 m/s² | 0 | none |
+| mass x 1.1 | PASS | 54.883 s | 3.142 m, 4.677 m | 1.6779 m/s² | 0 | none |
+| mass x 1.25 | PASS | 54.967 s | 3.157 m, 4.910 m | 1.5212 m/s² | 0 | none |
+| mass x 1.6 | PASS | 58.717 s, 55.283 s, 55.267 s | 3.146 m, 4.618 m | 1.2456 m/s² | 0 | `Waiting` 964 to 1,544 agent-ticks |
+| mass x 0.85 | **FAIL** `[limits]` | 54.950 s | 3.120 m, 4.617 m | 2.1176 m/s² | 0 | none |
+| thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.067 s to 55.083 s | 3.131 m, 4.611 m | 1.8000 m/s² | 81 | `LimitedAuthority` 27 |
+| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 63.933 s, 59.400 s | 2.745 m, 4.992 m | 1.8000 m/s² | 1,737 to 2,079 | `LimitedAuthority` 579 to 693, `Waiting` 0 to 146 |
+| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28 of 30 by 90 s | 2.778 m, 4.340 m | 1.7060 m/s² | 11,568 to 13,273 | `LimitedAuthority` 3,835 to 4,424, `Waiting` 106 to 813, `UnavoidableConflict` 21 (baseline and nominal crossing), `Blocked` 36 (shifted crossing) |
 
 - *A wrong mass* is not seen as tracking error (at most 3.7e-4 m and 0.031 m/s in these
   flights), because every order re-bases the reference on the realised velocity. It is
@@ -1597,29 +1640,49 @@ Each is `--crossing --shift auto`; the ranges are over its two or three runs.
   no rule for a body that over-delivers, and nothing was changed to hide it.
 - *At mass x 1.6* the realised acceleration is 62.5 % of the ordered one, just above the
   60 % at which section 4.11 reports `LimitedAuthority`, so the library goes on planning
-  with authority the body does not have. Clearance holds (3.17 m), every agent arrives by
+  with authority the body does not have. Clearance holds (3.15 m), every agent arrives by
   the scene's rule (within 1 m below 0.15 m/s for 2 s), but the approach to the berths is
   slow and `Waiting`: in the two crossing runs the scene's rule ended the flight before a
-  single Hold had been issued. In the nominal one, traced, all 30 agents were then 0.57 m
-  to 0.71 m from their berths on Velocity orders, `Waiting` (the farthest three with reason
-  "stalled").
-- *Weak jets* are reported: the pilot's own shortfall test counts 99 to 11,642 saturated
+  single Hold had been issued. In the nominal one of the first flights, traced, all 30
+  agents were then 0.57 m to 0.71 m from their berths on Velocity orders, `Waiting` (the
+  farthest three with reason "stalled"); the merged code was not traced again.
+- *Weak jets* are reported: the pilot's own shortfall test counts 81 to 13,273 saturated
   ticks, the library answers with `LimitedAuthority`, and the school still arrives with
   clearance down to thrust x 0.15. At x 0.1 `Ability` promises 2 m/s² to a body that has
-  0.75 to 1.31; two agents are still on their way at 90 s (agent 109 0.23 m from its berth,
-  agent 118 2.4 m to 10 m), with no clearance failure (2.93 m). Assumption 3 of section 5
-  (a truthful `Ability`) is what the three weak-jet rows violate, by design.
-- jetselect's `Status::Saturated` alone would have reported 16 to 19 of the 99 to 105
-  saturated ticks at thrust x 0.2 (section 8).
+  0.75 to 1.31; two agents are still on their way at 90 s (agents 107 and 109, 1.2 m and
+  0.17 m from their berths and still moving; in the shifted crossing agents 102 and 107,
+  15.3 m and 7.6 m), with no clearance failure (2.78 m). The library says what it sees on
+  the way: 21 agent-ticks of `UnavoidableConflict` with `host_assist` in the baseline, 36
+  of `Blocked` in the shifted crossing. Assumption 3 of section 5 (a truthful `Ability`)
+  is what the three weak-jet rows violate, by design.
+- jetselect's `Status::Saturated` alone would have reported 16 to 19 of the 81 saturated
+  ticks at thrust x 0.2 (section 8).
 
 Not done through JetSelect: A02 to A05; a Hold on a moving frame; disturbances, thrust lag,
 sensor noise or command latency; `estimate_stop()` as stopping-distance feedback.
 
+**Triage of what the three integrations reported about the core.** Each item was
+reproduced on the merged code before it was judged.
+
+| Reported by | Item | Verdict |
+|---|---|---|
+| Benchmark | A `Blocked` or `Waiting` order that names no limiter (crowded-256: "first Blocked order: agent 1087 ... limited by nothing") | **Bug, fixed.** The diagnosis named only what the chosen manoeuvre meets, and a stalled agent standing still meets nothing; the stall ladder then had nothing to sidestep or flip against. A stalled order now names what its preference ran into (4.9, `orders.h`; test `[orders]` "a stalled agent that meets nothing itself names what its preference ran into", 18 assertions fail without the change). Re-flown: no stalled order without a limiter in crowded-86, -130 and -256 |
+| Unreal boundary | The core does not compile as one translation unit (UnrealBuildTool's default) | **Bug, fixed.** Three helper names were defined in two unnamed namespaces each. Defined once now; `flightweave_unity_check` compiles the merged core under the strict flags with both compilers |
+| Unreal boundary | Two tests keep a `Memory` (a quarter megabyte) on the stack | **Fixed** (tests only). Largest test frame now 3 kB |
+| Unreal boundary | A core test fails on wall time (0.7 s for about 35,000 sweeps) | **Fixed** (test only). 0.30 s was measured in a sanitised Debug build; the ceiling is 20 s, a guard against a refinement that runs away, and the time is still printed |
+| Benchmark | A late School member strands itself inside its own formation (86 agents and more) | **Real, not fixed: risk 21.** A liveness failure with clearance kept. What it needs is a route round occupied berths, which is new behaviour, not a correction; not attempted during integration |
+| Benchmark | The 2 ms p95 target is missed at 84 agents; cost grows with n² even when nothing interacts | **Real, not a defect of behaviour: risk 2.** A provisional target, missed and reported; nothing was optimised. The candidates are in [benchmark.md](benchmark.md) |
+| JetSelect example | A body that realises 62.5 % of the ordered acceleration (mass x 1.6) is not reported as `LimitedAuthority` | **As designed.** The threshold is 60 % (4.11) and the body is not the one `Ability` describes (assumption 3). Clearance held; the approach to the berths was slow and `Waiting`. Not changed: a threshold nearer 1 would trade this for false reports during ordinary transients, and it was not tuned on one diagnostic flight |
+| JetSelect example | A body lighter than jetselect is told over-delivers and breaks the scene's acceleration limit (mass x 0.85) | **Not the library's to fix.** `step()` orders 1.8 m/s² and the body does 2.12; the pilot and the host own what the body realises. The library has no rule for over-delivery and none was added |
+| JetSelect example | With thrust caps at a tenth, `Ability` promises what the body cannot do; two agents do not arrive | **Assumption 3 violated by construction.** Reported by the library as `LimitedAuthority`, and at the worst as `UnavoidableConflict`; clearance held |
+
 **Cost.** `flightweave::step` for the 30-agent scene on the build machine (Intel Xeon at
 2.3 GHz, one core), wall time per
-coordination tick over the 1,098 ticks of a flight: median 0.54 ms, p95 0.85 ms, p99
-0.97 ms, largest 1.9 ms to 2.1 ms from run to run (GCC 13; Clang 18: 0.45 ms, 0.72 ms,
-0.82 ms). Median and p95 were 0.89 ms and 1.11 ms in the first flight; nothing was
-optimised since, the scene is less contested. The runner prints these figures with every
+coordination tick over the 1,098 ticks of a flight, measured again on the merged code with
+the process pinned to one core: median 0.55 ms, p95 0.82 ms, p99 0.97 ms, largest 1.0 ms
+in the baseline and 0.58 ms, 0.83 ms, 0.93 ms, 1.1 ms in the crossing (GCC 13; Clang 18:
+0.46 ms, 0.72 ms, 0.83 ms in the baseline). Unpinned, beside other work, single ticks of
+1.3 ms to 3.2 ms were seen. Median and p95 were 0.89 ms and 1.11 ms in the first flight;
+nothing was optimised since, the scene is less contested. The runner prints these figures with every
 summary. They are under the provisional 2 ms p95 for this 30-agent scene; at 84 agents the
 target is missed ([benchmark.md](benchmark.md), risk 2).

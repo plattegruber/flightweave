@@ -85,16 +85,20 @@ the baseline.
 | | Baseline | Crossing |
 |---|---|---|
 | Result | PASS | PASS |
-| Arrived | 30 of 30, last at 54.900 s | 30 of 30, last at 54.900 s |
-| Smallest swept gap | 3.182 m | 3.182 m; 4.721 m to the intruder |
-| Peak speed, peak acceleration | 13.3000 m/s, 1.8000 m/s² | 13.3000 m/s, 1.8000 m/s² |
+| Arrived | 30 of 30, last at 54.883 s | 30 of 30, last at 54.883 s |
+| Smallest swept gap | 3.105 m | 3.048 m; 4.773 m to the intruder |
+| Peak speed, peak acceleration | 13.3000 m/s, 1.8000 m/s² | 13.2867 m/s, 1.8000 m/s² |
 | Saturated ticks (thrusters, limiter) | 0, 0 | 0, 0 |
 | Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m |
-| Station keeping (Hold) | 0.1377 m | 0.1379 m |
-| Attitude excursion, main engine | 9.035e-17 degrees, 0 N | 9.035e-17 degrees, 0 N |
-| State hash | `b122aa4a3ca87925` | `38002d21c670b597` |
+| Station keeping (Hold) | 0.1379 m | 0.1399 m |
+| Attitude excursion, main engine | 1.006e-16 degrees, 0 N | 1.006e-16 degrees, 0 N |
+| State hash | `cc922b192f6c9e55` | `ae99f635ba844751` |
 
-The flight matches the reference host's to 6.6e-11 m. That is the mapping working, and it
+These are the flights of the code as merged (the library's start from rest, its handling of
+`Ability` and of a late crossing vessel changed after this example was first flown; the
+first flights are in `docs/design.md` section 15 beside these).
+
+The flight matches the reference host's to 4.1e-11 m. That is the mapping working, and it
 is also a statement about the simulation: the body is exactly the one jetselect is told
 about, thrust follows the command within the tick, and nothing disturbs it. Tracking error
 and saturation are therefore recorded as (almost) nothing in the acceptance runs.
@@ -107,7 +111,8 @@ library plans with does not). `--true-mass-factor <f>` scales the real mass and 
 provided one and the runner says so; these are not acceptance runs. They exist to see the
 saturation and tracking records move, and two of them fail honestly: a body 15 % lighter
 than jetselect is told realises 2.1176 m/s² for 1.8 asked and breaks the scene's limit, and
-thrust caps at a tenth leave two agents short of their berths at 90 s. The table is in
+thrust caps at a tenth leave two agents short of their berths at 90 s (and, with the
+library as merged, 21 agent-ticks of `UnavoidableConflict` on the way). The table is in
 `docs/design.md` section 15.
 
 ## Not here
