@@ -1,9 +1,9 @@
 // The reference pilot: it follows the reference motion of an order with bounded acceleration
 // and bounded speed, and never changes velocity any other way.
 //
-// flightweave::reference is still a stub in parts of the tree, so these tests give the pilot
-// the host's own reading of the documented timeline (reference_model), which is tested here
-// first against the comments in guidance.h and pilot.h.
+// These tests give the pilot the host's own reading of the documented timeline
+// (reference_model), which is tested here first against the comments in guidance.h and
+// pilot.h, so that the host is checked independently of flightweave::reference.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

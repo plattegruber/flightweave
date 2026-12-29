@@ -2,20 +2,23 @@
 
 Release A: free flight and formation (A1 to A6, acceptance A01 to A05).
 
-**Status of this document.** It is the contract the implementation is written against. The
-public headers in `core/include/flightweave/` and the internal headers in `core/src/` are
-final; the `.cpp` files are stubs. Nothing described here has been simulated yet. Every
-time, distance and cost figure below is arithmetic from the brief and `fixtures/school.json`
-(a kinematic model of the paths, not the solver), and is a prediction to be checked against
-realised trajectories. The jetselect figures in section 8 are quoted from the measurements
-taken at revision `545b50dc` while preparing this design; they were not repeated here.
+**Status of this document.** It describes what the code does. Every module is implemented
+and `step()` runs the whole pipeline; where the implementation departed from the first
+design the text below was changed, and section 15 lists those changes in one place together
+with the result of the first flight of `fixtures/school.json`. The time, distance and cost
+figures in sections 9 and 10 are still arithmetic from the brief and the fixture (a
+kinematic model of the paths, not the solver): predictions, checked against realised
+trajectories only as far as section 15 says. The jetselect figures in section 8 are quoted
+from the measurements taken at revision `545b50dc` while preparing this design; they were
+not repeated here.
 
 Contents: [decisions](#1-decisions) · [contract](#2-the-contract-in-one-page) ·
 [one tick](#3-one-tick) · [algorithm](#4-algorithm) · [safety](#5-safety-what-is-claimed-and-on-what-assumptions) ·
 [determinism](#6-determinism-memory-and-capacity) · [defaults](#7-default-parameters) ·
 [jetselect mapping](#8-order-kinds-and-jetselect) · [school.json](#9-numeric-analysis-of-schooljson) ·
 [other acceptance cases](#10-the-other-acceptance-cases) · [review concerns](#11-how-the-review-concerns-were-resolved) ·
-[risks](#12-known-risks) · [B and C](#13-left-for-releases-b-and-c) · [modules](#14-module-split)
+[risks](#12-known-risks) · [B and C](#13-left-for-releases-b-and-c) · [modules](#14-module-split) ·
+[integration record](#15-integration-record)
 
 ---
 
@@ -90,7 +93,7 @@ of the tick and optional `AgentDebug` records.
 
 | Situation | Outcome |
 |---|---|
-| NaN or infinity where a finite number is required; `dt <= 0`; `dt`, seed or frame revision differing from Memory; tick not after Memory's; Memory version mismatch; `previous` and `next` aliased; snapshot age negative or above `max_snapshot_age`; latency beyond `max_latency_ticks`; an entity id equal to `no_id`; duplicate id within a kind; non-unit quaternion; non-positive radius; proxy or route range outside its array; any Ability, Style, Config, agent, group, contact or waypoint field out of its documented range | **Rejected**, `TickStatus::InvalidInput` |
+| NaN or infinity where a finite number is required; `dt <= 0`; `dt`, seed or frame revision differing from Memory; tick not after Memory's; Memory version mismatch; `previous` and `next` aliased; snapshot age negative or above `max_snapshot_age`; latency beyond `max_latency_ticks`; an entity id equal to `no_id`; duplicate id within a kind; non-unit quaternion; non-positive radius; proxy or route range outside its array; any Ability, Style, Config, agent, group, contact or waypoint field out of its documented range; any magnitude above 1e12 | **Rejected**, `TickStatus::InvalidInput` |
 | More agents or groups than Memory holds; workspace unbound or bound for smaller limits; fewer output slots than agents | **Rejected**, `TickStatus::CapacityExceeded`, `Result::required` filled |
 | Agent names a group that is not in the snapshot; frame anchor not in the snapshot; `Frame::valid == false` | Committed. `Status::MissingTarget`; the agent coasts under protection. Never steered to the origin. |
 | Frame track older than `max_target_age` | Committed. `Status::StaleTarget`; same motion. |
@@ -105,6 +108,25 @@ A rejected tick writes nothing to `output`, assigns `next = previous`, and leave
 workspace reports as they were. `Result` names the first problem in canonical order, its
 entity and id, and the total count; `validate()` lists up to 32.
 
+Canonical order: clock, config, memory, capacity (Memory, then workspace and output),
+duplicate and invalid ids, then agents, groups and contacts by ascending id, then waypoints
+and proxy spheres by index. There is one report per distinct (problem, entity, id), and the
+count counts reports, not bad fields. Aliased Memory is visible to `step()` only and is
+named ahead of everything else. Details that the headers now state:
+
+- Every double must be finite, used or not (an unused NaN could still reach a hash), except
+  the three documented to accept infinity. A `Frame` behind an anchor or with
+  `valid == false` is checked for finiteness only.
+- Uncontrolled and Excluded agents may have zero `Ability` limits; Active agents need them
+  positive, and `LatencyTooLong` applies to Active agents only.
+- A snapshot age that alone needs more than `max_latency_ticks` periods is
+  `LatencyTooLong` on the clock. With dt 0.05 that is any age above 0.2 s, so the default
+  `max_snapshot_age` of 0.25 s is never the binding limit at that rate.
+- A Memory whose counts exceed its capacity is `MemoryVersionMismatch` and is not read.
+- `TooManyAgents` and `TooManyGroups` are reported against `Entity::Memory`.
+- The workspace must be bound for at least as many agents as `previous` holds, because each
+  one that left produces a `Disappeared` event (`Result::required` says so).
+
 ---
 
 ## 3. One tick
@@ -112,9 +134,11 @@ entity and id, and the total count; `validate()` lists up to 32.
 `step.cpp` only orchestrates. Steps 1 and 2 have no effects; from step 3 on the tick is
 certain to commit.
 
-1. **Reject early**: aliased Memory, unbound workspace, counts beyond capacity.
-2. **Validate** everything (`checks.h`). Canonical order: ids are sorted into index arrays
-   in the workspace; every later loop runs in ascending id.
+1. **Reject early**: aliased Memory.
+2. **Validate** everything (`checks.h`, `check_snapshot`: the same function `validate()`
+   is), capacity and storage included. Ids are sorted into index arrays in the workspace;
+   every later loop runs in ascending id. The only thing written before the tick is certain
+   to commit is that id-order scratch, which lies apart from the reports.
 3. **Resolve** (`resolve.h`): contacts and tracks advanced to the decision instant by their
    age; frames and anchors looked up; group centroids.
 4. **Membership** (`membership.h`): each agent's memory is carried by id into `next`;
@@ -145,10 +169,14 @@ With scale *s* = `Ability::authority` × the remembered authority scale:
 | planning acceleration *a* | `acceleration_fraction` · `max_acceleration` · *s* | 0.90 · 2 = 1.8 m/s² |
 | contingency brake *b* | `contingency_brake_fraction` · `max_braking` · *s* | 0.85 · 2 = 1.7 m/s² |
 | arrival brake *b_arr* | `arrival_brake_fraction` · `max_braking` · *s* | 0.60 · 2 = 1.2 m/s² |
-| latency ticks | ceil((`command_latency` + `snapshot_age`) / dt), at most 4 | 0 |
+| latency ticks | ceil((`command_latency` + `snapshot_age`) / dt − 1e-9), at most 4 | 0 |
 
-The speed cap is relative to the rest velocity. A reported stopping distance *d* lowers the
-contingency brake to at most |**v** − **w**|² / (2 *d*). Guidance therefore never orders
+The 1e-9 keeps a delay of a whole number of ticks from rounding up to the next one
+(0.35 / 0.05 is 7.000000000000001); validation compares the same expression. The speed cap
+is relative to the rest velocity. A reported stopping distance *d* > 0 lowers the
+contingency brake to at most |**v** − **w**|² / (2 *d*), but not below `Authority::floor`
+of its nominal value, so the brake stays positive near rest; a pilot whose estimate includes
+reaction lag sits on that floor at low speed. Guidance therefore never orders
 more than 1.8 m/s² or plans faster than 13.3 m/s against hard limits of 2 and 14; the
 difference is the margin for discretisation and tracking.
 
@@ -156,7 +184,10 @@ Attainable acceleration along a unit direction **d**, with **h** the unit of **v
 and *c* = **d**·**h**: `max_acceleration` if *c* ≥ 0, else
 1 / sqrt((*c*/`max_braking`)² + (1 − *c*²)/`max_acceleration`²); with axis limits, also no
 more than the body-axis box allows along **d**. Candidates are shortened to this, never
-turned.
+turned; the speed limit is applied first and the shortening second, because limiting the
+speed can tilt an acceleration slightly and shortening cannot break the speed bound.
+`Guidance::acceleration_cap` is the larger of the planning acceleration and the fallback
+brake, so the expiry branch always fits under the cap a pilot enforces.
 
 ### 4.2 Targets and the rest velocity (`resolve.h`)
 
@@ -170,8 +201,11 @@ acceleration **a_F**, orientation R_F, angular velocity **ω**):
 
 `s` is `Agent::slot`, or without one the *virtual slot* captured when the leg began: the
 agent's offset from the group centroid (School, Formation), or `standoff` along its own
-bearing from the frame origin (Escort). An ungrouped agent with a destination targets that
-fixed point with rest velocity zero.
+bearing from the frame origin (Escort). The offset is that of the guided point, and it is
+latched only for a guided agent. An ungrouped agent with a destination targets that fixed
+point with rest velocity zero. A missing anchor, an invalid or stale track or an unknown
+group never yields a target position. An agent the frame is anchored to must not itself be
+a member of an Escort group (it would chase a station `standoff` away from itself).
 
 The **rest velocity** is what "stopped" means for an agent: the velocity its contingency
 brakes to. Escorts brake to their leader's velocity, not to zero. It is remembered with the
@@ -200,6 +234,9 @@ Built from the snapshot alone. Later steps override earlier ones.
 3. **Style** (`flock.h`): cohesion, alignment and separation over same-group neighbours
    within `neighbor_range`, each bounded by a quarter of cruise, scaled by
    (1 − `rigidity`) and by the berth fade; plus the seeded lane offset on the aim.
+   Cohesion uses positions relative to the slots (blended by 1 − fade in a school);
+   separation always uses real distances, since slot-relative separation would see an
+   on-station formation as coincident.
 4. **Stall sidestep** (section 4.9), if the ladder has reached it.
 5. **Corridor**: held inside the route corridor.
 6. **Detour** (`detour.h`), last so that style cannot steer back in. For an obstacle at rest
@@ -220,7 +257,17 @@ Built from the snapshot alone. Later steps override earlier ones.
    vector, is latched, the direction turns smoothly all the way round. Up to
    `max_detour_passes` obstacles are chained; beyond that, or if the tangent leaves the
    corridor, the group reports `needs_new_route`. Speed is never changed by the detour.
+   An agent already inside ρ is steered along unit(**n̂** − *k* **ĉ**) with *k* growing from
+   0 at the surface to 0.5 once the detour margin is used up, so grazing the sphere does
+   not kick the heading.
 7. **Cap** to the cruise speed relative to the rest velocity.
+
+An agent with no goal, or with a stale or missing target, prefers exactly its present
+velocity; none of the steps above is applied. The leg cap is never below the slot's own
+speed relative to the rest velocity. On a route, the run to waypoint 0 starts where the
+frame origin would be with the agent on station (Memory has no leg-start field), and its
+corridor does not bind before waypoint 0. Reaching a waypoint counts as progress for the
+stall ladder.
 
 **Variation** (`hashing.h`) is a pure function of (seed, id): cruise −6 % to 0, response
 ±20 %, spacing ±15 %, detour margin 0 to +25 %, lane offset up to spacing/4, all times
@@ -264,7 +311,18 @@ path; unaccelerated pieces are solved exactly; a curved piece of length *h* is b
 below by its chord distance (the brief's formula, minimum of |**r0** + *t*(**r1** − **r0**)|)
 minus |**a_rel**| *h*²/8, and halved until that shows the required gap or the error is
 under `sweep_tolerance` (5 mm). The bound is one-sided: a sweep may call a clear pair a
-conflict, never the reverse.
+conflict, never the reverse. What a result promises: the gap is never above the true
+minimum; when it is below the gap asked for it is within the tolerance of the true minimum;
+when the pair is clear it is only a lower bound. Selection therefore sweeps intents against
+the comfort gap wherever it uses the value. Growing radii are refined like curvature. Over
+an infinite interval, tails with relative speed below 1e-9 m/s are at relative rest (two
+brake-outs to one rest velocity end equal only to rounding), and a radius sum that grows
+for ever reports a lost gap, so uncertain movers are always given a finite horizon.
+Tolerances below 1e-6 m are served at 1e-6 m.
+
+Compound proxies are not used by the selection in release A: every body is its bounding
+sphere (`Proxy::radius`). `sweep_compound` exists and is tested, but `World` carries no
+proxy spheres to feed it.
 
 ### 4.6 Candidates (`candidates.h`)
 
@@ -277,8 +335,8 @@ Fixed indices; ties go to the lower index.
 | 2 | repeat | last tick's | last tick's |
 | 3 | coast | 0 | **v** |
 | 4 | brake | straight toward **w** at *b* | **w** |
-| 5 | keep | the remainder of the last certified plan | last tick's |
-| 6, 7 | tangent | toward a velocity that passes the limiter on the latched side at the comfort distance | that velocity |
+| 5 | keep | the remainder of the last certified plan | what it flies: **v** while coasting, **w** once braking |
+| 6, 7 | tangent | toward a velocity that passes the limiter on the latched side at the comfort distance, widened by what the ramp onto it costs | that velocity |
 | 8–15 | nudge | preferred ± `nudge_fraction`·*a* along e2, e3 and diagonals | **v_pref** + nudge · `intent_time` |
 | 16–21 | axis | ±*a* along e1, e2, e3 | **v** + acc · `intent_time` |
 | 22–29 | corner | *a* along (±e1 ± e2 ± e3)/√3 | likewise |
@@ -287,7 +345,10 @@ e1 is the preferred heading relative to the rest frame, e2 the agent's persisten
 axis made perpendicular to it, e3 their cross product. No world axis is used. Every
 acceleration is shortened to what is attainable and to the speed cap before evaluation.
 `repeat` and the change term of the cost are the anti-chatter measures; `tangent` gives a
-continuous, non-quantised way round a neighbour.
+continuous, non-quantised way round a neighbour. `repeat` is absent on the tick after
+`keep` was chosen. `keep` announces what it flies and not last tick's intent: an intent
+announced again every tick and never flown would pass check N for nothing. The orders
+still in flight are defined once, by `in_flight_schedule` in `path.h`.
 
 ### 4.7 Checks, tiers and selection (`select.h`)
 
@@ -295,7 +356,9 @@ Each candidate is predicted against every other body. Three checks:
 
 - **I (invariant).** Its contingency against the contingency of every cooperating agent
   with *the same rest velocity*, and against every obstacle at rest in that frame, for all
-  time.
+  time. A new contingency must show the required gap plus two sweep tolerances; `keep`
+  must show the required gap only. The difference is the sweep's own one-sided error, so a
+  plan certified once still passes when it is swept again a tick later.
 - **F (clean stop).** Its contingency against traffic, uncontrolled agents, moving
   obstacles and cooperating agents with a *different* rest velocity, until
   `traffic_dwell` after both have come to rest (at most `max_horizon`).
@@ -329,7 +392,7 @@ Tiers, best first:
 | 1 | ✓ | ✗ | ✓ | flying through is predicted clear, an emergency stop would not be | Valid, `NoCleanStop` |
 | 2 | ✓ | ✓ | ✗ | safe to stop; must correct course later | Valid |
 | 3 | ✓ | ✗ | ✗ | predicted conflict with traffic | `UnavoidableConflict`, `ConflictImminent` |
-| 4 | ✗ | | | certified separation lost | `UnavoidableConflict`, `InvariantLost` |
+| 4 | ✗ | | | certified separation lost | `UnavoidableConflict`, `InvariantLost` (`ConflictImminent` when the limiting body is a contact) |
 
 Preferring tier 0 over tier 1 is what keeps an agent from parking in a crossing vessel's
 path: when a clean stop short of it exists, that is chosen.
@@ -337,10 +400,14 @@ path: when a clean stop short of it exists, that is chosen.
 Within tiers 0 to 2 candidates are ordered by: not passing a body on the wrong side inside
 the comfort gap; then cost; then index. Costs within 1e-9 relative are equal.
 
-    cost = w_dev |u − v_pref|²/c² + w_eff |acc|²/a² + w_chg |u − u_last|²/c²
+    cost = w_dev |u − v_pref|²/c² + w_eff |acc − acc_pref|²/a² + w_chg |u − u_last|²/c²
          + w_comfort Σ_j 2 share_j (max(0, comfort_j − gap_j)/comfort_margin)² / (1 + t_j/2)
 
-with *u* the intent velocity and *c* the cruise speed. `share` is this agent's part of the
+with *u* the intent velocity, *c* the cruise speed and *acc_pref* the (attainable)
+acceleration of the preferred candidate. Effort is measured from the preferred acceleration
+and not from zero: measured from zero, coasting beats accelerating whenever the velocity
+error is under about 22 % of cruise, and agents neither reach cruise nor brake for their
+slots in time. `share` is this agent's part of the
 comfort gap: 1 against anything that cannot or will not dodge, otherwise proportional to
 planning acceleration and `priority_ratio` per priority step, so a 0.5 m/s² agent takes 0.2
 against a 2 m/s² one. Shares only weight comfort. They never enter a check.
@@ -358,12 +425,14 @@ acceleration within the cap: no impulse, no invented braking.
 3. Evaluate in ascending (base cost, index). Run I first, then F, then N; N only if I holds.
    Stop when the best so far is tier 0 on the right side and no remaining base cost is
    below its cost. In open space that is one or two candidates.
-4. **Rest-velocity transition.** If the best is tier 3 or 4 and the remembered rest
-   velocity differs from the target's, repeat with the remembered one and keep the better
+4. **Rest-velocity transition.** If the best failed check I or F (tier 1, 3 or 4) and the
+   remembered rest velocity differs from the target's, repeat with the remembered one and keep the better
    result. A group that is retargeted or whose leader changes velocity thus keeps its old
    certified contingency (`Waiting`, `RestTransition`) until a brake-out to the new velocity
    is clear. A change of rest velocity alone never produces `UnavoidableConflict`.
-5. Publish the winner's paths for the agents that decide later.
+5. Publish the winner's paths for the agents that decide later, and with them the rest
+   velocity of the contingency just published (`AgentView::rest_velocity` is overwritten),
+   so later agents sort this one into check I or F by the plan they actually see.
 
 **Culls.** A body is skipped for a check only when no candidate could be affected. The
 contingency of any ordinary candidate stays within
@@ -394,9 +463,14 @@ Each agent remembers its best distance to go. Without `progress_epsilon` of impr
 for: 2 s → `Waiting`; 4 s → a sidestep of 0.3 × cruise round whatever limits it is added to
 the preference; 8 s → the passing or detour side is flipped, once, no sooner than 5 s after
 a previous flip; 15 s → `Blocked`, `host_assist`, and the group reports `corridor_blocked`
-or `needs_new_route`. Pairwise deadlock cannot occur (decisions are sequential and one
-party always sees the other's choice). Gridlock among three or more is detected and
-reported, not solved.
+or `needs_new_route`. An agent within `progress_epsilon` of its target is never stalled
+(the last half metre of the arrival curve takes seconds); one that is holding, has no goal
+or no valid target is not stalled either and forgets its best distance. The flip is retried
+each tick until something can be flipped, once per stall; when the limiter is the detour
+obstacle the detour normal and any latched side flip together. Pairwise deadlock was
+expected not to occur (decisions are sequential and one
+party always sees the other's choice); the first school flight shows that it does, at the
+berths (section 15). Gridlock is detected and reported, not solved.
 
 ### 4.10 Arrival and holding (`arrival.h`)
 
@@ -407,14 +481,18 @@ its slot, and gets a `Hold` order naming its target point, offset, group and anc
 holding school drones need 6.6 + 1.5 + 2 × 0.75 = 9.6 m between slots; the grid has 12 m.
 A holding agent takes no share of anyone's avoidance and ignores cooperating agents'
 intents, so late arrivals go round it; it still leaves its station for traffic. `arrived`
-latches after `hold_time` (2 s) inside the tolerances; the group is `ready` when every
-guided member has arrived.
+latches after `hold_time` (2 s) inside the tolerances, stays while the agent is inside or
+still holding, and drops when it is neither; the group is `ready` when every guided member
+has arrived. A remembered Hold plan counts as a ball on its slot only while the agent is
+still holding on a target that resolves; after a new leg or a lost target it is flown out
+from the realised state with the allowance kept in its radius.
 
 ### 4.11 Execution feedback (`planning_limits.h`)
 
 On `PilotStatus::Saturated`, on an achieved acceleration below 60 % of what was ordered, or
-on a realised position more than half the tracking tolerance from the planned one, the
-remembered authority scale is multiplied by 0.8 (floor 0.25) and the agent reports
+on a realised position more than half the tracking tolerance from the planned one (the
+last two are not judged for a Hold plan, whose pilot is allowed the wider hold allowance),
+the remembered authority scale is multiplied by 0.8 (floor 0.25) and the agent reports
 `LimitedAuthority`. After 1 s without such a tick it recovers by 2 % per tick. The scale
 multiplies speed, acceleration and braking limits, so the agent asks for less, brakes
 earlier and flies slower (through the leg cap).
@@ -457,8 +535,8 @@ check I, a tier 0 to 3 choice always exists, and the property carries over.
 - Liveness in dense multi-agent gridlock. It is detected and reported.
 
 **Evidence required.** The safety statement for A01 to A04 is the swept clearance of the
-*realised* 60 Hz trajectories, including the final hold, computed by a checker in `tools/`
-that shares no code with `sweep.cpp`. Any tier 3 or 4 tick in A01 or A02 is a defect to
+*realised* 60 Hz trajectories, including the final hold, computed by a checker in the
+reference host (`host/src/clearance.cpp`) that shares no code with `sweep.cpp`. Any tier 3 or 4 tick in A01 or A02 is a defect to
 investigate, not a tolerated event: it means an assumption was broken.
 
 ---
@@ -475,6 +553,9 @@ investigate, not a tolerated event: it means an assumption was broken.
 - **Replay.** Same build, same inputs, same Memory: identical orders and Memory, bit for
   bit. Across compilers and CPUs: agreement to tolerance only (documented per test).
   `hash(Memory)` and `hash(span<Guidance>)` are the canonical state and command hashes.
+  The hasher is FNV-1a fed each 64-bit word as eight bytes, least significant first (a
+  whole-word xor would let two sign flips cancel); the order hash digests each order and
+  sums the mixed digests, so it does not depend on the span's order.
 - **Render rate.** The library sees coordination ticks only. A host with a fixed-step
   accumulator produces the same tick sequence at 24, 60 and 144 Hz; the example runner must
   implement one.
@@ -491,7 +572,9 @@ investigate, not a tolerated event: it means an assumption was broken.
   event resolved in id order; unaffected agents' memory is untouched byte for byte.
 - **Capacity.** `workspace_bytes(Limits)` = 4096 + 3072·agents + 768·groups + 384·contacts
   + 64·proxy spheres (856 kB at 256 / 32 / 64 / 256; 98 kB for the school). All of these
-  are counts the host controls. Nothing is ever dropped: no neighbour cap, no constraint
+  are counts the host controls. The block is carved once, at `bind()`, with the reports
+  first and every array at a fixed place, so a later rejected step cannot disturb the
+  reports of the last committed one. Nothing is ever dropped: no neighbour cap, no constraint
   cap, no pair pool. The one bounded table is the passing-side memory, a preference whose
   evictions are counted.
 - **Allocation.** None, anywhere in the core. No exceptions, no RTTI.
@@ -715,7 +798,7 @@ covered in section 6; each bad input maps to a row of the table in section 2.
 | Flying at the hard limits | Speed 0.95, acceleration 0.90, braking 0.85 of the limits; the runner asserts realised peaks. |
 | First tick has no certified plan | An agent without a plan is treated as "brake now"; A03 and A04 start that way and must yield `Valid`, with `UnavoidableConflict` only in the ±5 m case. |
 | Stopping in a crossing vessel's path | Check F and the tier 0 over tier 1 preference. |
-| Validation must not share a bug with the library | The swept-clearance checker in `tools/` is written independently of `sweep.cpp`. |
+| Validation must not share a bug with the library | The swept-clearance checker in `host/` is written independently of `sweep.cpp`. |
 
 Two concerns are **not** solved by design and are carried as risks: the cost in a crowded
 84-agent scene, and gridlock among three or more agents.
@@ -724,10 +807,10 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 
 ## 12. Known risks
 
-1. **Nothing has been run.** The API was frozen on arithmetic. The first implementation
-   milestone should be modules path, sweep, candidates and select driving the 30-drone
-   reference run, before the rest is polished. If that run contradicts section 9, the
-   headers change before anything else is built on them.
+1. **One flight has been run, and it does not pass A01.** See section 15: 27 of 30 arrive,
+   clearance holds, three agents end wedged near their berths. The berth entry is the
+   first thing to fix; nothing else in sections 9 and 10 has been compared with realised
+   trajectories yet (no crossing, A02, A03 variants or A04 run is on record).
 2. **Cost when crowded.** One reference sweep per body per agent per tick is 7,500 sweeps
    for 84 agents before any candidate is evaluated. The provisional 2 ms p95 is at risk in
    crowded scenes; the levers are a cheaper far-field cull, fewer direction candidates, and
@@ -763,7 +846,14 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 14. **Memory is a quarter megabyte** at default capacity and must not sit on a small stack.
     Every translation unit must agree on the capacity macros; the CMake target exports them.
 15. **MSVC has not been built.** The flags mirror jetselect's (`/W4 /WX /permissive- /GR-
-    /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 compiled this skeleton.
+    /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 have compiled the code.
+16. **Braking stronger than acceleration.** `attainable_acceleration` allows up to
+    `max_braking` against any non-zero heading, however slow. An agent with
+    `max_braking > max_acceleration` could be clamped with it through rest for a whole
+    period. The fixtures have equal limits; callers do not yet zero the heading below
+    about *a* · dt.
+17. **No leg-start in Memory.** The first run of a route is reconstructed from the slot
+    offset (section 4.3), not from where the leg began.
 
 ---
 
@@ -793,10 +883,9 @@ migration, the Unreal wrapper.
 
 ## 14. Module split
 
-Public headers are frozen. Internal headers (`core/src/*.h`) carry final signatures and the
-specification of every function; each `.cpp` belongs to exactly one module, so modules can
-be implemented in parallel without two people editing one file. `model.h` (shared types)
-and `arena.h` are read by everyone and changed only by agreement.
+Internal headers (`core/src/*.h`) carry the specification of every function; each `.cpp`
+belongs to exactly one module. `model.h` (shared types) and `arena.h` are read by everyone
+and changed only by agreement.
 
 | Module | Files | Depends on |
 |---|---|---|
@@ -805,6 +894,7 @@ and `arena.h` are read by everyone and changed only by agreement.
 | describe | `describe.cpp` (complete) | — |
 | canonical | `canonical.cpp` | — |
 | validate | `validate.cpp` (`checks.h`) | canonical |
+| host | `host/` (not part of the core) | public headers only |
 | arena | `arena.cpp` | — |
 | resolve | `resolve.cpp` | canonical, hashing |
 | membership | `membership.cpp` | canonical, hashing |
@@ -817,17 +907,17 @@ and `arena.h` are read by everyone and changed only by agreement.
 | flock | `flock.cpp` | hashing |
 | detour | `detour.cpp` | route, hashing |
 | preferred | `preferred.cpp` | arrival, route, flock, detour, progress, hashing |
-| candidates | `candidates.cpp` | limits, path, detour (tangent), hashing |
+| candidates | `candidates.cpp` | limits, path (in-flight schedule), detour (tangent), hashing |
 | select | `select.cpp` | candidates, path, sweep, sides |
 | progress | `progress.cpp` | sides, arrival |
-| orders | `orders.cpp` | path |
-| diagnostics | `diagnostics.cpp` | — |
+| orders | `orders.cpp` | path, arrival |
+| diagnostics | `diagnostics.cpp` | limits |
 | pilot | `pilot.cpp` | hashing |
 | step | `step.cpp` | everything |
 
-Every stub body is marked `FLIGHTWEAVE_STUB`; `grep -rn FLIGHTWEAVE_STUB core/src` lists
-what is left. Tests may include internal headers (`core/src` on the include path), as
-jetselect's do.
+No stub is left (`grep -rn FLIGHTWEAVE_STUB core/src` is empty). Tests may include
+internal headers (`core/src` on the include path), as jetselect's do; that is why the
+planning-limits header is not called `limits.h`, which would hide the C header of that name.
 
 **Build.**
 
@@ -838,10 +928,75 @@ Options: `FLIGHTWEAVE_BUILD_TESTS`, `FLIGHTWEAVE_BUILD_EXAMPLES` (on when top le
 `FLIGHTWEAVE_BUILD_BENCHMARKS`, `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE` (off),
 `FLIGHTWEAVE_CHECK_HEADERS` (every public and internal header compiled on its own under the
 strict flags), `FLIGHTWEAVE_MAX_AGENTS`, `FLIGHTWEAVE_MAX_GROUPS`. `tests/`, `examples/` and
-`tools/` are picked up when they exist.
+`tools/` are picked up when they exist. `host/` is the reference host (scenario loader,
+acceleration-limited simulator, reference pilot, independent clearance checker, acceptance
+evaluation); `examples/school.cpp` builds `flightweave_school`, and
+`FLIGHTWEAVE_REGISTER_ACCEPTANCE` registers its acceptance runs with ctest (off: they do
+not pass yet).
 
 **Provenance.** No third-party code is incorporated. The splitmix64 finaliser constants are
 public domain (S. Vigna). The design draws on published ideas (Reynolds' flocking terms,
 velocity-obstacle reasoning, brake-contingency planning); no ORCA or AVO code is used or
 needed. Catch2 (BSL-1.0) is a test-only dependency fetched at configure time, as in
 jetselect. The repository does not yet state a licence for flightweave itself.
+
+---
+
+## 15. Integration record
+
+What changed between the frozen design and the integrated code, in one place. Each item is
+also stated where it belongs above or in the header named.
+
+**Contract changes.**
+
+| Change | Where |
+|---|---|
+| `core/src/limits.h` renamed `planning_limits.h` (it hid `<limits.h>` from tests) | build |
+| `Guidance::acceleration_cap` = max(planning acceleration, fallback brake) | `guidance.h`, 4.1 |
+| Latency ticks = ceil(x − 1e-9) in planning and in validation | 4.1, `checks.h` |
+| Workspace must cover `max(snapshot agents, previous.agent_count)`; laid out at `bind()` with fixed places | `step.h`, `workspace.h`, section 6 |
+| Canonical problem order has ids after capacity; one report per (problem, entity, id); magnitude ceiling 1e12; strict finiteness; `MemoryAliased` named first | section 2, `validate.h`, `checks.h` |
+| `step()` rejects through `check_snapshot`, the function `validate()` is | section 3 |
+| `TickStatus::Degraded` also when a group report has `needs_new_route`, `corridor_blocked`, `target_missing` or `target_stale` | `step.cpp` |
+| `Result::worst` covers every order, so an uncontrolled body shows `NoControl` there while the status stays `Ok` | `diagnostics.h` |
+| One definition of the orders in flight: `in_flight_schedule` | `path.h` |
+| A Hold plan rides its slot only while still holding on a resolving target | `path.h`, 4.10 |
+| Effort cost relative to the preferred acceleration; `keep` announces what it flies; tangent widened by the ramp; check I margin of two sweep tolerances for new plans; rest-velocity retry on tiers 1, 3, 4 | 4.6, 4.7, `candidates.h`, `select.h` |
+| `select()` publishes the chosen rest velocity in `AgentView::rest_velocity` | `model.h`, 4.7 |
+| Selection uses bounding spheres only; compound proxies are not consulted | 4.5 |
+| Tier 4 against a contact reports `ConflictImminent` | 4.7, `status.h` |
+| Stall: never within `progress_epsilon` of the target; waypoint reached is progress; flip retried, detour normal flipped with the side; `arrived` hysteresis | 4.9, 4.10, `progress.h` |
+| Hold plans exempt from tracking-error and achieved-acceleration derating; stopping-distance floor | 4.1, 4.11 |
+| Detour escape direction graded inside the sphere; flock cohesion slot-relative, separation real; first route run from the slot offset; no-goal preference is the present velocity | 4.3 |
+| Sweep result semantics; relative-rest tails; growing radii need a finite horizon | 4.5, `sweep.h` |
+| Hasher feeds words bytewise; order hash is a sum of mixed digests (`channel::order_digest`) | section 6, `hashing.h` |
+| Event fields: Appeared `{agent, no_id, no_id}`, Disappeared `{agent, remembered group, no_id}`, Retargeted `{no_id, no_id, group}` | `status.h` |
+| The independent clearance checker lives in `host/`, not `tools/` | section 5 |
+
+Not changed although raised: no leg-start field was added to `AgentMemory` (risk 17); the
+default `max_snapshot_age` stays 0.25 s (section 2 says when it binds); `attainable_acceleration`
+is as specified (risk 16).
+
+**First flight.** `flightweave_school fixtures/school.json`, no crossing, reference host at
+60 Hz physics and 20 Hz coordination, GCC 13 and Clang 18 Release (identical state hash
+`f18eb022d8aa1858`). This is one run, not an acceptance result.
+
+| Quantity | Realised | Section 9 predicted |
+|---|---|---|
+| Arrived by 90 s | 27 of 30; 104, 110 and 124 did not | 30 |
+| Arrival time of those that did | 53.5 to 54.9 s for 16 agents; 55.6 to 64.6 s for 10; 82.0 s for agent 130 | about 54 s |
+| Smallest swept surface gap | 1.510 m (104 against 110, at rest near their berths); required 1 m | |
+| Smallest gap to the obstacle | 4.30 m (agent 105) | 4 m or more |
+| Peak speed, peak acceleration | 13.30 m/s, 1.800 m/s² | 13.3, 1.8 |
+| Statuses over 54,000 agent-ticks | valid 50,692, waiting 2,465, blocked 843; no conflict, no rejected tick | |
+| Largest tracking error against the reference | 0.39 m (agent 117), above the 0.25 m tolerance | |
+| Cost | about 1 ms per coordination tick for 30 agents | |
+
+What it shows. The transit and the detour behave as designed. The berth entry does not:
+lane-mates 104 and 110 (berths 12 m apart, one behind the other) end at rest 2.8 m and
+5.4 m from their berths with exactly the planning gap (1.5 m) between them, each limited by
+the other, climb the stall ladder through a side flip and report `Blocked`; 124 ends 1.9 m
+from its berth, `Blocked` with no limiter named, and its lane-mate 130 arrives only at 82 s.
+The first is a two-agent deadlock, which section 4.9 had argued could not happen. The tracking error above tolerance has not been
+traced. Both are open defects for the A01 work, not tolerated events.
+

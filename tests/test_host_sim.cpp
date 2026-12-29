@@ -1,9 +1,9 @@
 // The reference host end to end: simulator, coordinator seam, acceptance evaluation, traces,
 // render-rate independence and save / restore.
 //
-// flightweave::step and flightweave::reference are stubs in parts of the tree, so every run
-// here uses the stand-in coordinator (or a small fake) and the host's own reading of an
-// order. What is under test is the host, not the library.
+// Every run here uses the stand-in coordinator (or a small fake) and the host's own reading
+// of an order, so that what is under test is the host and not the library. The library
+// behind the same seam is exercised by tests/test_step.cpp and the school example.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
