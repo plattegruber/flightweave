@@ -41,6 +41,12 @@ struct RouteAim {
 RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
                    const AgentView& agent, AgentMemory& memory);
 
+// The aim agent `agent` is being flown at, read without advancing its route: route_aim for
+// memory.waypoint_index as it stands (the waypoint of the run in progress, shifted by the
+// slot offset as there), or the target when the agent has no group, the group has no route
+// or every waypoint is passed. The stall ladder measures progress against it (progress.h).
+RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemory& memory);
+
 // Keeps a preferred velocity inside the corridor: if the guided point is further than 0.9 of
 // the radius from the corridor axis, the outward part of `velocity` is removed and an inward
 // speed of (excess / response_time) added, no larger than |velocity|. Unchanged otherwise.

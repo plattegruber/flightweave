@@ -296,8 +296,9 @@ An agent with no goal, or with a stale or missing target, prefers exactly its pr
 velocity; none of the steps above is applied. The leg cap is never below the slot's own
 speed relative to the rest velocity. On a route, the run to waypoint 0 starts where the
 frame origin would be with the agent on station (Memory has no leg-start field), and its
-corridor does not bind before waypoint 0. Reaching a waypoint counts as progress for the
-stall ladder.
+corridor does not bind before waypoint 0. While a waypoint is still ahead the stall ladder
+measures progress against that waypoint, not against the final target (section 4.9), and
+reaching it starts the record afresh.
 
 **Variation** (`hashing.h`) is a pure function of (seed, id): cruise −6 % to 0, response
 ±20 %, spacing ±15 %, detour margin 0 to +25 %, lane offset up to spacing/4, all times
@@ -698,6 +699,21 @@ expected not to occur (decisions are sequential and one party always sees the ot
 choice). The first school flight had one, at the berths; its cause was intents that flew
 on through their berths (sections 4.4 and 15), and with intents that stop the A01 flights
 have no `Waiting` tick at all. Gridlock is detected and reported, not solved.
+
+**On a route** the measure is taken against the waypoint of the run in progress
+(`route_peek`), and reaching it starts a new record. As first written it was always taken
+against the group's final target, so a run that does not lead toward that target was a
+stall however well it was flown: one member sent out to (100, 0, 0), back to (−50, 0, 0)
+and on to a frame at (200, 0, 0) was `Waiting` on 260 ticks and `Blocked` with
+`host_assist` on 79, with `GroupReport::corridor_blocked`, while flying the route at
+9.7 m/s. A waypoint is flown through, not stopped at, so the measure there carries no
+stopping distance: it is *d* + *u*²/*b*, with *u* the speed that carries the agent away
+from the waypoint (0 while it closes). With the stopping distance in it the agent would be
+`Waiting` for the last seconds of every run: coming up to a waypoint at cruise, the path to
+go stops falling one stopping distance out (59 m at 11.8 m/s). Flown with turns of 90, 120
+and 180 degrees between two runs of 150 m and with the route above: no `Waiting` or
+`Blocked` tick, and an agent whose run ends inside an obstacle still climbs the ladder
+(tests `[route][flight]`).
 
 The ladder acts on the limiter the last order named (`AgentMemory::limiter`). An agent that
 has stalled usually stands still, and standing still comes close to nothing, so its own

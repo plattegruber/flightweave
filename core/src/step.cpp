@@ -217,7 +217,8 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);
         model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
         model.decided[k] = 0;
-        detail::update_stall(agent, mine, config, tick, dt);
+        const detail::RouteAim aim = detail::route_peek(model, agent, mine);
+        detail::update_stall(agent, mine, config, tick, dt, &aim);
     }
 
     // --- 6. Preferences, from snapshot states only.

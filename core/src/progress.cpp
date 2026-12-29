@@ -2,6 +2,7 @@
 #include "progress.h"
 
 #include "arrival.h"
+#include "route.h"
 #include "sides.h"
 
 namespace flightweave::detail {
@@ -96,10 +97,30 @@ double path_to_go(const AgentView& agent, Vec3 to_target) {
     return stopping + length(to_target - relative * (speed / (2 * brake)));
 }
 
+// What is left to fly to a waypoint. A waypoint is flown THROUGH, not stopped at, so the
+// stopping distance of path_to_go has no place here: for an agent coming up to its waypoint
+// at cruise that measure stops falling one stopping distance out (from there it reads
+// 2s - d, "must overshoot"), and the agent was Waiting for the last seconds of every run.
+// Only the speed that carries the agent AWAY from the waypoint has to be undone first: with
+// u that speed (zero when it is closing) the way to go is
+//     d + u^2 / b,
+// the distance from where that part of its velocity is gone, plus the way out there. Like
+// path_to_go it falls while an agent that is carried away brakes at more than b / 2, so the
+// turn after a waypoint is not a stall either.
+double run_to_go(const AgentView& agent, Vec3 to_aim, Vec3 aim_velocity) {
+    const double distance = length(to_aim);
+    const double brake = agent.planning.arrival_brake;
+    if (!(distance > 0) || !(brake > 0)) {
+        return distance;
+    }
+    const double away = -dot(agent.point_velocity - aim_velocity, to_aim) / distance;
+    return away > 0 ? distance + away * away / brake : distance;
+}
+
 }  // namespace
 
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
-                          Tick tick, double dt) {
+                          Tick tick, double dt, const RouteAim* aim) {
     const Progress& progress = config.progress;
 
     if (!can_stall(agent, memory)) {
@@ -113,10 +134,15 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
         return 0;
     }
 
-    const Vec3 to_target = agent.target.position - agent.point;
+    // What it is flown at: the waypoint of the run in progress while the route has one
+    // ahead, else the target. Measured to the final target, any run of a route that does not
+    // lead toward it was a stall however well it was flown.
+    const bool on_route = aim != nullptr && !aim->final_leg;
+    const Vec3 to_target = (on_route ? aim->position : agent.target.position) - agent.point;
     const double distance = length(to_target);
 
-    const double remaining = path_to_go(agent, to_target);
+    const double remaining = on_route ? run_to_go(agent, to_target, aim->velocity)
+                                      : path_to_go(agent, to_target);
 
     // Within one epsilon of the target there is no further progress this measure could see:
     // the agent is there, as far as the ladder can tell. Without this an agent settling on

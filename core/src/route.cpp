@@ -102,8 +102,9 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
     if (crossed || frame_there || length_squared(past) <= reach2) {
         ++index;
         memory.waypoint_index = static_cast<std::uint32_t>(index);
-        // Progress is measured as straight-line distance to the target, which a route may
-        // lead away from: a waypoint reached is progress, and the measure starts afresh.
+        // Progress is measured against the aim of the run in progress (route_peek,
+        // progress.h): a waypoint reached is progress, and the measure starts afresh against
+        // the next aim.
         memory.best_remaining = infinity;
         if (index >= count) {
             return target_aim(agent);
@@ -111,6 +112,35 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
         aim = make(index);
     }
     return aim;
+}
+
+RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemory& memory) {
+    if (agent.group == npos || agent.group >= world.groups.size() || world.snapshot == nullptr) {
+        return target_aim(agent);
+    }
+    const GroupView& view = world.groups[agent.group];
+    if (view.in == nullptr || view.in->waypoint_count == 0) {
+        return target_aim(agent);
+    }
+    const Group& group = *view.in;
+    const std::span<const Waypoint> waypoints = world.snapshot->waypoints;
+    const std::size_t first = group.first_waypoint;
+    const std::size_t count =
+            first <= waypoints.size() && group.waypoint_count <= waypoints.size() - first
+                    ? group.waypoint_count
+                    : 0;
+    if (memory.waypoint_index >= count) {
+        return target_aim(agent);
+    }
+    // The frame orientation in force is the anchor's for an anchored frame; only the view
+    // has it.
+    Group resolved = group;
+    resolved.frame.orientation = view.orientation;
+    Vec3 along{};
+    Vec3 origin{};
+    const std::size_t k = memory.waypoint_index;
+    return waypoint_aim(resolved, waypoints[first + k],
+                        k > 0 ? &waypoints[first + k - 1] : nullptr, agent, along, origin);
 }
 
 Vec3 corridor_limit(const RouteAim& aim, Vec3 point, Vec3 velocity, double response_time,

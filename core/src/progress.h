@@ -7,6 +7,7 @@
 
 #include "flightweave/settings.h"
 #include "model.h"
+#include "route.h"
 
 namespace flightweave::detail {
 
@@ -37,8 +38,16 @@ namespace flightweave::detail {
 //                        cooldown, the stage is still 3 and the flip is tried again each tick.
 //   t >= blocked_after   stage 4: Status::Blocked, host assistance requested
 // Writes the stage to memory.stall_stage and returns it.
+//
+// `aim`, if given and not on the final leg, is the waypoint the agent is being flown at
+// (route_peek, route.h): while a waypoint of the route is still ahead, progress is measured
+// against that aim and not against the group's final target, which a run of the route may
+// lead away from. A waypoint is flown through, so what is left to fly to it has no stopping
+// distance in it: it is d + u^2 / b, with d the distance to the aim and u the speed that
+// carries the agent away from it (0 while it closes). route_aim starts the record afresh
+// when the waypoint is reached.
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
-                          Tick tick, double dt);
+                          Tick tick, double dt, const RouteAim* aim = nullptr);
 
 // The sidestep of stage 2 and above: sidestep_fraction * cruise along the latched side
 // against memory.limiter, made perpendicular to the direction of the aim (the unit of that

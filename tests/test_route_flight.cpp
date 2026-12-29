@@ -1,0 +1,170 @@
+// Routes flown in a whole flight: waypoints, turns and corridors (the unit tests of the route
+// module are in test_preference.cpp).
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "flight_mini.h"
+
+using namespace flightweave;
+
+namespace {
+
+struct RouteFlight {
+    std::uint32_t waiting = 0;           // coordination ticks, the one agent
+    std::uint32_t blocked = 0;
+    std::uint32_t assist = 0;
+    std::uint32_t not_valid = 0;         // any status but Valid
+    std::uint32_t corridor_blocked = 0;  // ticks with GroupReport::corridor_blocked
+    std::uint32_t needs_new_route = 0;
+    bool ready = false;                  // the group, at the end
+    double arrived_at = 0;               // s, first Hold order
+    // Largest distance from the axis of each run while it was the run in progress (index 0:
+    // the run to waypoint 0, whose corridor does not bind), and the ticks spent outside the
+    // corridor of that run.
+    std::vector<double> worst_off_axis;
+    std::vector<std::uint32_t> outside;
+    std::uint32_t corridor_reason_outside = 0;  // Reason::CorridorLimit while outside
+};
+
+double off_segment(Vec3 from, Vec3 to, Vec3 point) {
+    const Vec3 axis = to - from;
+    const Vec3 rel = point - from;
+    const double axis2 = dot(axis, axis);
+    double t = axis2 > 0 ? dot(rel, axis) / axis2 : 0.0;
+    t = t < 0 ? 0.0 : (t > 1 ? 1.0 : t);
+    return length(rel - axis * t);
+}
+
+// One member of group 1 on a route, flown for `seconds`.
+RouteFlight fly_route(mini::World& w, double seconds) {
+    RouteFlight out;
+    const std::size_t runs = w.waypoints.size();
+    out.worst_off_axis.assign(runs, 0.0);
+    out.outside.assign(runs, 0);
+    w.start();
+    std::vector<AgentDebug> debug(w.agents.size());
+    w.workspace().set_debug_sink(debug, no_id);
+    const auto ticks = static_cast<std::uint64_t>(seconds * mini::World::coordination_hz);
+    for (std::uint64_t k = 0; k < ticks; ++k) {
+        const Vec3 at = w.frames.back()[0].position;
+        w.run_until(static_cast<double>(k + 1) / mini::World::coordination_hz);
+        const Guidance& order = w.orders.back()[0];
+        out.waiting += order.status == Status::Waiting;
+        out.blocked += order.status == Status::Blocked;
+        out.assist += order.host_assist;
+        out.not_valid += order.status != Status::Valid;
+        if (out.arrived_at == 0 && order.kind == OrderKind::Hold) {
+            out.arrived_at = static_cast<double>(k) / mini::World::coordination_hz;
+        }
+        const GroupReport& report = w.workspace().group_reports()[0];
+        out.corridor_blocked += report.corridor_blocked;
+        out.needs_new_route += report.needs_new_route;
+        out.ready = report.ready;
+        // The run the order of this tick was made for, and where the agent was then.
+        const std::uint32_t run = w.workspace().debug()[0].waypoint_index;
+        if (run >= 1 && run < runs) {
+            const Waypoint& to = w.waypoints[run];
+            const double off = off_segment(w.waypoints[run - 1].position, to.position, at);
+            if (off > out.worst_off_axis[run]) {
+                out.worst_off_axis[run] = off;
+            }
+            if (off > to.corridor_radius) {
+                ++out.outside[run];
+                out.corridor_reason_outside += order.reason == Reason::CorridorLimit;
+            }
+        }
+    }
+    REQUIRE(w.rejected == 0);
+    return out;
+}
+
+Agent member(Id id, Vec3 position, Vec3 slot) {
+    Agent a = mini::drone(id, position, Vec3{}, 1.0);
+    a.has_destination = false;
+    a.group = 1;
+    a.has_slot = true;
+    a.slot = slot;
+    return a;
+}
+
+Group routed_group(Vec3 frame, std::uint32_t waypoints) {
+    Group g;
+    g.id = 1;
+    g.mode = GroupMode::School;
+    g.frame.position = frame;
+    g.first_waypoint = 0;
+    g.waypoint_count = waypoints;
+    return g;
+}
+
+}  // namespace
+
+TEST_CASE("route: a run that leads away from the target is not a stall", "[route][flight]") {
+    // The stall ladder measured what is left to fly to the group's FINAL target. A run of the
+    // route that does not bring the agent nearer to it counted as no progress, however fast
+    // it was flown: Waiting after 2 s, a flipped side at 8 s, Blocked with host_assist at
+    // 15 s, GroupReport::corridor_blocked with it, while the agent did exactly what the
+    // route asks.
+    SECTION("out to (100, 0, 0), back to (-50, 0, 0), then to the frame at (200, 0, 0)") {
+        mini::World w;
+        w.waypoints = {{{100, 0, 0}, infinity, infinity}, {{-50, 0, 0}, infinity, infinity}};
+        w.groups.push_back(routed_group({200, 0, 0}, 2));
+        w.agents.push_back(member(10, {0, -12, 0}, {0, -12, 0}));
+        const RouteFlight f = fly_route(w, 85.0);
+        INFO("waiting " << f.waiting << ", blocked " << f.blocked << ", host_assist "
+                        << f.assist << ", corridor_blocked " << f.corridor_blocked
+                        << " ticks; first Hold at " << f.arrived_at << " s");
+        CHECK(f.ready);
+        CHECK(f.waiting == 0);
+        CHECK(f.blocked == 0);
+        CHECK(f.assist == 0);
+        CHECK(f.corridor_blocked == 0);
+    }
+    SECTION("a second run at 90, 120 and 180 degrees to the first") {
+        const double pi = 3.14159265358979323846;
+        for (const double degrees : {90.0, 120.0, 180.0}) {
+            const double turn = degrees * pi / 180.0;
+            const Vec3 dir{std::cos(turn), std::sin(turn), 0};
+            const Vec3 w0{150, 0, 0};
+            const Vec3 w1 = w0 + dir * 150.0;
+            mini::World w;
+            w.waypoints = {{w0, infinity, infinity}, {w1, infinity, infinity}};
+            w.groups.push_back(routed_group(w1 + dir * 100.0, 2));
+            w.agents.push_back(member(10, {0, 0, 0}, {0, 0, 0}));
+            const RouteFlight f = fly_route(w, 90.0);
+            INFO("turn of " << degrees << " degrees: waiting " << f.waiting << ", blocked "
+                            << f.blocked << ", host_assist " << f.assist << " ticks; first Hold at "
+                            << f.arrived_at << " s");
+            CHECK(f.ready);
+            CHECK(f.waiting == 0);
+            CHECK(f.blocked == 0);
+            CHECK(f.assist == 0);
+            CHECK(f.corridor_blocked == 0);
+        }
+    }
+}
+
+TEST_CASE("route: an agent that cannot get on along its run is still called stalled",
+          "[route][flight]") {
+    // The other half: the ladder has to go on working on a route. The first run ends inside
+    // an obstacle; the agent stops in front of it and must say so.
+    mini::World w;
+    w.waypoints = {{{100, 0, 0}, infinity, infinity}, {{100, 100, 0}, infinity, infinity}};
+    w.groups.push_back(routed_group({200, 100, 0}, 2));
+    w.agents.push_back(member(10, {0, 0, 0}, {0, 0, 0}));
+    Contact rock;
+    rock.id = 900;
+    rock.position = {100, 0, 0};
+    rock.proxy.radius = 30.0;
+    w.contacts.push_back(rock);
+    const RouteFlight f = fly_route(w, 60.0);
+    INFO("waiting " << f.waiting << ", blocked " << f.blocked << " ticks");
+    CHECK(!f.ready);
+    CHECK(f.waiting + f.blocked > 0);
+    CHECK(f.assist > 0);
+    CHECK(w.gap_to_contact(0, 0).gap >= 1.25 - 1e-3);
+}
