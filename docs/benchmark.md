@@ -27,11 +27,13 @@ and the 256 cases as single runs on a machine doing other work: sparse 0.428 / 0
 0.20 agent-seconds of waiting (5.45 before) and a smallest gap of 2.636 m; crowded-256 arrives
 253 of 256 (250 before; agents 1011, 1033 and 1078 stranded) with a smallest gap of 1.840 m;
 86 agents still arrive 84 of 86, 88 arrive 86 of 88, 90 arrive 90 of 90. The tables below were
-not redone.
+not redone. The printed output under "Smallest reproduction found", and the times and
+distances quoted from its trace, were: they are what the command prints on the changed core
+(Clang and GCC agree to the last digit shown).
 
-Everything on this page was measured again on the code as merged (the benchmark was first
-written against an earlier core), except the `gprof` profile, which says so where it
-stands. The earlier figures are given once, under the tables, for comparison.
+Everything else on this page was measured again on the code as merged before that change
+(the benchmark was first written against an earlier core), except the `gprof` profile, which
+says so where it stands. The earlier figures are given once, under the tables, for comparison.
 
 ## What is measured
 
@@ -352,20 +354,22 @@ count alone, its `seed` field is 20260 and nothing reads it):
     python3 tools/plot_trace.py out/bench-crowded-86.csv out/bench-crowded-86.svg      # optional
 
     outcome          FAIL: arrived 84 of 86; min swept gap 2.894 m (agent 2008, agent 2010, t=13.95 s), required 1.00 m
-      FAILED arrival: agent 1010 did not finish: 33.823 m from its finish at 0.000 m/s when the run ended
-      FAILED arrival: agent 1028 did not finish: 6.092 m from its finish at 0.000 m/s when the run ended
-      first Blocked order: agent 1028 at 60.60 s (reason stalled, limited by agent 1030)
-      STRANDED agent 1010 ended at (-2.37, 196.37, 3.28), 33.823 m from its finish, 0.000 m/s; last order: status blocked, reason stalled, phase yield, limited by agent 1027; blocked 99.55 s, waiting 27.75 s in all
-      STRANDED agent 1028 ended at (2.92, 192.76, 11.20), 6.092 m from its finish, 0.000 m/s; last order: status blocked, reason stalled, phase yield, limited by agent 1030; blocked 119.40 s, waiting 15.80 s in all
+      FAILED arrival: agent 1010 did not finish: 33.804 m from its finish at 0.000 m/s when the run ended
+      FAILED arrival: agent 1028 did not finish: 6.301 m from its finish at 0.000 m/s when the run ended
+      first Blocked order: agent 1028 at 61.80 s (reason stalled, limited by agent 1030)
+      STRANDED agent 1010 ended at (-2.37, 196.39, 3.28), 33.804 m from its finish, 0.000 m/s; last order: status blocked, reason stalled, phase yield, limited by agent 1027; blocked 100.05 s, waiting 27.50 s in all
+      STRANDED agent 1028 ended at (2.89, 192.09, 11.26), 6.301 m from its finish, 0.000 m/s; last order: status blocked, reason stalled, phase yield, limited by agent 1030; blocked 118.20 s, waiting 17.25 s in all
 
 What the trace shows there. Agent 1010's berth is (0, 230, 6), three ranks ahead of where
 it ends; the crossing delayed it, and when it gets there the ranks between it and its berth
 (y = 206 and 218) are already occupied at 12 m pitch. It flies straight at its berth, into
 the back of the parked block, and stops at (−2.4, 196.4, 3.3) with 3.27 m of surface gap to
 the parked agent 1027. That spot is 4.3 m from the berth of agent 1028, (0, 194, 6), which
-therefore cannot be entered; 1028 stops 6.1 m short. Both then run the stall ladder
-(waiting from 41.3 s and 48.7 s, agent 1010 flips side at 58.5 s, blocked from 60.6 s and
-65.5 s) and neither moves more than half a metre afterwards. Neither backs out, and nothing
+therefore cannot be entered; 1028 stops 6.3 m short. Both then run the stall ladder (1028
+waiting from 42.6 s and blocked from 61.8 s; 1010 waiting from 48.5 s, flipping side at
+58.0 s and blocked from 65.0 s) and neither moves more than half a metre afterwards: 1028
+not at all, 1010 by 0.42 m, creeping forward and running the ladder once more from 127.3 s.
+Neither backs out, and nothing
 routes a late member round the block of occupied berths instead of through it. A gap
 between two parked neighbours at 12 m pitch is 5.4 m, less than the 8.6 m a body needs to
 pass with 1 m on each side; the diagonal openings (1.89 m of clearance at the centre of
