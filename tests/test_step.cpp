@@ -284,7 +284,9 @@ TEST_CASE("step: a rejected tick changes nothing", "[step]") {
     Flight f = mixed_scene();
     for (int k = 0; k < 5; ++k) REQUIRE(f.advance().committed);
 
-    const Memory before = f.state();  // static storage would be nicer; a copy on the heap:
+    // A Memory is a quarter megabyte: both copies live on the heap, not in this frame.
+    const std::vector<Memory> saved(1, f.state());
+    const Memory& before = saved[0];
     std::vector<Memory> scratch_memory(1);
     Memory& next = scratch_memory[0];
     next.tick = 12345;  // must be overwritten by previous

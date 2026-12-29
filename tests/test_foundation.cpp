@@ -546,7 +546,8 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     REQUIRE(*a == *b);
     CHECK(hash(*a) == hash(*b));
     CHECK(hash(*a) == hash(*a));
-    CHECK(hash(*a) != hash(Memory{}));
+    const MemoryBox blank;  // on the heap: a Memory is a quarter megabyte
+    CHECK(hash(*a) != hash(*blank));
 
     // Entries beyond the counts are ignored by both.
     b->agents[3].id = 999;

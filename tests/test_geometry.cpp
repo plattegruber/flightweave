@@ -1103,7 +1103,11 @@ TEST_CASE("geometry: sweeps are cheap enough for the pair loop", "[geometry][swe
     REQUIRE(std::isfinite(checksum));
     REQUIRE(clear > sweeps / 2);
     WARN("seconds for " << sweeps << " sweeps: " << seconds);
-    // About 35,000 sweeps. A generous ceiling (20 microseconds each on average) that still
-    // catches a refinement that has run away; optimised builds are far below it.
-    REQUIRE(seconds < 0.7);
+    // About 35,000 sweeps: 0.02 s to 0.04 s optimised, 0.3 s in a Debug build with the address
+    // and undefined-behaviour sanitisers on a quiet machine. What this guards is a refinement
+    // that has run away (halving without end, or to a tolerance far below the one asked),
+    // which costs orders of magnitude, not a slow machine: the ceiling is wide enough that
+    // a loaded CI runner or an unoptimised build cannot fail it. What a sweep costs is
+    // measured by the benchmark (docs/benchmark.md), not here.
+    REQUIRE(seconds < 20.0);
 }
