@@ -80,7 +80,10 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
                              bool cull = true);
 
 // Predicts one candidate. `contingency` and `intent` are its two paths.
-//   check I   sweep(contingency, other's contingency) over [0, infinity) for invariant bodies
+//   check I   sweep(contingency, other's contingency) over [0, infinity) for invariant bodies.
+//             A new contingency must show the required gap plus two sweep tolerances; `keep`
+//             must show the required gap. The difference is the sweep's own one-sided error,
+//             so a path that was certified once still passes when it is swept again.
 //   check F   sweep(contingency, other's contingency or track) over [0, horizon] for the rest
 //   check N   sweep(intent, other's intent) over [0, anticipation]; a holding agent
 //             (intent_exempt) skips cooperating agents here
@@ -108,11 +111,15 @@ bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint
 //   3. Evaluate candidates in ascending (base_cost, index), keeping the best. Stop once the
 //      best is tier 0 on the right side and no remaining base_cost is below its cost: cost
 //      never falls below base_cost, so nothing later can win.
-//   4. If the best is tier 3 or 4 and the agent's remembered rest velocity differs from the
-//      target's, repeat 2 and 3 with the remembered one and keep the better result
-//      (Decision::kept_rest_velocity): a group that changed velocity keeps its old certified
-//      contingency until a brake-out to the new velocity is clear.
-//   5. Store the winner's paths in world.contingency / world.intent, mark the agent decided.
+//   4. If the best failed check I or F (tier 1, 3 or 4) and the agent's remembered rest
+//      velocity differs from the target's, repeat 2 and 3 with the remembered one and keep the
+//      better result (Decision::kept_rest_velocity): a group that changed velocity keeps its
+//      old certified contingency until a brake-out to the new velocity is clear. `keep`, which
+//      always brakes to the remembered rest velocity, is judged in the pass for that velocity.
+//   5. Store the winner's paths in world.contingency / world.intent, mark the agent decided,
+//      and set world.agents[agent].rest_velocity to the rest velocity of the contingency just
+//      published, so that agents deciding later sort this one into check I or F by the plan
+//      they actually see.
 // `scratch` is the body list, at least agents + contacts long.
 Decision select(const World& world, std::uint32_t agent, const Preference& preference,
                 AgentMemory& memory, std::span<ActiveBody> scratch, bool cull = true);
