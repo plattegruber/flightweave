@@ -61,7 +61,7 @@ enum class Reason : std::uint8_t {
     YieldPriority,     // giving way to higher right of way
     ArrivalBraking,    // slowing for its slot
     SpeedCap,          // held by a waypoint, style or leg speed cap
-    CorridorLimit,     // held inside a corridor
+    CorridorLimit,     // held inside a corridor, or slowing for a turn into one
     AuthorityReduced,  // tracking error or low achieved acceleration lowered the limits
     PilotSaturated,    // the pilot reported saturation
     ContingencyKept,   // nothing better was certifiable; continuing the last certified plan
@@ -70,7 +70,7 @@ enum class Reason : std::uint8_t {
     NoCleanStop,       // flying through is predicted clear, an emergency stop would not be
     Stalled,           // no progress; see Status Waiting / Blocked
     SideFlipped,       // stalled long enough to try the other side
-    RouteBlocked,      // the detour leaves the corridor or chains too far: new route needed
+    RouteBlocked,      // outside the corridor, or the detour leaves it or chains too far
     GoalInsideKeepOut,  // the slot lies inside an obstacle's keep-out
     TargetStale,
     TargetMissing,

@@ -65,8 +65,9 @@ struct GroupReport {
     bool target_stale = false;
     // A member is Blocked by something on the route or in the corridor.
     bool corridor_blocked = false;
-    // The local detour cannot solve it: it leaves the corridor, chains past
-    // Config::routing.max_detour_passes, the goal is inside a keep-out, or members stay
+    // The route is not being flown as given and the library cannot solve it locally: a
+    // detour leaves the corridor or chains past Config::routing.max_detour_passes, a member
+    // is outside the corridor of its run, the goal is inside a keep-out, or members stay
     // Blocked. The host must supply a new route or target.
     bool needs_new_route = false;
     Entity blocking_kind = Entity::None;  // what blocks, for either flag above

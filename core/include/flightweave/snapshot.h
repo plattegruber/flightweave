@@ -173,6 +173,9 @@ struct Frame {
 
 // One point of a host-supplied route, in the reference frame. Members fly the waypoints in
 // order, then to their slots. The straight run TO this waypoint is a corridor of this radius.
+// Members slow before a waypoint so that the turn there keeps the corridor of the next run;
+// a member that is outside the corridor of its run has Reason::RouteBlocked and its group
+// reports needs_new_route.
 struct Waypoint {
     Vec3 position{};                     // m
     double corridor_radius = infinity;   // m, > 0; infinity: no corridor

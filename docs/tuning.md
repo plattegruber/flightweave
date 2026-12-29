@@ -126,7 +126,7 @@ No debug sink is needed for any of this.
 | `Status::Waiting`, `Reason::AvoidTraffic`, `AvoidObstacle`, `AvoidAgent` or `YieldPriority` | The agent's station lies on the track of a body that will not go round it. It has left for a point clear of the track (`target_position` is that point) and returns when the body has gone by | Nothing. If it happens every lap, move the slot |
 | `Status::Waiting`, `Reason::RestTransition` | The group's velocity changed; the agent keeps its old contingency until a brake-out to the new velocity is clear | Nothing |
 | `Reason::GoalInsideKeepOut` | The slot lies inside an obstacle's keep-out | Move the slot |
-| `Reason::RouteBlocked`, `GroupReport::needs_new_route` | The local detour leaves the corridor or would chain round more than three obstacles | Supply a new route |
+| `Reason::RouteBlocked`, `GroupReport::needs_new_route` | A member is outside the corridor of its run, or the local detour leaves the corridor or would chain round more than three obstacles | Supply a new route |
 | `Status::Blocked`, `host_assist` | No progress for 15 s. Sidestep and flip were tried | See below |
 | `Status::UnavoidableConflict`, `host_assist` | No attainable manoeuvre keeps the gap. `time_to_violation` says when | See below |
 | `GroupReport::ready` never true | Some guided member has not held its slot for `ArrivalPolicy::hold_time` | Compare `arrived` with `guided`; find the member by its order |

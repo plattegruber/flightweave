@@ -21,6 +21,14 @@ struct RouteAim {
     Vec3 corridor_from{};
     Vec3 corridor_to{};
     double corridor_radius = infinity;
+    // The turn at the end of the run in progress, when the run after it has a corridor (the
+    // final leg has none): the direction of that run, its corridor radius, how far from its
+    // axis this member's lane lies on it, and how near the aim counts as reached.
+    bool has_turn = false;
+    Vec3 turn_along{};              // unit
+    double turn_radius = infinity;  // m
+    double turn_across = 0;         // m
+    double reach = 0;               // m
 };
 
 // The aim of one agent. With no route, or with every waypoint passed, it is the target.
@@ -46,6 +54,27 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
 // slot offset as there), or the target when the agent has no group, the group has no route
 // or every waypoint is passed. The stall ladder measures progress against it (progress.h).
 RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemory& memory);
+
+// The speed (m/s, relative to the waypoints) at which the turn at the end of the run in
+// progress may be entered so that the corridor of the next run is kept; infinity when there
+// is no turn (RouteAim::has_turn), or when `heading` (unit, the direction the agent flies to
+// its aim) is the direction of the next run.
+//
+// With t the angle between `heading` and the next run, a body entering the turn at speed v
+// and turning as fast as it can (acceleration b along the change of velocity) swings out
+// from the next run's axis by v_x^2 / (2 b_x), where
+//   t <= 90 degrees:  v_x = v sin t (the speed across the next run), b_x = b cos(t / 2)
+//   t >  90 degrees:  v_x = v, b_x = b / sqrt((4 sin^2(t/2) cos(t/2))^2 + (cos^2 t / sin(t/2))^2)
+//                     (it also runs on behind the start of the next run, and the corridor is
+//                     a tube round a segment)
+// and its velocity follows the preference with the lag `response_time`. The room for that is
+//   0.9 * turn_radius - turn_across - lane   (at least 0.1 * turn_radius)
+// from the member's lane to where corridor_limit starts to push back; `lane` (m) is whatever
+// else displaces the lane from the aim. So v_x = arrival_speed(room, b_x, response_time):
+// the same curve as an arrival, sqrt(2 b_x room) with plenty of room and room /
+// response_time with little.
+double turn_speed(const RouteAim& aim, Vec3 heading, double lane, double brake,
+                  double response_time);
 
 // Keeps a preferred velocity inside the corridor: if the guided point is further than 0.9 of
 // the radius from the corridor axis, the outward part of `velocity` is removed and an inward

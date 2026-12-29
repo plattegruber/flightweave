@@ -151,13 +151,16 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     // The seeded lane offset moves the aim sideways (across the line to it), so that members
     // fly their own lanes in transit. It is part of the faded traits: zero at the berth.
     Vec3 to_aim = aim.position - self.point;
+    double lane_shift = 0.0;
     {
         const Vec3 along = normalized(to_aim);
         const double spacing = self.spacing > 0.0 ? self.spacing : style.spacing;
         const Vec3 lane = out.traits.lane_offset * (0.25 * spacing);
         if (!(along == Vec3{}) && !(lane == Vec3{})) {
-            aim.position = aim.position + (lane - along * dot(lane, along));
+            const Vec3 shift = lane - along * dot(lane, along);
+            aim.position = aim.position + shift;
             to_aim = aim.position - self.point;
+            lane_shift = length(shift);
         }
     }
     const double aim_distance = length(to_aim);
@@ -183,10 +186,43 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
             out.phase = Phase::Transit;
         }
     } else {
-        velocity = rest + direction * cruise;
+        // A run that ends at a waypoint. Where the run after it has a corridor, the agent
+        // slows for the turn: it comes down the arrival curve, not to rest at the waypoint
+        // but to the speed at which the turn keeps that corridor (turn_speed, route.h). At
+        // full cruise it swung out of the next corridor by several radii at every turn, and
+        // the corridor's own pull (step 4) only brought it back afterwards.
+        double speed = cruise;
+        bool slowing = false;
+        if (aim.has_turn && !(direction == Vec3{})) {
+            const double settle = 1.0 / style.stiffness;
+            const double brake = self.planning.arrival_brake;
+            const double turn =
+                    turn_speed(aim, direction, lane_shift, brake, out.response_time);
+            if (turn < cruise && brake > 0.0) {
+                // The arrival curve, moved along so that it reads `turn` where the waypoint
+                // counts as reached: s(D) = turn at D = turn (turn + 2 b T) / 2 b.
+                const double left = aim_distance > aim.reach ? aim_distance - aim.reach : 0.0;
+                const double curve = arrival_speed(
+                        left + turn * (turn + 2.0 * brake * settle) / (2.0 * brake), brake,
+                        settle);
+                if (curve < cruise) {
+                    speed = curve;
+                    slowing = true;
+                    if (left > 0.0) {
+                        out.feedforward =
+                                -direction * arrival_deceleration(curve, brake, settle);
+                    }
+                }
+            }
+        }
+        velocity = rest + direction * speed;
         out.phase = Phase::Transit;
+        if (slowing) {
+            out.reason = Reason::CorridorLimit;
+        }
     }
-    if (out.phase == Phase::Transit && cruise < self.planning.speed_cap * out.traits.speed_factor) {
+    if (out.phase == Phase::Transit && out.reason == Reason::None &&
+        cruise < self.planning.speed_cap * out.traits.speed_factor) {
         out.reason = Reason::SpeedCap;
     }
     out.goal_velocity = velocity;
@@ -204,11 +240,19 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     out.sidestep = stall_sidestep(world, agent, memory, direction, cruise);
     velocity = velocity + out.sidestep;
 
-    // --- 4. Corridor.
+    // --- 4. Corridor. An agent that is outside it is not "held inside a corridor": it is
+    // steered back all the same, and says that the route is not being flown as given, so
+    // that the group asks for a new one while it lasts.
+    bool outside = false;
     if (aim.has_corridor) {
         bool limited = false;
         velocity = corridor_limit(aim, self.point, velocity, out.response_time, limited);
-        if (limited) {
+        // Outside: past the start of the run and further than the radius from its axis.
+        // Behind the start (an agent that has just turned at a waypoint, a little short of
+        // it and abreast of its group) it is still joining the run.
+        outside = outside_corridor(aim, self.point) &&
+                  dot(self.point - aim.corridor_from, aim.corridor_to - aim.corridor_from) > 0.0;
+        if (limited && !outside) {
             out.reason = Reason::CorridorLimit;
         }
     }
@@ -222,7 +266,7 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         out.phase = Phase::Detour;
         out.reason = Reason::Detour;
     }
-    if (detour.blocked) {
+    if (detour.blocked || outside) {
         out.route_blocked = true;
         out.reason = Reason::RouteBlocked;
     }

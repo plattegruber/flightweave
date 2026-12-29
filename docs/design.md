@@ -265,7 +265,32 @@ Built from the snapshot alone. Later steps override earlier ones.
    separation always uses real distances, since slot-relative separation would see an
    on-station formation as coincident.
 4. **Stall sidestep** (section 4.9), if the ladder has reached it.
-5. **Corridor**: held inside the route corridor.
+5. **Corridor**: held inside the route corridor (`route.h`). The corridor is a pull, not a
+   wall: from 0.9 of the radius the part of the preferred velocity that leads outward is
+   limited to the arrival curve onto the wall, and outside the radius the preference leads
+   back in. On its own that does not keep a corridor through a turn (an agent arriving at
+   a waypoint at cruise overshot the next run by several radii and was brought back
+   afterwards), so step 2 slows for the turn. On a run that ends at a waypoint whose next
+   run has a corridor of radius *R*, with θ the angle between the agent's heading and the
+   next run and *room* = 0.9 *R* − (the distance of the member's lane from the next run's
+   axis), at least 0.1 *R*:
+
+       θ ≤ 90°:  v_turn = s_x(room) / sin θ,   s_x the arrival curve with b_arr cos(θ/2)
+       θ > 90°:  v_turn = s_x(room),           with b_arr / sqrt((4 sin²(θ/2) cos(θ/2))² + (cos²θ / sin(θ/2))²)
+
+   which is the entry speed whose swing beyond the next axis, turning as hard as *b_arr*
+   allows and with the response lag, is *room*. The speed on the run is
+   min(cruise, s(d + d_turn)), with *d* the distance to where the waypoint counts as
+   reached and s(d_turn) = v_turn, and the same feedforward as an arrival; the order's
+   reason is `CorridorLimit` while it slows. A waypoint counts as reached within
+   min(spacing, corridor radius) of the member's aim, but no earlier than where a turn
+   there starts inside the next corridor (√(0.81 R² − lane²) / sin θ), or at the plane
+   across the run at the aim. The final leg has no corridor and is not slowed for.
+   An agent that is nevertheless outside the corridor of its run (past the run's start and
+   further than the radius from its axis: it joined the route from the side, came to a
+   turn too fast to slow for it, or was pushed out by avoidance) is steered back in, its
+   order's reason is `RouteBlocked`, not `CorridorLimit`, and its group reports
+   `needs_new_route` until it is inside again.
 6. **Detour** (`detour.h`), last so that style cannot steer back in. For an obstacle at rest
    in the agent's rest frame, centre offset **c**, with
 

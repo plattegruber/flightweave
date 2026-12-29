@@ -93,8 +93,15 @@ Things the code accepts but no flight has shown:
 - **Compound proxies in a whole flight.** Unit-tested only. On a spinning body they fall back to
   the bounding sphere. Passing sides and detours always go by the bounding sphere, so an agent is
   steered round a compound body wider than its spheres require.
-- **Waypoint routes and corridors in a whole flight.** Unit-tested only; the acceptance scenes
-  give destinations and no route.
+- **Waypoint routes and corridors in a whole flight.** Flown by tests only
+  (`tests/test_route_flight.cpp`: one agent and small groups, turns of 30 to 150 degrees into
+  corridors of 3 to 10 m, runs of 150 m); the acceptance scenes give destinations and no
+  route. A corridor is a preference, not a constraint of the check: agents slow for a turn so
+  as to stay inside the next run's corridor, but an agent that reaches a turn with less room
+  than its slow-down needs, joins a run from outside it, or is pushed out by avoidance does
+  leave it. While it is outside, its reason is `RouteBlocked` and the group reports
+  `needs_new_route`. The slow-down looks one turn ahead only: an agent that comes out of one turn
+  faster than a short run lets it slow for the next is not held back for the second in advance.
 - **A `Hold` on a moving or rotating frame through JetSelect.** A01 through JetSelect holds fixed
   berths only.
 - **Per-axis `Ability` limits, command latency and response time in an acceptance flight.**

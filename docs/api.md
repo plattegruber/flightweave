@@ -119,8 +119,9 @@ limits the order (`limiting_kind`, `limiting_id`), the predicted closest approac
 (`time_to_closest`, `closest_gap`), and `time_to_violation` when a conflict cannot be avoided.
 
 `GroupReport::ready` is true when every guided member has stayed inside the group's
-`ArrivalPolicy` (0.5 m and 0.10 m/s for 2 s by default). `needs_new_route` means the library's
-local detour cannot solve it and you must supply a new route or target.
+`ArrivalPolicy` (0.5 m and 0.10 m/s for 2 s by default). `needs_new_route` means the route
+is not being flown as given (a member is outside its corridor, or the library's local detour
+cannot solve it) and you must supply a new route or target.
 
 ## Rejected or committed
 

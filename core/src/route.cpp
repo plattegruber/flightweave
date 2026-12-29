@@ -3,6 +3,8 @@
 
 #include <cmath>
 
+#include "arrival.h"
+
 namespace flightweave::detail {
 
 namespace {
@@ -56,6 +58,49 @@ RouteAim waypoint_aim(const Group& group, const Waypoint& to, const Waypoint* fr
     return aim;
 }
 
+// How near its aim an agent must be for the waypoint to count as reached.
+double reach_of(const Group& group, const AgentView& agent, const RouteAim& aim) {
+    double reach = agent.spacing > 0.0 ? agent.spacing : group.style.spacing;
+    if (aim.corridor_radius < reach) {
+        reach = aim.corridor_radius;
+    }
+    return reach;
+}
+
+// Fills in the turn at the end of the run to waypoint `to`: `next` is the waypoint after it,
+// or null when the final leg follows.
+void add_turn(RouteAim& aim, const Group& group, const Waypoint& to, const Waypoint* next,
+              const AgentView& agent, Vec3 run) {
+    aim.reach = reach_of(group, agent, aim);
+    if (next == nullptr || !is_finite(next->corridor_radius)) {
+        return;
+    }
+    Vec3 along{};
+    Vec3 origin{};
+    const RouteAim after = waypoint_aim(group, *next, &to, agent, along, origin);
+    if (along == Vec3{}) {
+        return;
+    }
+    aim.has_turn = true;
+    aim.turn_along = along;
+    aim.turn_radius = next->corridor_radius;
+    aim.turn_across = length(after.position - next->position);
+    // A waypoint counts as reached `reach` short of it, and an agent that turns there is
+    // reach * sin(turn) beside the axis of the next run, on top of its own lane's distance
+    // from that axis. It turns no earlier than where the two together are still inside the
+    // next corridor (0.9 of its radius, where corridor_limit begins).
+    const double cosine = dot(run, along);
+    const double sine2 = 1.0 - cosine * cosine;
+    const double soft = 0.9 * aim.turn_radius;
+    const double room2 = soft * soft - aim.turn_across * aim.turn_across;
+    if (sine2 > 1e-12) {
+        const double limit = room2 > 0.0 ? std::sqrt(room2 / sine2) : 0.0;
+        if (limit < aim.reach) {
+            aim.reach = limit;
+        }
+    }
+}
+
 // Vector from the nearest point of the corridor axis (a segment) to `point`.
 Vec3 from_axis(const RouteAim& aim, Vec3 point) {
     const Vec3 axis = aim.corridor_to - aim.corridor_from;
@@ -81,16 +126,17 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
     Vec3 along{};
     Vec3 origin{};
     const auto make = [&](std::size_t k) {
-        return waypoint_aim(group, waypoints[first + k],
-                            k > 0 ? &waypoints[first + k - 1] : nullptr, agent, along, origin);
+        RouteAim made = waypoint_aim(group, waypoints[first + k],
+                                     k > 0 ? &waypoints[first + k - 1] : nullptr, agent, along,
+                                     origin);
+        add_turn(made, group, waypoints[first + k],
+                 k + 1 < count ? &waypoints[first + k + 1] : nullptr, agent, along);
+        return made;
     };
     std::size_t index = memory.waypoint_index;
     RouteAim aim = make(index);
 
-    double reach = agent.spacing > 0.0 ? agent.spacing : group.style.spacing;
-    if (aim.corridor_radius < reach) {
-        reach = aim.corridor_radius;
-    }
+    const double reach = aim.reach;
     const double reach2 = reach * reach;
     const Vec3 past = agent.point - aim.position;
     // Reached: through the plane across the run at the aim, or near the aim. On the first run
@@ -139,8 +185,38 @@ RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemor
     Vec3 along{};
     Vec3 origin{};
     const std::size_t k = memory.waypoint_index;
-    return waypoint_aim(resolved, waypoints[first + k],
-                        k > 0 ? &waypoints[first + k - 1] : nullptr, agent, along, origin);
+    RouteAim aim = waypoint_aim(resolved, waypoints[first + k],
+                                k > 0 ? &waypoints[first + k - 1] : nullptr, agent, along,
+                                origin);
+    add_turn(aim, resolved, waypoints[first + k],
+             k + 1 < count ? &waypoints[first + k + 1] : nullptr, agent, along);
+    return aim;
+}
+
+double turn_speed(const RouteAim& aim, Vec3 heading, double lane, double brake,
+                  double response_time) {
+    if (!aim.has_turn || !(brake > 0.0)) {
+        return infinity;
+    }
+    double cosine = dot(heading, aim.turn_along);
+    cosine = cosine > 1.0 ? 1.0 : (cosine < -1.0 ? -1.0 : cosine);
+    const double half_sin2 = 0.5 * (1.0 - cosine);            // sin^2(t / 2)
+    const double half_cos = std::sqrt(0.5 * (1.0 + cosine));  // cos(t / 2)
+    double room = 0.9 * aim.turn_radius - aim.turn_across - (lane > 0.0 ? lane : 0.0);
+    if (room < 0.1 * aim.turn_radius) {
+        room = 0.1 * aim.turn_radius;
+    }
+    const double lag = response_time > 0.0 ? response_time : 0.0;
+    if (cosine >= 0.0) {
+        const double sine = std::sqrt(1.0 - cosine * cosine);
+        if (!(sine > 1e-9)) {
+            return infinity;  // straight on
+        }
+        return arrival_speed(room, brake * half_cos, lag) / sine;
+    }
+    const double across = 4.0 * half_sin2 * half_cos;
+    const double behind = cosine * cosine / std::sqrt(half_sin2);
+    return arrival_speed(room, brake / std::sqrt(across * across + behind * behind), lag);
 }
 
 Vec3 corridor_limit(const RouteAim& aim, Vec3 point, Vec3 velocity, double response_time,

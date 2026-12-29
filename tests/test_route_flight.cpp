@@ -168,3 +168,132 @@ TEST_CASE("route: an agent that cannot get on along its run is still called stal
     CHECK(f.assist > 0);
     CHECK(w.gap_to_contact(0, 0).gap >= 1.25 - 1e-3);
 }
+
+TEST_CASE("route: a corridor is kept through the turn onto its run", "[route][corridor][flight]") {
+    // On a run that ends at a waypoint the preference was full cruise straight at the
+    // waypoint. Nothing slowed the agent for the turn onto the next run, and the corridor is
+    // only a pull back toward its axis: at 10 m/s with 1.8 m/s^2 the agent swung out of the
+    // next corridor by several radii (8.97 m from the axis of a 5 m corridor after a turn of
+    // 30 degrees, 40.87 m with 3 m and 90 degrees), Valid on every tick, the group never
+    // asking for a new route, and the reason reading "held inside a corridor".
+    const double pi = 3.14159265358979323846;
+    struct Case {
+        double degrees;
+        double radius;
+    };
+    for (const Case c : {Case{30, 5}, Case{45, 8}, Case{90, 3}, Case{90, 10}, Case{150, 4}}) {
+        const double turn = c.degrees * pi / 180.0;
+        const Vec3 dir{std::cos(turn), std::sin(turn), 0};
+        const Vec3 w0{150, 0, 0};
+        const Vec3 w1 = w0 + dir * 150.0;
+        mini::World w;
+        w.waypoints = {{w0, c.radius, infinity}, {w1, c.radius, infinity}};
+        w.groups.push_back(routed_group(w1 + dir * 100.0, 2));
+        w.agents.push_back(member(10, {0, 0, 0}, {0, 0, 0}));
+        const RouteFlight f = fly_route(w, 120.0);
+        INFO("turn of " << c.degrees << " degrees into a corridor of " << c.radius
+                        << " m: worst " << f.worst_off_axis[1] << " m from its axis, outside on "
+                        << f.outside[1] << " ticks; first Hold at " << f.arrived_at
+                        << " s; not Valid on " << f.not_valid << " ticks, needs_new_route on "
+                        << f.needs_new_route);
+        CHECK(f.worst_off_axis[1] <= c.radius);
+        CHECK(f.outside[1] == 0);
+        CHECK(f.ready);
+        CHECK(f.not_valid == 0);
+        CHECK(f.needs_new_route == 0);
+        CHECK(f.corridor_blocked == 0);
+    }
+}
+
+// Past the start of the run from `from` to `to` and further than `radius` from its axis: what
+// the library calls outside the corridor.
+bool outside_run(Vec3 from, Vec3 to, double radius, Vec3 point) {
+    return dot(point - from, to - from) > 0 && off_segment(from, to, point) > radius;
+}
+
+TEST_CASE("route: members side by side keep the corridor through a turn",
+          "[route][corridor][flight]") {
+    // Three members abreast across the run, 6 m apart, in a corridor of 10 m: the outer ones
+    // fly 6 m and more from the axis and have a third of the room of the one in the middle.
+    const Vec3 w0{150, 0, 0};
+    const Vec3 w1{150, 150, 0};
+    mini::World w;
+    w.waypoints = {{w0, 10.0, infinity}, {w1, 10.0, infinity}};
+    Group g = routed_group({150, 260, 0}, 2);
+    g.mode = GroupMode::Formation;
+    w.groups.push_back(g);
+    for (int k = 0; k < 3; ++k) {
+        const double z = 6.0 * (k - 1);
+        w.agents.push_back(member(static_cast<Id>(10 + k), {0, 0, z}, {0, 0, z}));
+    }
+    w.start();
+    std::vector<AgentDebug> debug(w.agents.size());
+    w.workspace().set_debug_sink(debug, no_id);
+    std::uint32_t outside = 0;
+    std::uint32_t not_valid = 0;
+    std::uint32_t needs_new_route = 0;
+    bool ready = false;
+    for (int k = 0; k < 120 * mini::World::coordination_hz; ++k) {
+        const std::vector<mini::Sample> at = w.frames.back();
+        w.run_until(static_cast<double>(k + 1) / mini::World::coordination_hz);
+        for (std::size_t i = 0; i < 3; ++i) {
+            not_valid += w.orders.back()[i].status != Status::Valid;
+            if (w.workspace().debug()[i].waypoint_index == 1) {
+                outside += outside_run(w0, w1, 10.0, at[i].position);
+            }
+        }
+        needs_new_route += w.workspace().group_reports()[0].needs_new_route;
+        ready = w.workspace().group_reports()[0].ready;
+    }
+    INFO("outside the 10 m corridor on " << outside << " agent-ticks; not Valid on "
+                                         << not_valid << "; needs_new_route on "
+                                         << needs_new_route << " ticks; smallest gap "
+                                         << w.smallest_gap().gap << " m");
+    CHECK(outside == 0);
+    CHECK(ready);
+    CHECK(not_valid == 0);
+    CHECK(needs_new_route == 0);
+    CHECK(w.smallest_gap().gap >= 1.5);
+}
+
+TEST_CASE("route: an agent outside its corridor says so", "[route][corridor][flight]") {
+    // It cannot always be kept. This agent comes up to the waypoint at 12 m/s with 25 m to
+    // go and a turn of 90 degrees into a corridor of 3 m: there is no room to slow down in.
+    // While it is outside, the order does not read "held inside a corridor" and the group
+    // asks for a new route; once it is back inside, both stop.
+    const Vec3 w0{25, 0, 0};
+    const Vec3 w1{25, 300, 0};
+    mini::World w;
+    w.waypoints = {{w0, 3.0, infinity}, {w1, 3.0, infinity}};
+    w.groups.push_back(routed_group({25, 400, 0}, 2));
+    w.agents.push_back(member(10, {0, 0, 0}, {0, 0, 0}));
+    w.agents[0].velocity = {12, 0, 0};
+    w.start();
+    std::vector<AgentDebug> debug(1);
+    w.workspace().set_debug_sink(debug, no_id);
+    std::uint32_t outside = 0;
+    std::uint32_t outside_unreported = 0;
+    std::uint32_t outside_corridor_reason = 0;
+    std::uint32_t inside_reported = 0;
+    for (int k = 0; k < 80 * mini::World::coordination_hz; ++k) {
+        const Vec3 at = w.frames.back()[0].position;
+        w.run_until(static_cast<double>(k + 1) / mini::World::coordination_hz);
+        if (w.workspace().debug()[0].waypoint_index != 1) {
+            continue;
+        }
+        const bool out = outside_run(w0, w1, 3.0, at);
+        const bool reported = w.workspace().group_reports()[0].needs_new_route;
+        outside += out;
+        outside_unreported += out && !reported;
+        outside_corridor_reason += out && w.orders.back()[0].reason == Reason::CorridorLimit;
+        inside_reported += !out && reported;
+    }
+    INFO("outside on " << outside << " ticks, of which not reported " << outside_unreported
+                       << ", reason CorridorLimit on " << outside_corridor_reason
+                       << "; reported while inside on " << inside_reported);
+    CHECK(outside > 0);
+    CHECK(outside_unreported == 0);
+    CHECK(outside_corridor_reason == 0);
+    CHECK(inside_reported == 0);
+    CHECK(w.workspace().group_reports()[0].ready);
+}

@@ -900,11 +900,35 @@ TEST_CASE("route: waypoints in order, side by side, inside the corridor", "[pref
     view.point = {0.0, 60.0, 6.0};
     aim = route_aim(g, scene.waypoints, view, m);
     CHECK(aim.position == Vec3{0.0, 100.0, 6.0});
-    // Not yet reached at 11 m; reached within min(corridor radius, spacing) = 10 m.
-    view.point = {0.0, 89.0, 6.0};
+    // Reached within min(corridor radius, spacing) = 10 m of the aim, but no earlier than
+    // where a turn onto the next run begins inside that run's corridor: this member's lane
+    // lies 3.2 m from the axis of the next run (below), whose corridor of 4 m pushes back
+    // from 3.6 m, and the turn is a right angle, so sqrt(3.6^2 - 3.2^2) = 1.649 m.
+    CHECK(aim.has_turn);
+    CHECK_THAT(aim.turn_across, WithinAbs(3.2, 1e-12));
+    CHECK(aim.turn_radius == 4.0);
+    CHECK_THAT(aim.reach, WithinAbs(std::sqrt(3.6 * 3.6 - 3.2 * 3.2), 1e-9));
+    view.point = {0.0, 90.5, 6.0};
     route_aim(g, scene.waypoints, view, m);
     CHECK(m.waypoint_index == 0);
-    view.point = {0.0, 90.5, 6.0};
+    view.point = {0.0, 98.3, 6.0};
+    route_aim(g, scene.waypoints, view, m);
+    CHECK(m.waypoint_index == 0);
+    {
+        // With no corridor on the next run nothing holds the turn back: 10 m.
+        std::vector<Waypoint> open_next = scene.waypoints;
+        open_next[2].corridor_radius = infinity;
+        AgentMemory copy = m;
+        view.point = {0.0, 89.0, 6.0};
+        RouteAim open_aim = route_aim(g, open_next, view, copy);
+        CHECK(copy.waypoint_index == 0);
+        CHECK_FALSE(open_aim.has_turn);
+        CHECK(open_aim.reach == 10.0);
+        view.point = {0.0, 90.5, 6.0};
+        route_aim(g, open_next, view, copy);
+        CHECK(copy.waypoint_index == 1);
+    }
+    view.point = {0.0, 98.5, 6.0};
     aim = route_aim(g, scene.waypoints, view, m);
     CHECK(m.waypoint_index == 1);
     // Second run, along +X: the slot offset (z = 6) is cut to 0.8 of the 4 m corridor.
