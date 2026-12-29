@@ -974,8 +974,17 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     rejection into a per-agent status).
 14. **Memory is a quarter megabyte** at default capacity and must not sit on a small stack.
     Every translation unit must agree on the capacity macros; the CMake target exports them.
-15. **MSVC has not been built.** The flags mirror jetselect's (`/W4 /WX /permissive- /GR-
-    /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 have compiled the code.
+15. **MSVC and AppleClang have not been built.** The flags mirror jetselect's (`/W4 /WX
+    /permissive- /GR- /fp:precise`, `_HAS_EXCEPTIONS=0`), but only GCC 13 and Clang 18 have
+    compiled the code. `.github/workflows/ci.yml` builds and tests with GCC, Clang, Clang
+    with ASan and UBSan, MSVC and AppleClang, with jetselect fetched at the pinned revision,
+    and builds the engine-free Unreal tests with GCC and MSVC; it mirrors jetselect's
+    workflow and **has not run yet**. Locally the suite passes under GCC's ASan and UBSan
+    (`-fsanitize=address,undefined -fno-sanitize-recover=all`); Clang's sanitizer runtime
+    was not installed. A read-through for MSVC found one certain failure outside the core
+    (`std::fopen` in `examples/school.cpp` is C4996 under `/WX`; silenced for that target)
+    and one hazard in a core test (a wall-clock ceiling of 0.7 s in
+    `tests/test_geometry.cpp`, measured at 0.036 s under GCC's sanitizers here).
 16. **Braking stronger than acceleration.** `attainable_acceleration` allows up to
     `max_braking` against any non-zero heading, however slow. An agent with
     `max_braking > max_acceleration` could be clamped with it through rest for a whole
@@ -1026,7 +1035,10 @@ and C are additive:
 Deliberately out of A: sockets and assignment, approach axes and corridors with occupancy,
 a rotating-frame approach constraint, contact right-of-way headway (every contact already
 has absolute right of way), per-entity quarantine, a spatial index, cross-version Memory
-migration, the Unreal wrapper.
+migration, a finished Unreal plugin. (`unreal/` holds a thin integration example: its
+engine-free unit, frame and order boundary is compiled and tested without Unreal, its
+subsystem and component have never been compiled against the engine; `unreal/README.md` says
+exactly which is which.)
 
 ---
 

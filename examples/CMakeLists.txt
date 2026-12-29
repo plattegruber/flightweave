@@ -7,6 +7,8 @@ if(TARGET flightweave_host)
     FLIGHTWEAVE_SCHOOL_FIXTURE="${PROJECT_SOURCE_DIR}/fixtures/school.json")
   if(MSVC)
     target_compile_options(flightweave_school PRIVATE /EHsc)
+    # std::fopen for the debug log: MSVC calls it deprecated (C4996), an error under /WX.
+    target_compile_definitions(flightweave_school PRIVATE _CRT_SECURE_NO_WARNINGS)
   endif()
 
   # The acceptance runs, labelled 'acceptance' (ctest -L acceptance; ctest -LE acceptance
