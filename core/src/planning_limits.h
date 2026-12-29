@@ -106,8 +106,10 @@ Vec3 sustained_acceleration(const Agent& agent, const Planning& planning, const 
 // A velocity already above the cap may only keep or lower its relative speed.
 // The end velocity is taken back to the cap along its own radius, so turning at the cap stays
 // possible; the result is never larger than `acceleration` but may be tilted slightly against
-// the motion. Where both apply, call this first and clamp_acceleration second: shortening
-// afterwards keeps the speed bound, while this after a clamp could leave an axis-limit box.
+// the motion. Where both apply, call this first and clamp_acceleration (or
+// sustained_acceleration) second: shortening afterwards keeps the speed bound, while this
+// after a clamp could leave an axis-limit box, or exceed what a body that brakes less than it
+// accelerates has against its motion.
 Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double speed_cap,
                  double dt);
 

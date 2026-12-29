@@ -77,7 +77,8 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //   corner      acceleration * intent_time, the same for the corners (+-e1 +-e2 +-e3) / sqrt(3)
 //               in binary order of the signs
 //
-// Every acceleration goes through clamp_acceleration and limit_speed, every intent velocity
+// Every acceleration goes through limit_speed and then sustained_acceleration (in that order,
+// planning_limits.h), every intent velocity
 // is shortened to the cruise speed relative to the rest velocity. Except for keep and brake,
 // brake_tick is tick + 1 + order_grace_ticks and hold_time is order_grace_ticks * dt +
 // response delay. base_cost is

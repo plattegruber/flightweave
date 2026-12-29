@@ -87,12 +87,15 @@ Vec3 cap_intent(const Common& c, Vec3 velocity) {
     return velocity;
 }
 
-// What is attainable of a requested acceleration: shortened (never turned) to the planning
-// share of the agent's ability along it, then to the speed cap.
+// What is attainable of a requested acceleration: taken back to the speed cap, then
+// shortened (never turned) to the planning share of the agent's ability along it. In that
+// order: the speed limit can tilt an acceleration against the motion, where a body may
+// have less, and shortening afterwards cannot bring the end speed back over the cap.
 Vec3 attainable(const Common& c, Vec3 requested) {
-    const Vec3 clamped = sustained_acceleration(*c.me->in, c.me->planning, *c.config, requested,
-                                                c.start_velocity - c.rest, c.dt);
-    return limit_speed(clamped, c.start_velocity, c.rest, c.me->planning.speed_cap, c.dt);
+    const Vec3 limited =
+        limit_speed(requested, c.start_velocity, c.rest, c.me->planning.speed_cap, c.dt);
+    return sustained_acceleration(*c.me->in, c.me->planning, *c.config, limited,
+                                  c.start_velocity - c.rest, c.dt);
 }
 
 // Cost of a manoeuvre before any neighbour is looked at:
