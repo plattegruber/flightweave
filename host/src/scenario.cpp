@@ -35,6 +35,20 @@ bool read_positive(const json::Value& value, double& out) {
     return flightweave::is_finite(out) && out > 0.0;
 }
 
+// A whole number in [low, high], checked before anything is converted: a double outside the
+// range of the type it is cast to is undefined behaviour, not a wrong value. `high` must be
+// exactly representable (at most 2^53).
+bool read_whole(const json::Value& value, double low, double high, double& out) {
+    if (!value.is_number()) return false;
+    out = value.as_number();
+    return flightweave::is_finite(out) && out >= low && out <= high && std::floor(out) == out;
+}
+
+// Rates in Hz. Far above any physics rate, far inside int.
+constexpr double max_rate_hz = 100000.0;
+// 2^53: every whole number up to it is a double, so a seed below it is read as written.
+constexpr double max_seed = 9007199254740992.0;
+
 double component(Vec3 v, int axis) { return axis == 0 ? v.x : (axis == 1 ? v.y : v.z); }
 
 Vec3 permuted(Vec3 v, const std::array<int, 3>& source) {
@@ -91,12 +105,19 @@ LoadResult parse_scenario(std::string_view json_text, std::string name) {
         return result;
     };
 
-    if (root["seed"].is_number()) s.seed = static_cast<std::uint64_t>(root["seed"].as_number());
     double number = 0;
-    if (!read_positive(root["physics_hz"], number)) return fail("physics_hz missing or invalid");
+    if (root.find("seed") != nullptr) {
+        if (!read_whole(root["seed"], 0.0, max_seed, number)) {
+            return fail("seed must be a whole number from 0 to 9007199254740992 (2^53)");
+        }
+        s.seed = static_cast<std::uint64_t>(number);
+    }
+    if (!read_whole(root["physics_hz"], 1.0, max_rate_hz, number)) {
+        return fail("physics_hz missing, or not a whole number from 1 to 100000");
+    }
     s.physics_hz = static_cast<int>(number);
-    if (!read_positive(root["coordination_hz"], number)) {
-        return fail("coordination_hz missing or invalid");
+    if (!read_whole(root["coordination_hz"], 1.0, max_rate_hz, number)) {
+        return fail("coordination_hz missing, or not a whole number from 1 to 100000");
     }
     s.coordination_hz = static_cast<int>(number);
     if (s.physics_hz <= 0 || s.coordination_hz <= 0 || s.physics_hz % s.coordination_hz != 0) {

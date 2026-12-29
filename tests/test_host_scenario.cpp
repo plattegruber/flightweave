@@ -151,6 +151,52 @@ TEST_CASE("host scenario: malformed scenarios are refused with a reason", "[host
     CHECK_FALSE(load_scenario("/no/such/file.json").ok);
 }
 
+// The loader converted physics_hz, coordination_hz and seed to int and uint64 after checking
+// at most that they were positive: a rate of 1e300 or a seed of -1 is outside the target type,
+// which is undefined behaviour (and -1 was accepted as a seed), and a rate of 60.5 was
+// silently read as 60.
+TEST_CASE("host scenario: rates and seed must be whole numbers in range", "[host][scenario]") {
+    const auto with = [](const std::string& head) {
+        return "{" + head +
+               R"(,"max_duration_s":30,
+                  "limits":{"radius_m":1,"min_surface_gap_m":1,"max_speed_mps":5,
+                            "max_acceleration_mps2":1,"max_braking_mps2":1},
+                  "agents":[{"id":7,"start_m":[0,0,0],"finish_m":[10,0,0]}]})";
+    };
+    const auto refused_for = [&](const std::string& head, const std::string& field) {
+        const LoadResult r = parse_scenario(with(head), "x");
+        INFO(head << " -> " << (r.ok ? "accepted" : r.error));
+        return !r.ok && r.error.find(field) == 0;
+    };
+    CHECK(refused_for(R"("physics_hz":1e300,"coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":60.5,"coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":-60,"coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":0,"coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":3e9,"coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":"60","coordination_hz":20)", "physics_hz"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":1e300)", "coordination_hz"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":7.5)", "coordination_hz"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":20,"seed":-1)", "seed"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":20,"seed":1e300)", "seed"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":20,"seed":1.5)", "seed"));
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":20,"seed":"47031")", "seed"));
+    // 2^53 is the largest seed a JSON number carries exactly; one past it is not.
+    CHECK(refused_for(R"("physics_hz":60,"coordination_hz":20,"seed":9007199254740994)", "seed"));
+
+    const LoadResult top =
+        parse_scenario(with(R"("physics_hz":60,"coordination_hz":20,"seed":9007199254740992)"), "x");
+    REQUIRE(top.ok);
+    CHECK(top.scenario.seed == 9007199254740992ull);
+    const LoadResult none = parse_scenario(with(R"("physics_hz":120,"coordination_hz":20)"), "x");
+    REQUIRE(none.ok);
+    CHECK(none.scenario.seed == 0);
+    CHECK(none.scenario.physics_hz == 120);
+    CHECK(none.scenario.coordination_hz == 20);
+    const LoadResult zero =
+        parse_scenario(with(R"("physics_hz":60,"coordination_hz":20,"seed":0)"), "x");
+    CHECK(zero.ok);
+}
+
 TEST_CASE("host scenario: crossing on, off and shifted", "[host][scenario]") {
     const Scenario base = school();
     CHECK_FALSE(intruder_at(base, 50.0).present);
