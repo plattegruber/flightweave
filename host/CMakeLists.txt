@@ -7,6 +7,7 @@ add_library(flightweave_host STATIC
   src/coordinator.cpp
   src/intercept.cpp
   src/json.cpp
+  src/mission.cpp
   src/pilot.cpp
   src/scenario.cpp
   src/simulator.cpp

@@ -68,7 +68,7 @@ def read_trace(path):
             radius = number(row.get("radius")) or 0.0
             if kind == "obstacle":
                 obstacles[ident] = {"p": (x, y, z), "r": radius}
-            elif kind == "intruder":
+            elif kind in ("intruder", "vessel"):
                 entry = intruders.setdefault(ident, {"t": [], "p": [], "r": radius})
                 entry["t"].append(time)
                 entry["p"].append((x, y, z))
