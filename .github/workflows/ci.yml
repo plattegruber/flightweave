@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The library, the reference host, the examples and every test, the acceptance runs included
+  # (ctest label "acceptance"), under the project's strict warning flags.
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: GCC, os: ubuntu-24.04, cxx: g++ }
+          - { name: Clang, os: ubuntu-24.04, cxx: clang++ }
+          - { name: Clang sanitizers, os: ubuntu-24.04, cxx: clang++, flags: "-fsanitize=address,undefined -fno-sanitize-recover=all" }
+          - { name: MSVC, os: windows-2022, cxx: cl }
+          - { name: AppleClang, os: macos-latest, cxx: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          CXXFLAGS: ${{ matrix.flags }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+
+  # The same build with the JetSelect-driven example switched on: jetselect is fetched at the
+  # revision pinned in CMakeLists.txt (FLIGHTWEAVE_JETSELECT_REVISION) and built next to the
+  # library, which itself never links it.
+  jetselect:
+    name: With jetselect, GCC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        env:
+          CXX: g++
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+
+  # Packages the Unreal plugin, compiles the core from the package file by file under Unreal's
+  # compiler rules, and runs the tests of the engine-free boundary (units, frames, orders for a
+  # pilot) against stand-ins for FVector and FQuat. Unreal itself is not used, and nothing that
+  # includes an engine header is compiled; see unreal/README.md.
+  unreal:
+    name: Unreal boundary, ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: GCC, os: ubuntu-24.04, cxx: g++ }
+          - { name: MSVC, os: windows-2022, cxx: cl }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the plugin and configure
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: cmake -S unreal/tests -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+      - name: Upload the plugin
+        if: matrix.name == 'GCC'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flightweave-Unreal-plugin
+          path: build/Plugins/
+          include-hidden-files: true
+          if-no-files-found: error

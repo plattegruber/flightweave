@@ -1,0 +1,32 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Flightweave",
+	"Description": "Swarm coordination: one decision per tick for every group, as orders for independent pilots. Integration example.",
+	"Category": "Physics",
+	"CreatedBy": "flightweave",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"EnabledByDefault": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "FlightweaveCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "FlightweaveRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Jetselect",
+			"Enabled": true,
+			"Optional": true
+		}
+	]
+}

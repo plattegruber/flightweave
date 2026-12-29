@@ -64,3 +64,10 @@ if(TARGET flightweave_jetselect_host)
     catch_discover_tests(flightweave_jetselect_tests)
   endif()
 endif()
+
+# The engine-free half of the Unreal integration example has its own tests (and its own CMake
+# project, which CI also builds alone, from the packaged plugin). Here they join this build.
+option(FLIGHTWEAVE_BUILD_UNREAL_TESTS "Build the engine-free tests of the Unreal example" ON)
+if(FLIGHTWEAVE_BUILD_UNREAL_TESTS AND EXISTS ${PROJECT_SOURCE_DIR}/unreal/tests/CMakeLists.txt)
+  add_subdirectory(${PROJECT_SOURCE_DIR}/unreal/tests ${PROJECT_BINARY_DIR}/unreal-tests)
+endif()
