@@ -12,6 +12,9 @@
 // The host around step() allocates freely (snapshots, recordings); only the time inside
 // step() is watched. The counter is shown to work first: an allocation made on purpose
 // inside the watched region must be seen, or the program fails.
+#if defined(_MSC_VER)
+#include <malloc.h>
+#endif
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -38,30 +41,62 @@ std::uint64_t g_allocations = 0;
 std::uint64_t g_frees = 0;
 std::uint64_t g_bytes = 0;
 
-void* counted_allocate(std::size_t size, std::size_t alignment) noexcept {
+void count_allocation(std::size_t size) noexcept {
     if (g_watching) {
         ++g_allocations;
         g_bytes += size;
     }
-    if (size == 0) {
-        size = 1;
+}
+
+void count_free() noexcept {
+    if (g_watching) {
+        ++g_frees;
     }
-    if (alignment <= alignof(std::max_align_t)) {
-        return std::malloc(size);
-    }
-    // aligned_alloc wants a size that is a multiple of the alignment.
-    const std::size_t rounded = (size + alignment - 1) / alignment * alignment;
-    return std::aligned_alloc(alignment, rounded);
+}
+
+void* counted_allocate(std::size_t size) noexcept {
+    count_allocation(size);
+    return std::malloc(size == 0 ? 1 : size);
 }
 
 void counted_free(void* pointer) noexcept {
     if (pointer == nullptr) {
         return;
     }
-    if (g_watching) {
-        ++g_frees;
-    }
+    count_free();
     std::free(pointer);
+}
+
+// The forms of new that name an alignment have their own forms of delete, so their memory
+// may come from a different allocator: MSVC's runtime has no aligned_alloc, and what its
+// _aligned_malloc returns must go to _aligned_free.
+void* counted_allocate_aligned(std::size_t size, std::size_t alignment) noexcept {
+    count_allocation(size);
+    if (size == 0) {
+        size = 1;
+    }
+#if defined(_MSC_VER)
+    return _aligned_malloc(size, alignment);
+#else
+    if (alignment < alignof(void*)) {
+        alignment = alignof(void*);
+    }
+    // aligned_alloc wants a size that is a multiple of the alignment.
+    const std::size_t rounded = (size + alignment - 1) / alignment * alignment;
+    return std::aligned_alloc(alignment, rounded);
+#endif
+}
+
+void counted_free_aligned(void* pointer) noexcept {
+    if (pointer == nullptr) {
+        return;
+    }
+    count_free();
+#if defined(_MSC_VER)
+    _aligned_free(pointer);
+#else
+    std::free(pointer);
+#endif
 }
 
 }  // namespace
@@ -69,61 +104,65 @@ void counted_free(void* pointer) noexcept {
 // Every replaceable form. The throwing ones abort instead: this program is built to find
 // allocations, not to survive running out of memory.
 void* operator new(std::size_t size) {
-    void* const p = counted_allocate(size, alignof(std::max_align_t));
+    void* const p = counted_allocate(size);
     if (p == nullptr) {
         std::abort();
     }
     return p;
 }
 void* operator new[](std::size_t size) {
-    void* const p = counted_allocate(size, alignof(std::max_align_t));
+    void* const p = counted_allocate(size);
     if (p == nullptr) {
         std::abort();
     }
     return p;
 }
 void* operator new(std::size_t size, std::align_val_t alignment) {
-    void* const p = counted_allocate(size, static_cast<std::size_t>(alignment));
+    void* const p = counted_allocate_aligned(size, static_cast<std::size_t>(alignment));
     if (p == nullptr) {
         std::abort();
     }
     return p;
 }
 void* operator new[](std::size_t size, std::align_val_t alignment) {
-    void* const p = counted_allocate(size, static_cast<std::size_t>(alignment));
+    void* const p = counted_allocate_aligned(size, static_cast<std::size_t>(alignment));
     if (p == nullptr) {
         std::abort();
     }
     return p;
 }
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
-    return counted_allocate(size, alignof(std::max_align_t));
+    return counted_allocate(size);
 }
 void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
-    return counted_allocate(size, alignof(std::max_align_t));
+    return counted_allocate(size);
 }
 void* operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
-    return counted_allocate(size, static_cast<std::size_t>(alignment));
+    return counted_allocate_aligned(size, static_cast<std::size_t>(alignment));
 }
 void* operator new[](std::size_t size, std::align_val_t alignment,
                      const std::nothrow_t&) noexcept {
-    return counted_allocate(size, static_cast<std::size_t>(alignment));
+    return counted_allocate_aligned(size, static_cast<std::size_t>(alignment));
 }
 void operator delete(void* p) noexcept { counted_free(p); }
 void operator delete[](void* p) noexcept { counted_free(p); }
 void operator delete(void* p, std::size_t) noexcept { counted_free(p); }
 void operator delete[](void* p, std::size_t) noexcept { counted_free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { counted_free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { counted_free(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { counted_free(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { counted_free(p); }
+void operator delete(void* p, std::align_val_t) noexcept { counted_free_aligned(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { counted_free_aligned(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept {
+    counted_free_aligned(p);
+}
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept {
+    counted_free_aligned(p);
+}
 void operator delete(void* p, const std::nothrow_t&) noexcept { counted_free(p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { counted_free(p); }
 void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept {
-    counted_free(p);
+    counted_free_aligned(p);
 }
 void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept {
-    counted_free(p);
+    counted_free_aligned(p);
 }
 
 namespace {
