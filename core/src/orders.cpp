@@ -141,8 +141,15 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     const bool has_target = self.target.status == Status::Valid && self.target.has_goal;
     if (has_target) {
         const ArrivalPolicy policy = arrival_policy(world, self);
-        order.target_position = self.target.position;
-        order.target_velocity = self.target.velocity;
+        // Where the point is when the order takes hold. The timeline of an order counts from
+        // its receipt, latency_ticks periods after the snapshot, and the pilot advances the
+        // point from there: the point of the snapshot instant would leave a lagged pilot on
+        // station frame speed * latency behind its slot. Guidance::velocity allows for the
+        // same delay through the orders still in flight.
+        const double lead = static_cast<double>(self.planning.latency_ticks) * world.dt;
+        order.target_position = self.target.position + self.target.velocity * lead +
+                                self.target.acceleration * (0.5 * lead * lead);
+        order.target_velocity = self.target.velocity + self.target.acceleration * lead;
         order.target_acceleration = self.target.acceleration;
         order.target_offset = self.target.offset;
         order.position_tolerance = policy.position_tolerance;

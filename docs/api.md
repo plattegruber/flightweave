@@ -171,7 +171,7 @@ library checked against every neighbour.
 | `None` | Not independently flown this tick | Do not command this body on the library's behalf |
 | `Coast` | The present velocity already satisfies everything | No force. Keep the inertia |
 | `Velocity` | From `velocity`, accelerate at `acceleration` for `commit_time` (one coordination period), then hold the velocity reached | Follow that ramp |
-| `Hold` | Keep the control point on a point that moves with the group's frame. Only issued to an agent that has arrived | Keep station on `target_position + target_velocity * t + target_acceleration * t² / 2`. The order carries the group's `position_tolerance` and `velocity_tolerance` |
+| `Hold` | Keep the control point on a point that moves with the group's frame. Only issued to an agent that has arrived | Keep station on `target_position + target_velocity * t + target_acceleration * t² / 2`, with `t` counted from receipt like the rest of the timeline. The point is issued as it will be then: the slot of the snapshot, advanced by the agent's declared command latency in whole coordination periods. The order carries the group's `position_tolerance` and `velocity_tolerance` |
 | `Stop` | Null the velocity relative to `rest_velocity` at `fallback_brake` | Brake so |
 | `Approach` | Reserved for release B | Never issued |
 

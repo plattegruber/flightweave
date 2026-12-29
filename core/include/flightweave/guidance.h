@@ -50,8 +50,11 @@ struct Guidance {
     // s. Length of the commit: Clock::dt for Velocity, 0 otherwise.
     double commit_time = 0;
 
-    // --- Hold: the point to keep, sampled at the snapshot instant. The pilot advances it
-    // every physics tick: position + velocity * t + acceleration * t^2 / 2.
+    // --- Hold: the point to keep, as it is when the order takes hold: sampled at the snapshot
+    // instant and advanced by the command latency the agent declared (in whole coordination
+    // periods, as it is planned), so without latency it is the point of the snapshot. The
+    // pilot advances it every physics tick from the moment of receipt, like everything else
+    // on the timeline: position + velocity * t + acceleration * t^2 / 2.
     Vec3 target_position{};      // m, reference frame, where the control point belongs
     Vec3 target_velocity{};      // m/s, includes the frame's w x r at the slot
     Vec3 target_acceleration{};  // m/s^2 feedforward

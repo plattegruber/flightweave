@@ -710,6 +710,19 @@ has arrived. A remembered Hold plan counts as a ball on its slot only while the 
 still holding on a target that resolves; after a new leg or a lost target it is flown out
 from the realised state with the allowance kept in its radius.
 
+The point of an order (`target_position`, `target_velocity`) is the point **as it is when
+the order takes hold**: the target of the snapshot advanced by the agent's latency ticks,
+position + velocity · *L*dt + acceleration · (*L*dt)² / 2. The timeline counts from receipt
+and `reference()` advances the point from there, as it does for every other kind, whose
+`velocity` already allows for the orders in flight. As first written the point was that of
+the snapshot instant, and a pilot with latency that followed `reference()` kept station
+frame speed × latency behind its slot while the library certified it as riding the slot:
+0.4 m at 2 m/s with 0.2 s, and at 8 m/s with 0.1 s the hold broke at its allowance and was
+re-acquired for ever (worst 0.76 m, 186 of 800 orders not a `Hold`). Now the error is below
+1 mm at 2 and 8 m/s with 1, 2 and 4 latency ticks and on a frame accelerating at 0.1 m/s²
+(tests `[latency][hold]`). Without latency nothing changes. A frame that changes its
+acceleration inside the latency is not predicted; that is left to the hold allowance.
+
 ### 4.11 Execution feedback (`planning_limits.h`)
 
 On `PilotStatus::Saturated`, on an achieved acceleration below 60 % of what was ordered, or
