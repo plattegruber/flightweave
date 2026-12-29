@@ -105,7 +105,9 @@ Things the code accepts but no flight has shown:
   give way to it. The track was not moved to make it.
 - **Coincident centres** get `UnavoidableConflict`, `host_assist` and a zero-acceleration coast.
   Bounded and finite, but not a separating manoeuvre: no direction separates two bodies at one
-  point.
+  point. At any other distance inside a required gap (a drone released beside a hull, a
+  clearance you have just tightened) the agent backs out, in `UnavoidableConflict` with
+  `host_assist` until the gap is open ([design.md](design.md), section 4.7).
 
 ## Cost
 

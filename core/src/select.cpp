@@ -250,6 +250,57 @@ double present_gap(const World& world, const Shape& mine, const Path& a, const S
     return least;
 }
 
+// Surface gap of the pair `seconds` into both paths, and the rate at which the centres
+// approach as the paths begin (never negative).
+double gap_at(const World& world, const Shape& mine, const Path& a, const Shape& theirs,
+              const Path& b, double seconds) {
+    const Vec3 pa = state_at(a, seconds).position;
+    const Vec3 pb = state_at(b, seconds).position;
+    const double ra = radius_at(a, seconds);
+    const double rb = radius_at(b, seconds);
+    const double bounding = length(pa - pb) - (ra + rb);
+    if (mine.spheres.empty() && theirs.spheres.empty()) {
+        return bounding;
+    }
+    std::span<const SphereAt> a_spheres;
+    std::span<const SphereAt> b_spheres;
+    if (!place_pair(world, mine, a, theirs, b, a_spheres, b_spheres)) {
+        return bounding;
+    }
+    // place_spheres gives every sphere the path's radius at its start; what it has grown
+    // since is added here.
+    const double grown = (ra - a.radius) + (rb - b.radius);
+    const SphereAt whole_a{Vec3{}, a.radius};
+    const SphereAt whole_b{Vec3{}, b.radius};
+    const std::size_t a_count = a_spheres.empty() ? 1 : a_spheres.size();
+    const std::size_t b_count = b_spheres.empty() ? 1 : b_spheres.size();
+    double least = infinity;
+    for (std::size_t i = 0; i < a_count; ++i) {
+        const SphereAt& sa = a_spheres.empty() ? whole_a : a_spheres[i];
+        for (std::size_t j = 0; j < b_count; ++j) {
+            const SphereAt& sb = b_spheres.empty() ? whole_b : b_spheres[j];
+            const double gap = length((pa + sa.offset) - (pb + sb.offset)) -
+                               (sa.radius + sb.radius) - grown;
+            if (gap < least) {
+                least = gap;
+            }
+        }
+    }
+    return least;
+}
+
+double closing_at_start(const Path& a, const Path& b) {
+    const PathState sa = state_at(a, 0.0);
+    const PathState sb = state_at(b, 0.0);
+    const Vec3 r = sa.position - sb.position;
+    const double distance = length(r);
+    if (!(distance > 0.0)) {
+        return 0.0;  // not called for coincident centres; a guard against the division
+    }
+    const double rate = -dot(r, sa.velocity - sb.velocity) / distance;
+    return rate > 0.0 ? rate : 0.0;
+}
+
 // A guided agent that can still give way: not on station at the last committed tick. Taken
 // from Memory, not from this tick's decisions, so that both parties of a pair agree.
 bool can_dodge(const World& world, std::uint32_t agent) {
@@ -620,17 +671,69 @@ void note_limiter(Running& run, const ActiveBody& body, const Clearance& c) {
     }
 }
 
-void note_failure(Running& run, const ActiveBody& body, const Clearance& c, Check check) {
+// The pair of paths a check was made on.
+struct Checked {
+    const Shape& mine;
+    const Path& path;
+    const Shape& theirs;
+    const Path& other;
+    double end = 0;    // s, the end of the interval that was swept
+    double asked = 0;  // m, the gap the sweep was asked to show
+};
+
+// A failed check. Beyond what the sweep reports, two things are read off the paths:
+//
+// A gap that is ALREADY below what was asked as the paths begin cannot be chosen away, and
+// it is the same for every candidate. The sweep's smallest gap for a candidate that does
+// not close in any further is that present gap, less the sweep's own error: up to two
+// tolerances on a path that accelerates and nothing on one that stands still. Compared as
+// reported, standing still was the "shallowest" violation of all by those few millimetres,
+// and an agent inside the required gap of a body at rest coasted there for ever. So for such
+// a pair the depth is taken as min(reported + 2 tolerances, gap now), as the comfort term
+// does, and a candidate that does not go deeper than the present gap is charged the present
+// gap exactly, with the closing speed of this instant.
+//
+// The gap at the END of the checked interval (both at rest, for check I) says where the
+// manoeuvre leaves the pair. What is still missing there, min(0, gap at the end - required),
+// decides among candidates that are equal on everything else: the one that ends further out
+// is the one that opens the gap (select.h, better). A manoeuvre that ends with the required
+// gap is not rewarded for ending with more: among those the lower index wins as before, so
+// the way out is no faster than it has to be and a pair that is already flying apart is not
+// driven apart harder.
+void note_failure(const World& world, Running& run, const ActiveBody& body,
+                  const Clearance& c, Check check, const Checked& on) {
     if (run.e.failed == Check::None) {
         run.e.failed = check;
     }
     if (c.violation_time < run.e.violation_time) {
         run.e.violation_time = c.violation_time;
     }
-    const double margin = c.gap - body.required_gap;
+    double gap = c.gap;
+    double closing = c.closing_speed;
+    // Two bodies at one point have no direction that separates them: such a pair is left
+    // as the sweep reports it and says nothing about where a manoeuvre ends (limitations,
+    // "coincident centres").
+    const bool apart = state_at(on.path, 0.0).position != state_at(on.other, 0.0).position;
+    if (apart) {
+        const double now = gap_at(world, on.mine, on.path, on.theirs, on.other, 0.0);
+        if (now < on.asked) {
+            gap = c.gap + 2.0 * world.config->safety.sweep_tolerance;
+            if (!(gap < now)) {
+                gap = now;
+                closing = closing_at_start(on.path, on.other);
+            }
+        }
+        const double missing =
+                gap_at(world, on.mine, on.path, on.theirs, on.other, on.end) -
+                body.required_gap;
+        if (missing < run.e.end_gap) {
+            run.e.end_gap = missing;  // end_gap starts at 0: only a shortfall counts
+        }
+    }
+    const double margin = gap - body.required_gap;
     if (margin < run.e.violation_gap) {
         run.e.violation_gap = margin;
-        run.e.closing_speed = c.closing_speed;
+        run.e.closing_speed = closing;
     }
     note_limiter(run, body, c);
 }
@@ -654,14 +757,17 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Clearance c = pair_sweep(world, mine, contingency, shape_of(world, body.body),
-                                       other, contingency_end(body, contingency, other),
-                                       body.required_gap + certify, shortcut, pair_checks);
+        const Shape theirs = shape_of(world, body.body);
+        const double end = contingency_end(body, contingency, other);
+        const double asked = body.required_gap + certify;
+        const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end, asked,
+                                       shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
         run.invariant_failed = true;
-        note_failure(run, body, c, Check::Invariant);
+        note_failure(world, run, body, c, Check::Invariant,
+                     Checked{mine, contingency, theirs, other, end, asked});
         if (limiters != nullptr) {
             limiters->add(k, c.violation_time);
         }
@@ -679,14 +785,16 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Clearance c = pair_sweep(world, mine, contingency, shape_of(world, body.body),
-                                       other, contingency_end(body, contingency, other),
+        const Shape theirs = shape_of(world, body.body);
+        const double end = contingency_end(body, contingency, other);
+        const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end,
                                        body.stop_gap, shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
         run.clean_stop_failed = true;
-        note_failure(run, body, c, Check::CleanStop);
+        note_failure(world, run, body, c, Check::CleanStop,
+                     Checked{mine, contingency, theirs, other, end, body.stop_gap});
         if (limiters != nullptr) {
             limiters->add(k, c.violation_time);
         }
@@ -795,7 +903,9 @@ bool run_intent(const World& world, const Shape& mine, const Candidate& candidat
             Clearance report = c;
             report.violation_time = loss.clear ? c.time : loss.violation_time;
             run.intent_failed = true;
-            note_failure(run, body, report, Check::Intent);
+            note_failure(world, run, body, report, Check::Intent,
+                         Checked{mine, intent, theirs, other, body.anticipation,
+                                 body.required_gap});
             const std::uint8_t at_best =
                     run.clean_stop_failed ? tier::conflict : tier::correct_later;
             if (best != nullptr && best->tier < at_best) {
@@ -1209,6 +1319,9 @@ bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint
         }
         if (a.closing_speed != b.closing_speed) {
             return a.closing_speed < b.closing_speed;
+        }
+        if (a.end_gap != b.end_gap) {
+            return a.end_gap > b.end_gap;
         }
     }
     return ia < ib;

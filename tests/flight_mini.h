@@ -52,6 +52,7 @@ struct World {
     std::vector<flightweave::Contact> contacts;
     std::vector<flightweave::Group> groups;
     std::vector<flightweave::ProxySphere> spheres;
+    std::vector<flightweave::Waypoint> waypoints;
     flightweave::Config config{};
     std::uint64_t seed = 47031;
     // true: no further coordination tick. The pilots fly on under the orders they have (and
@@ -114,6 +115,9 @@ struct World {
     bool bound() const { return bound_; }
     double time() const { return static_cast<double>(tick_) / physics_hz; }
     const flightweave::Memory& memory() const { return *previous_; }
+    // Group reports and AgentDebug records of the last coordination tick. A test that wants
+    // debug records binds its sink after start().
+    flightweave::Workspace& workspace() { return workspace_; }
 
     // Flies until `seconds` of simulated time.
     void run_until(double seconds) {
@@ -346,6 +350,7 @@ private:
         snapshot.groups = groups;
         snapshot.contacts = contacts;
         snapshot.proxy_spheres = spheres;
+        snapshot.waypoints = waypoints;
         const flightweave::Result result =
                 flightweave::step(snapshot, config, *previous_, *next_, workspace_, output_);
         results.push_back(result);

@@ -121,7 +121,14 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
 // Strict preference of evaluation `a` (candidate index ia) over `b` (index ib):
 //   lower tier; then, within tiers 0..2: wrong_side false before true, then lower cost, costs
 //   within 1e-9 relative (and 1e-12 absolute) counting as equal; within tiers 3..4: larger
-//   violation_gap, then later violation_time, then lower closing_speed; then lower index.
+//   violation_gap, then later violation_time, then lower closing_speed, then larger end_gap;
+//   then lower index.
+// A gap that is already lost as the paths begin is the same for every candidate: the depth
+// of such a pair is min(reported gap + 2 sweep tolerances, gap now) - required, so that the
+// candidates that do not go deeper tie on it, and end_gap, what the manoeuvre still lacks of
+// the required gap where it ends (<= 0), then prefers the one that opens the gap
+// (select.cpp, note_failure). Without that an agent at rest inside a required gap coasted
+// there for ever.
 bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint8_t ib);
 
 // Decides for one agent, in decision order.

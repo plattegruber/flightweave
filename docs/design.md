@@ -592,8 +592,32 @@ planning acceleration and `priority_ratio` per priority step, so a 0.5 m/s² age
 against a 2 m/s² one. Shares only weight comfort. They never enter a check.
 
 Within tiers 3 and 4 the order is: largest margin to the violated gap, then latest
-violation, then lowest closing speed, then index. The order issued is still an attainable
-acceleration within the cap: no impulse, no invented braking.
+violation, then lowest closing speed, then the smallest shortfall where the manoeuvre ends,
+then index. The order issued is still an attainable acceleration within the cap: no
+impulse, no invented braking.
+
+**A gap that is already lost.** When the present gap is below what a check asks, every
+candidate fails it at time 0, and the deepest point of every candidate that does not close
+in further is the present gap. As first written the margin was compared as the sweep
+reported it, and the sweep's lower bound lies under the truth by its refinement error on a
+path that accelerates and is exact on one that stands still. So standing still was the
+shallowest violation by a few millimetres, on every tick: an agent at rest 5 cm inside the
+required gap of a hull, with its destination straight away from it, coasted in
+`UnavoidableConflict` for ever, and so did two agents parked 2 m apart after
+`min_surface_gap` was raised to 3 m. Two rules replace that (`note_failure`, `select.cpp`).
+For a pair whose gap is lost as the paths begin, the margin is min(reported + 2 sweep
+tolerances, gap now) − required, so candidates that go no deeper tie on it, with the
+closing speed of the instant. And a new last key before the index, `end_gap`: what the
+candidate's path still lacks of the required gap at the end of the checked interval (both
+at rest, for check I), 0 if it ends clear. The candidate that ends further out wins until
+one ends clear; among those the lower index wins, so the way out is no faster than it must
+be. Flown (`tests/test_inside_gap.cpp`): 5 cm and 75 cm inside the gap of an obstacle, out
+and `Valid` within 5 s and on to the destination; with the destination behind the
+obstacle, out first (never deeper than the start) and then round; two agents 1.0 m apart
+where 1.5 m is required, apart and `Valid` within 5 s; the tightened clearance, 3.5 m
+apart within 20 s, also from two `Hold`s. No check is changed: these are tier 3 and 4
+orders, reported with `host_assist` on every tick until the gap is open. Two bodies at
+exactly one point are left as before (a coast): no direction separates them.
 
 **Selection** for one agent:
 
@@ -1964,7 +1988,9 @@ either, as section 10 expected; the ballistic ones are exact permutations of eac
 sideways, time to violation 0.100 s, `host_assist`; the surfaces overlap by 5.922 m at
 0.62 s, reported and excluded from the collision-free metric, as the brief says. Left to run for 60 s the conflict is reported on 46
 agent-ticks and never again, nobody is `Waiting` or `Blocked`, and both hold their
-finishes from 18.1 s and 18.4 s.
+finishes from 16.9 s (18.1 s and 18.4 s before a gap that is already lost was ranked as in
+section 4.7: while the two flew apart still overlapping, the coast won on the sweep's
+rounding, and now the preferred manoeuvre, which already brakes for the finish, does).
 
 *A04.* The brief gives no numbers, so the mission is this host's (`a04_mission()`): a
 leader vessel (contact 900, 8 m radius, 6 m/s along X) with six escorts on stations 30 m out

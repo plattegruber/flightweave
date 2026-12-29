@@ -262,6 +262,10 @@ struct Evaluation {
     double violation_time = infinity;  // s, first predicted loss of a required gap
     double violation_gap = infinity;   // m, smallest gap minus required, over failed checks
     double closing_speed = 0;          // m/s at that minimum
+    // m, <= 0. What is still missing of the required gap at the END of the interval of a
+    // failed check (the largest such shortfall; 0 if the manoeuvre ends clear): where it
+    // leaves the pair. Decides between candidates equal on the three above.
+    double end_gap = 0;
     Check failed = Check::None;        // first check that failed: Invariant, CleanStop, Intent
 };
 
