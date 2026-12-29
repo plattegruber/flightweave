@@ -5,10 +5,11 @@ Release A: free flight and formation (A1 to A6, acceptance A01 to A05).
 **Status of this document.** It describes what the code does. Every module is implemented
 and `step()` runs the whole pipeline; where the implementation departed from the first
 design the text below was changed, and section 15 lists those changes in one place together
-with the result of the first flight of `fixtures/school.json`. The time, distance and cost
-figures in sections 9 and 10 are still arithmetic from the brief and the fixture (a
-kinematic model of the paths, not the solver): predictions, checked against realised
-trajectories only as far as section 15 says. The jetselect figures in section 8 are quoted
+with the flights of `fixtures/school.json` (acceptance A01, which passes) and what each
+showed. Section 9 sets the measured values of those flights against its arithmetic. The
+figures in section 10 are still arithmetic from the brief and the fixture (a kinematic
+model of the paths, not the solver): predictions, not yet compared with realised
+trajectories. The jetselect figures in section 8 are quoted
 from the measurements taken at revision `545b50dc` while preparing this design; they were
 not repeated here.
 
@@ -292,8 +293,22 @@ acceleration segments: orders still in flight (one per latency tick), the candid
 acceleration for `dt`, a hold of `order_grace_ticks`·dt plus the response delay, a straight
 brake to the rest velocity, then the rest velocity for ever. The **intent path** is what
 the agent means to do: the same start, then straight to its intent velocity at the planning
-acceleration, then hold. Both are exact for an acceleration-limited point mass, so the
-reference host reproduces what was checked to rounding.
+acceleration, then hold it, and **stop for the target**: an agent with a goal holds the
+intent velocity for
+
+    max(0, (L − s²/(2 b_arr)) / s)
+
+(*L* the distance left to the target after the ramp, *s* the speed relative to the target)
+and then brakes straight to the target's velocity at the arrival brake (`IntentStop` in
+`path.h`). The intent is therefore as long as the way that is left: aimed at the berth it
+ends on it, aimed elsewhere it ends as far out as the berth is. Without the stop (the
+frozen design) an intent carried its velocity on for the whole anticipation time, at least
+4 s, so 10 m from a berth it overran the berth by more than its own distance, and every
+pair of agents converging on neighbouring berths was predicted to collide beyond them.
+Check N then turned the arrival curve down for conflicts nobody meant to fly; this was the
+cause of the wedged berth entries of the first flight (section 15). Both paths are exact
+for an acceleration-limited point mass, so the reference host reproduces what was checked
+to rounding.
 
 ### 4.5 Required separation (`select.h`)
 
@@ -332,7 +347,7 @@ Fixed indices; ties go to the lower index.
 |---|---|---|---|
 | 0 | hold | none; rides its slot | slot velocity |
 | 1 | preferred | *a_ff* + (**v_pref** − **v**)/response time; exactly 0 inside the coast deadband | **v_pref** |
-| 2 | repeat | last tick's | last tick's |
+| 2 | repeat | (last tick's intent − **v**)/response time | last tick's |
 | 3 | coast | 0 | **v** |
 | 4 | brake | straight toward **w** at *b* | **w** |
 | 5 | keep | the remainder of the last certified plan | what it flies: **v** while coasting, **w** once braking |
@@ -347,8 +362,15 @@ acceleration is shortened to what is attainable and to the speed cap before eval
 `repeat` and the change term of the cost are the anti-chatter measures; `tangent` gives a
 continuous, non-quantised way round a neighbour. `repeat` is absent on the tick after
 `keep` was chosen. `keep` announces what it flies and not last tick's intent: an intent
-announced again every tick and never flown would pass check N for nothing. The orders
-still in flight are defined once, by `in_flight_schedule` in `path.h`.
+announced again every tick and never flown would pass check N for nothing. For the same
+reason `repeat` flies toward the intent it repeats instead of copying last tick's
+acceleration (the frozen design): a copied coast kept an intent the velocity had long left,
+and passed check N on the strength of it tick after tick. Every candidate's intent,
+`keep`'s included, is built from what the candidate flies (the integrated code had `keep`
+reuse the remembered intent path). A tangent is laid round the velocity the limiter's
+intent has when the two are closest, not the velocity that intent ends with, which is zero
+for an agent that stops at its berth. The orders still in flight are defined once, by
+`in_flight_schedule` in `path.h`.
 
 ### 4.7 Checks, tiers and selection (`select.h`)
 
@@ -401,13 +423,36 @@ Within tiers 0 to 2 candidates are ordered by: not passing a body on the wrong s
 the comfort gap; then cost; then index. Costs within 1e-9 relative are equal.
 
     cost = w_dev |u − v_pref|²/c² + w_eff |acc − acc_pref|²/a² + w_chg |u − u_last|²/c²
-         + w_comfort Σ_j 2 share_j (max(0, comfort_j − gap_j)/comfort_margin)² / (1 + t_j/2)
+         + w_comfort Σ_j 2 share_j max(0, m_j² − m0_j²) / (1 + t_j/2)
 
-with *u* the intent velocity, *c* the cruise speed and *acc_pref* the (attainable)
-acceleration of the preferred candidate. Effort is measured from the preferred acceleration
-and not from zero: measured from zero, coasting beats accelerating whenever the velocity
-error is under about 22 % of cruise, and agents neither reach cruise nor brake for their
-slots in time. `share` is this agent's part of the
+    m_j  = max(0, comfort_j − min(gap_j + 2 sweep tolerances, gap_j now)) / comfort_margin
+    m0_j = max(0, comfort_j − gap_j now) / comfort_margin
+
+with *u* the intent velocity, *c* = max(|**v_pref** − **w**|, 0.5 m/s) the speed the agent
+is asked to fly now, and *acc_pref* the (attainable) acceleration of the preferred
+candidate. Effort is measured from the preferred acceleration and not from zero: measured
+from zero, coasting beats accelerating whenever the velocity error is under about 22 % of
+*c*, and agents neither reach cruise nor brake for their slots in time.
+
+Two things here differ from the frozen design, both because of what the flights showed
+(the sequence of flights is in section 15).
+*c* was the cruise speed. Against cruise, flying 1 m/s too fast 3 m from a berth costs
+1/177 and any comfort term outbids it, so near a berth the arrival curve had no say in the
+choice. Against the speed asked for, the same error costs what it is: a large part of the
+manoeuvre. With cruise the last agent arrived at 87.6 s after 38.8 agent-seconds of
+`Blocked`; with the speed asked for, at 69.0 s after 0.6.
+The comfort term charged the whole missing gap, (comfort − gap)², of the closest approach.
+The gap a pair has now is the same for every candidate, but it was charged undiscounted
+(*t* = 0) to the candidates whose closest approach is now, those that open the gap, and
+discounted to those that close further and later. In that 69 s flight agent 115, with 121
+alongside 2.8 m away, was charged 0.51 for braking and 0.26 for coasting on; it flew
+`repeat` and `coast` for eight seconds down its arrival curve, reached its berth's row at
+7.7 m/s where the curve asked for 3.9, and overshot by 18 m. Only what a candidate loses
+on the present gap is charged now (flown together with the tangent correction of section
+4.6: last arrival 55.6 s, no `Waiting` or `Blocked` tick, smallest gap 3.1 m instead of
+1.9 m). Comfort therefore keeps a gap from shrinking; it
+does not push a pair apart, which is separation's job in the
+preferred velocity. `share` is this agent's part of the
 comfort gap: 1 against anything that cannot or will not dodge, otherwise proportional to
 planning acceleration and `priority_ratio` per priority step, so a 0.5 m/s² agent takes 0.2
 against a 2 m/s² one. Shares only weight comfort. They never enter a check.
@@ -443,8 +488,11 @@ of the zero-acceleration contingency (*s* present speed relative to rest; brakin
 to rest is a contraction, so velocity differences do not grow while braking). One sweep of
 that reference contingency showing more than `required + D` skips the body for I and F.
 At cruise *D* is about 2.0 m, so school neighbours at 12 m (3.9 m of slack) are skipped
-while flying in step. The analogous bound on intent velocities skips bodies for N. The
-tests run selection with culling on and off and require identical orders and Memory.
+while flying in step. The analogous bound on intent velocities skips bodies for N; it is
+a bound on intents without their stop, so it covers a candidate for a body only when the
+pair's anticipation ends before that candidate's intent begins to brake for its target,
+and the body is swept otherwise. The tests run selection with culling on and off and
+require identical orders and Memory.
 
 ### 4.8 Passing sides (`sides.h`)
 
@@ -468,9 +516,10 @@ or `needs_new_route`. An agent within `progress_epsilon` of its target is never 
 or no valid target is not stalled either and forgets its best distance. The flip is retried
 each tick until something can be flipped, once per stall; when the limiter is the detour
 obstacle the detour normal and any latched side flip together. Pairwise deadlock was
-expected not to occur (decisions are sequential and one
-party always sees the other's choice); the first school flight shows that it does, at the
-berths (section 15). Gridlock is detected and reported, not solved.
+expected not to occur (decisions are sequential and one party always sees the other's
+choice). The first school flight had one, at the berths; its cause was intents that flew
+on through their berths (sections 4.4 and 15), and with intents that stop the A01 flights
+have no `Waiting` tick at all. Gridlock is detected and reported, not solved.
 
 ### 4.10 Arrival and holding (`arrival.h`)
 
@@ -615,7 +664,7 @@ Ranges are in the headers and enforced by `validate()`.
 |---|---|---|---|
 | `spacing` | 12 | 12 | m, (0, 1e4] |
 | `neighbor_range` | 30 | 20 | m, [spacing, 1e5] |
-| `cohesion` | 0.3 | 0 | [0, 1] |
+| `cohesion` | 0.1 | 0 | [0, 1] |
 | `alignment` | 0.4 | 0.2 | [0, 1] |
 | `separation` | 0.5 | 0.2 | [0, 1] |
 | `stiffness` | 0.8 | 2.0 | 1/s, [0.2, 4] |
@@ -627,6 +676,21 @@ Ranges are in the headers and enforced by `validate()`.
 
 `ArrivalPolicy`: position 0.5 m, speed 0.10 m/s, hold 2.0 s. These are inside the
 acceptance thresholds (1 m, 0.15 m/s) on purpose.
+
+`cohesion` of `loose()` was 0.3 in the frozen design. Cohesion pulls a member toward the
+centroid of its neighbours at up to cohesion · 0.25 · cruise · (1 − rigidity): 0.70 m/s at
+0.3. Separation answers with 0.5 · 0.25 · cruise · (1 − rigidity) · (1 − d/spacing) per
+neighbour, which only balances that pull at d = 0.4 · spacing = 4.8 m, inside the bodies.
+So the school closed up along its length (front rows 12.5 m/s, rear rows 13.2 m/s) until
+the selection held it apart, and a follower closing at 0.65 m/s on a leader sits on the
+edge of check I already at 13 m. Measured in the baseline flight with 0.3: agents were
+"avoiding an agent" on 9,233 of 33,390 agent-ticks, changed candidate 997 times between
+9 s and 35 s, and agent 107 spent 30 s to 35 s in one-tick bursts of full acceleration
+behind 119. With 0.1 the pull is 0.23 m/s at most, for which the comfort gap engages
+before check I does: 4,140 agent-ticks, 436 candidate changes, the bursts gone (2 isolated
+ones in the whole flight against 14), and the school keeps its length (48.7 m at 10 s,
+51.9 m at 36 s). The balance point of the flock terms alone is still inside the comfort
+distance (risk 18).
 
 ---
 
@@ -668,8 +732,10 @@ origins (`control_point` zero for free flight) and converts with
 
 ## 9. Numeric analysis of school.json
 
-Predictions, not results. 30 agents on a 3 × 5 × 2 grid at 12 m; radius 3.3 m; 14 m/s;
-2 m/s²; obstacle radius 42 m at (0, 250, 0); travel 500 m along +Y.
+The analysis made before any flight, with what the A01 flights of section 15 measured set
+against it (**Measured:** lines; reference host, 60 Hz physics, 20 Hz coordination). 30
+agents on a 3 × 5 × 2 grid at 12 m; radius 3.3 m; 14 m/s; 2 m/s²; obstacle radius 42 m at
+(0, 250, 0); travel 500 m along +Y.
 
 **Separations.**
 
@@ -684,6 +750,10 @@ Predictions, not results. 30 agents on a 3 × 5 × 2 grid at 12 m; radius 3.3 m;
 **Motion budget.** Cruise 13.3 m/s. Acceleration at 1.8 m/s²: 7.4 s, 49 m. Contingency
 stop at 1.7 m/s²: 52 m, 7.8 s (53.4 m with commit and grace). Arrival curve at 1.2 m/s²
 with T = 1.25 s: starts 90 m out and takes 17.1 s to reach 0.1 m/s at 0.13 m.
+**Measured:** peak speed 13.300 m/s, peak acceleration 1.800 m/s²; every agent is last at
+12.5 m/s or more between 36.0 s and 36.9 s, 76 m to 83 m from its berth, and from there its
+speed never rises again: below 0.15 m/s from 51.8 s to 52.9 s, arrived (2 s inside the
+tolerances) at 53.8 s to 54.9 s.
 
 **Detour.** Every straight line is blocked, and the obstacle is within the 266 m look-ahead
 for the front four rows at once (the back row after about 8 m), so agents accelerate from
@@ -696,13 +766,21 @@ files are 45 to 53 m apart at the ring. Rows follow in trail at 12 m.
 Hugging the ring at 13.3 m/s would need 3.6 m/s², which is not attainable; agents overshoot
 outward (the safe side), then turn 17° to 20° back toward their berths on a radius of at
 least 98 m. Predicted surface gap at the obstacle: 4 m or more against 1 m required.
+**Measured:** headings 7.9° to 11.2° off +Y at 10 s; at y = 250 the school spans x from
+−46.8 m to 46.6 m and z from −50.4 m to 50.4 m on a ring of 49.9 m to 50.5 m (six files);
+smallest swept gap to the obstacle 4.27 m (agent 112).
 
 **In trail.** If a leader brakes at once and its follower only after its commit and grace
 (0.1 s), the follower closes by 13.3 × 0.1 = 1.3 m; the slack is 3.9 m.
+**Measured:** smallest swept gap between two agents 3.18 m (106 and 112, at 23.7 s, at
+the ring), against 1 m required and 1.5 m planned; the school is 48.7 m long at 10 s and
+51.9 m at 36 s.
 
 **Time.** Path 505 to 508 m. 7.4 s acceleration + about 27.7 s cruise + 17.1 s arrival
 curve + 2 s hold = **about 54 s** per agent against 90 s. Speed never plans above 13.3 m/s
 and acceleration never above 1.8 m/s² (expiry braking 1.7), against checks at 14 and 2.
+**Measured:** paths 505.6 m to 509.0 m; all 30 arrive between 53.77 s and 54.90 s, with
+and without the intruder.
 
 **Intruder** (radius 8 m, appears at t = 22 s at (−80, 370, 0), 10 m/s along +X; it reaches
 x = 0 at 30 s). Rows reach y = 370 between about 30 s and 34 s. Sweeping it through the
@@ -723,6 +801,42 @@ paths and, as the acceptance text requires when the encounter is too easy, add t
 documented second run with the crossing time shifted to intercept; plan for that run from
 the start.** The intruder is supplied as a `Traffic` contact only from tick 440; guidance
 never sees future data.
+
+**Measured.** The model was too kind. Swept through the realised baseline paths on its
+nominal schedule the intruder comes to a surface gap of −0.75 m from agent 106 at 33.6 s
+(centre distance 10.55 m): it would have hit, so the nominal crossing run exercises
+avoidance and `--shift auto` adds no second run. How close this is to a miss is shown by
+the flight before the cohesion default changed (section 15), whose baseline the intruder
+cleared by 1.12 m; there the shifted run (−0.77 s) was made and passed with 4.88 m. In the
+crossing run the smallest swept gap to the intruder is 4.72 m (agent 111, 33.1 s). Against
+the baseline flight, tick for tick:
+
+| Agents | Closest centre distance to the intruder | Largest displacement from the baseline |
+|---|---|---|
+| 106, 111, 112, 118 | 16.0 m to 17.3 m | 1.0 m to 6.9 m |
+| 105, 117, 123, 124, 130 (+x files) | 18.2 m to 23.7 m | 0.12 m to 0.29 m |
+| 104, 110 (neighbours, at their berths' approach) | 40.6 m, 45.8 m | 0.19 m, 0.11 m |
+| the other 19 | 25.4 m and more | under 0.05 m |
+
+The first displacement above 5 cm is at 24.3 s (agent 106), 2.3 s after the intruder
+appears. Arrival times change by 0.23 s at most (agent 106). Schedules shifted by −3, −2,
+−1, −0.5, +0.35, +0.7 (the runner's intercepting shift), +1.5 and +2.5 s pass with 4.1 m to
+5.4 m to the intruder and the same last arrival (54.9 s).
+
+Later schedules pass too, but not gracefully, and they show what risk 5 costs. Agent 106 is
+the last of its file to cross the intruder's track. Delayed by 2.5 s or more the intruder is
+still short of that file when 106 comes up to the track: flying on is predicted clear by a
+wide margin (check N passes), but for part of the approach a brake-out would come to rest
+on the track less than `traffic_dwell` before the intruder sweeps it, so every candidate
+but `brake` fails check F (26 or 27 of them, tick after tick), and tier 0 is preferred to
+tier 1. At +2.5 s 106 brakes for 2.1 s and flies on; at +3.2, +4, +5 and +6 s it brakes for
+4.2 s to 7.6 s, to a stand at the edge of the track at +4 s and later, and lets the intruder
+by at 1.88 m, 1.25 m (the planned minimum: 1.252 m), 1.83 m and 3.49 m. It then arrives at
+59.5 s to 63.4 s, with up to 28 `Waiting` agent-ticks at +6 s. No other agent stops, every
+status stays `Valid` or `Waiting`, and every one of these runs passes the acceptance
+assertions; a stop beside a passing vessel when a 4 m sidestep would have cleared its track
+is nevertheless not the behaviour the brief describes, and it is one schedule change away
+from the accepted run.
 
 **The hard encounter for first review.** Agent 101 starts 12 m directly behind 107. In A02
 it out-accelerates 107 by 1.35 m/s² and uses up the 3.9 m of slack in about 2.4 s. The pair
@@ -807,10 +921,12 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 
 ## 12. Known risks
 
-1. **One flight has been run, and it does not pass A01.** See section 15: 27 of 30 arrive,
-   clearance holds, three agents end wedged near their berths. The berth entry is the
-   first thing to fix; nothing else in sections 9 and 10 has been compared with realised
-   trajectories yet (no crossing, A02, A03 variants or A04 run is on record).
+1. **A01 passes on one scene, one seed, one host.** Section 15 has the runs. The other
+   acceptance runs of the runner (A02 weak member, the A03 built-ins, A05 replay and
+   shuffle) exit 0 on the same build, but nobody has read their traces the way A01's were
+   read, and A04 has not been run. The fixes that made A01 pass were found on this scene;
+   they are general (none reads an id, a position or a scene constant), but they have only
+   been flown here.
 2. **Cost when crowded.** One reference sweep per body per agent per tick is 7,500 sweeps
    for 84 agents before any candidate is evaluated. The provisional 2 ms p95 is at risk in
    crowded scenes; the levers are a cheaper far-field cull, fewer direction candidates, and
@@ -820,10 +936,23 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
    would trade this for oscillation risk and is not proposed.
 4. **Late, hard avoidance if the comfort cost is mistuned.** Check I alone only reacts when
    brake-outs touch. Early, gentle behaviour depends on check N, the tangent candidates and
-   weights that are guesses.
+   weights that are guesses. The weights are still the frozen ones; what the flights
+   changed is what they multiply (section 4.7). Comfort no longer charges a gap that is
+   already missing, so nothing in the selection opens a gap that is inside the comfort
+   distance but outside the required one; only separation does, and `precise()` has little
+   of it.
 5. **Timid near crossing traffic.** Preferring a clean stop makes agents slow down before a
    crossing vessel's lane more often than strictly needed, and one that cannot stop cleanly
-   flies through on prediction alone (tier 1).
+   flies through on prediction alone (tier 1). Measured (section 9): with the A01 intruder
+   2.5 s to 6 s late, agent 106 brakes, from +4 s on to a stand 1.25 m from the intruder's
+   swept track, although its own crossing was predicted clear by seconds. `brake` is
+   tier 0 for as long as it stops short. A tangent candidate is built round the vessel, but
+   it turns the intent: the brake-out after its first tick still ends on the track, so it
+   is tier 1 like the rest, and nothing ranks a tier 1 candidate that is on its way off the
+   track above stopping. (Check F reaches `traffic_dwell`, 4 s, past the agent's own
+   brake-out, so a vessel that sweeps the stopping place later than that does not count.) The
+   nominal schedule does not trigger it: there the agents that meet the intruder are turned
+   by check N early enough that their brake-outs clear it too.
 6. **Brake-to-rest is conservative in columns** behind a weaker agent: the follower is held
    to the pace its own brake-out allows until it overtakes.
 7. **Moving and rotating frames.** Agents of groups with different rest velocities are only
@@ -854,6 +983,26 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     about *a* · dt.
 17. **No leg-start in Memory.** The first run of a route is reconstructed from the slot
     offset (section 4.3), not from where the leg began.
+18. **The flock terms alone still balance inside the comfort distance.** With the defaults
+    of `loose()` cohesion and separation balance at 0.8 · spacing = 9.6 m between centres,
+    and the comfort distance of two 3.3 m drones is 10.1 m. The selection therefore still
+    declines part of what style asks for: in the A01 baseline agents coast on `repeat`
+    with the reason "avoiding an agent" on 4,140 of 32,940 agent-ticks. It is quiet (no
+    thrust, no heading change above 0.5°), but the reason string overstates what happens.
+    A separation kernel that reaches full strength well inside `spacing` would move the
+    balance outside the comfort distance; that changes a documented formula and was left.
+19. **A follower closing on a slower leader chatters on check I.** At the edge of the
+    invariant every new plan fails by one tick's closing, and the candidate set has no
+    gentle way to slow down along the heading (the axis and corner candidates are at full
+    acceleration), so the agent alternates `keep`, one tick at 1.8 m/s² and a coast. With
+    the frozen cohesion this was agent 107 for five seconds; with 0.1 the A01 flights have
+    two isolated one-tick bursts each (agents 103 and 106, near the ring). The cause is not
+    removed, only the closing speed that fed it. A02's column behind the weak member is
+    where it should be looked for next.
+20. **An intent stops where its target is now going.** `IntentStop` extrapolates the
+    target with its present velocity and assumes the arrival brake. An agent whose target
+    is about to be moved announces a stop it will not make; the announcement is corrected
+    at the next tick, and checks I and F do not depend on it.
 
 ---
 
@@ -931,8 +1080,9 @@ strict flags), `FLIGHTWEAVE_MAX_AGENTS`, `FLIGHTWEAVE_MAX_GROUPS`. `tests/`, `ex
 `tools/` are picked up when they exist. `host/` is the reference host (scenario loader,
 acceleration-limited simulator, reference pilot, independent clearance checker, acceptance
 evaluation); `examples/school.cpp` builds `flightweave_school`, and
-`FLIGHTWEAVE_REGISTER_ACCEPTANCE` registers its acceptance runs with ctest (off: they do
-not pass yet).
+its A01 runs (baseline, and crossing with `--shift auto`) are registered with ctest under
+the label `acceptance`; `FLIGHTWEAVE_REGISTER_ACCEPTANCE` adds the A02, A03 and A05 runs
+(off by default: they exit 0, but have not been reviewed as A01 has; risk 1).
 
 **Provenance.** No third-party code is incorporated. The splitmix64 finaliser constants are
 public domain (S. Vigna). The design draws on published ideas (Reynolds' flocking terms,
@@ -972,31 +1122,119 @@ also stated where it belongs above or in the header named.
 | Hasher feeds words bytewise; order hash is a sum of mixed digests (`channel::order_digest`) | section 6, `hashing.h` |
 | Event fields: Appeared `{agent, no_id, no_id}`, Disappeared `{agent, remembered group, no_id}`, Retargeted `{no_id, no_id, group}` | `status.h` |
 | The independent clearance checker lives in `host/`, not `tools/` | section 5 |
+| **After the first flight (A01 work):** an intent stops for its target (`IntentStop`); `max_path_segments` is latency + 4 | 4.4, `path.h`, `model.h` |
+| `repeat` flies toward the intent it repeats; every candidate's intent, `keep`'s too, is built from what it flies; a tangent uses the limiter's velocity at the closest approach | 4.6, `candidates.h`, `select.cpp` |
+| Velocity costs normalised by the speed asked for (floor 0.5 m/s), not by cruise | 4.7, `candidates.h` |
+| Comfort charges only the gap a candidate loses on the present one | 4.7, `select.h` |
+| The intent cull holds only until a candidate's stop begins to brake | 4.7, `select.h` |
+| `Style::loose()` cohesion 0.3 → 0.1 | section 7, `style.h` |
+| A01 baseline and crossing registered with ctest by default (label `acceptance`) | section 14, `examples/CMakeLists.txt` |
+| Reference host: `CoreCoordinator` records `step()` wall time and, on request, the `AgentDebug` records; runner option `--debug` | `host/README.md` |
 
 Not changed although raised: no leg-start field was added to `AgentMemory` (risk 17); the
 default `max_snapshot_age` stays 0.25 s (section 2 says when it binds); `attainable_acceleration`
 is as specified (risk 16).
 
-**First flight.** `flightweave_school fixtures/school.json`, no crossing, reference host at
-60 Hz physics and 20 Hz coordination, GCC 13 and Clang 18 Release (identical state hash
-`f18eb022d8aa1858`). This is one run, not an acceptance result.
+**A01 flights.** `flightweave_school fixtures/school.json`, reference host at 60 Hz physics
+and 20 Hz coordination, seed 47031, GCC 13 and Clang 18 Release (identical state hashes in
+every row). Each row adds its change to the ones above it; the last row is the code as it
+stands. The checker and its thresholds are the ones of the first flight.
 
-| Quantity | Realised | Section 9 predicted |
-|---|---|---|
-| Arrived by 90 s | 27 of 30; 104, 110 and 124 did not | 30 |
-| Arrival time of those that did | 53.5 to 54.9 s for 16 agents; 55.6 to 64.6 s for 10; 82.0 s for agent 130 | about 54 s |
-| Smallest swept surface gap | 1.510 m (104 against 110, at rest near their berths); required 1 m | |
-| Smallest gap to the obstacle | 4.30 m (agent 105) | 4 m or more |
-| Peak speed, peak acceleration | 13.30 m/s, 1.800 m/s² | 13.3, 1.8 |
-| Statuses over 54,000 agent-ticks | valid 50,692, waiting 2,465, blocked 843; no conflict, no rejected tick | |
-| Largest tracking error against the reference | 0.39 m (agent 117), above the 0.25 m tolerance | |
-| Cost | about 1 ms per coordination tick for 30 agents | |
+| Flight (baseline, no crossing) | Arrived, last arrival | Smallest gap | `Waiting` / `Blocked` agent-ticks | Largest tracking error |
+|---|---|---|---|---|
+| 1. As integrated (`f18eb022d8aa1858`) | 27 of 30 (104, 110, 124 never) | 1.510 m | 2,465 / 843 | 0.39 m |
+| 2. Intents stop for the target; `repeat` and `keep` announce what they fly | 30, 87.6 s | 1.511 m | 520 / 775 | 0.31 m |
+| 3. Velocity costs against the speed asked for | 30, 69.0 s | 1.860 m | 602 / 11 | 0.50 m |
+| 4. Comfort charges the loss only; tangent round the velocity at closest approach (`f807987a4054c9f8`) | 30, 55.6 s | 3.095 m | 0 / 0 | 0.138 m |
+| 5. `loose()` cohesion 0.1 (`25f126c12bc7f6ee`) | 30, 54.9 s | 3.182 m | 0 / 0 | 0.138 m |
 
-What it shows. The transit and the detour behave as designed. The berth entry does not:
-lane-mates 104 and 110 (berths 12 m apart, one behind the other) end at rest 2.8 m and
-5.4 m from their berths with exactly the planning gap (1.5 m) between them, each limited by
-the other, climb the stall ladder through a side flip and report `Blocked`; 124 ends 1.9 m
-from its berth, `Blocked` with no limiter named, and its lane-mate 130 arrives only at 82 s.
-The first is a two-agent deadlock, which section 4.9 had argued could not happen. The tracking error above tolerance has not been
-traced. Both are open defects for the A01 work, not tolerated events.
+What each flight showed, from the `AgentDebug` records (candidate, tier, limiter per tick):
 
+1. Lane-mates 104 and 110 (berths 12 m apart, one behind the other) ended at rest 2.8 m
+   and 5.4 m from their berths with exactly the planning gap between them, each limited by
+   the other on check N, and climbed the stall ladder to `Blocked`. The limiter was a
+   conflict between two intents that each flew 4 s on through its own berth. Section 4.9
+   had argued that a two-agent deadlock could not happen; with intents that never stop it
+   can, and that argument now rests on section 4.4.
+2. All arrive, late. Agents still reached their berths fast and wide and sorted it out
+   through the stall ladder (108 and 114 at 82.7 s and 87.6 s).
+3. One slow agent left: 115, traced in section 4.7.
+4. Clean arrivals. The transit still showed the school closing up along its length, and
+   agent 107 pulsing behind 119 (section 7, risk 19).
+5. As accepted below.
+
+Two defects of the first flight were not traced to a line and are recorded as such: the
+tracking error above the 0.25 m tolerance (0.39 m, then 0.31 m and 0.50 m in flights 2 and
+3, on agents that were changing candidate every tick near their berths) is 0.138 m since
+flight 4, and agent 124's `Blocked` with no limiter named has not occurred since flight 2.
+Neither has a test that would catch its return other than the acceptance runs.
+
+**A01 as accepted** (flight 5; `ctest -L acceptance`, plots from `tools/plot_trace.py`).
+
+| Quantity | Baseline | Crossing, nominal schedule | Required |
+|---|---|---|---|
+| Arrived | 30 of 30, 53.77 s to 54.90 s | 30 of 30, 53.83 s to 54.90 s | all by 90 s |
+| Smallest swept gap, agent to agent | 3.182 m (106, 112; 23.7 s) | 3.182 m | 1 m |
+| to the obstacle | 4.268 m (112) | 4.268 m | 1 m |
+| to the intruder | | 4.721 m (111; 33.1 s) | 1 m |
+| Intruder swept through the baseline paths | −0.750 m (106; 33.6 s): it intercepts | | |
+| Peak speed, peak acceleration | 13.300 m/s, 1.800 m/s² | the same | 14, 2 |
+| Statuses | valid on all 32,940 agent-ticks | the same | no `UnavoidableConflict` |
+| Largest tracking error | 0.138 m | 0.138 m | tolerance 0.25 m |
+| State hash | `25f126c12bc7f6ee` | `fea9e2a42fc63553` | |
+
+Qualities, measured on the traces and debug records of these two flights:
+
+- *Spread and regroup:* six files on a ring of 50 m (93 m × 101 m across at y = 250, from
+  24 m × 12 m), closing onto the berths; one continuous trajectory per id.
+- *Early braking:* the arrival brake is under way (speed below 12.5 m/s for good) from
+  76 m to 83 m out, at 36.0 s to 36.9 s, and the speed never rises again on the way in.
+- *Stable routes:* each agent takes one detour side and keeps it (the detour goes on once
+  and off once per agent); no latched passing side is reversed against the same body, and
+  no chosen candidate is on the wrong side.
+- *No pulsing, no jitter on coasts:* the ordered acceleration reverses direction from one
+  coordination tick to the next (both above 0.1 m/s²) twice in the 32,940 agent-ticks of
+  the baseline and four times with the intruder. Counting direction changes of the realised
+  60 Hz speed with a hysteresis of 0.15 m/s, an agent has none or two besides accelerating
+  and braking (26 over the 30 agents, legs of 0.38 m/s at most): the one dip while it turns
+  back at the ring, where the velocity cuts the chord to the new heading. Heading changes
+  direction by more than 0.5° 60 times over the 30 agents and both axes, five times at most
+  for one agent and axis, never twice within 0.67 s: the detour itself, and followers
+  drifting alongside a slower leader over several seconds (104 beside 110 is the plainest,
+  9.7 m to the side at 36 s and back in trail at its berth). Two isolated bursts of full
+  acceleration of one or two ticks remain per flight (agents 103 and 106; risk 19).
+- *The first three ticks are not clean.* With a fresh Memory a body that has not decided yet
+  counts as braking to rest (section 4.7), so on tick 0 every row but the front one sees a
+  leader standing 12 m ahead and 15 agents start on a full-acceleration axis or corner
+  candidate; 9 still do on tick 1 and 4 on tick 2, and from tick 3 all 30 fly `preferred`.
+  That puts up to 0.15 m/s sideways (agent 101: 0.14 m/s at 0.1 s), and it goes slowly,
+  because the preferred acceleration is spent on the forward deficit until cruise is
+  reached: half is left at 3 s, by when agent 101 has drifted 0.31 m to the side. It does
+  not show in the wide view. Giving an undecided body its
+  preference as its intent in check N would remove it; that changes a frozen rule that A03
+  and A04 start from and was left.
+- *Local avoidance:* section 9; 19 of 30 agents move less than 5 cm from their baseline
+  path when the intruder crosses.
+
+**Checked independently of the runner.** The figures of the table were recomputed from the
+60 Hz traces by a separate script (the brief's chord formula over every pair and substep,
+the arrival rule, peak speed and acceleration, the intruder's own track against its
+constant velocity) and agree to the last digit printed. The intruder is in the snapshot
+from tick 440 (22 s) and not before. Ten other seeds (the seed only sets the traits of
+section 4.3) pass both runs: 30 of 30 by 54.7 s to 54.9 s, 2.99 m to 3.23 m between agents,
+4.4 m to 5.0 m to the intruder, every status `Valid`. In three of them the nominal intruder
+would have hit the baseline, in three more `--shift auto` found an intercepting schedule
+and that third run passed (4.2 m to 4.8 m), and in four no schedule intercepts: the track
+lies at z = 0 between the files of the two layers, and whether a file comes within reach
+of it is a matter of a metre or two. The fixture's own seed is on the intercepting side by
+0.75 m. An address- and undefined-behaviour-sanitised Debug build gives the same state
+hashes. Flight 4 of the table above was flown again from the present code with cohesion
+set back to 0.3 and gave its hash, `f807987a4054c9f8`.
+
+**Cost.** `flightweave::step` for the 30-agent scene on the build machine (Intel Xeon at
+2.3 GHz, one core), wall time per
+coordination tick over the 1,098 ticks of a flight: median 0.54 ms, p95 0.85 ms, p99
+0.97 ms, largest 1.9 ms to 2.1 ms from run to run (GCC 13; Clang 18: 0.45 ms, 0.72 ms,
+0.82 ms). Median and p95 were 0.89 ms and 1.11 ms in the first flight; nothing was
+optimised since, the scene is less contested. The runner prints these figures with every
+summary. They are under the provisional 2 ms p95; risk 2 (crowded scenes) stands.
