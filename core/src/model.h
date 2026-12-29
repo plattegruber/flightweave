@@ -270,7 +270,9 @@ struct ActiveBody {
     bool invariant = false;    // under check I (else under check F)
     bool check_contingency = true;  // false: provably clear for every candidate (culled)
     bool check_intent = true;       // false: provably beyond comfort for every candidate
-    bool intent_exempt = false;     // a holding agent ignores cooperating agents' intents
+    // A holding agent ignores the intent of this body: a cooperating agent that goes round
+    // it (same rest velocity, or not on station itself; select.cpp, list_bodies).
+    bool intent_exempt = false;
     bool has_side = false;
     Vec3 side{};               // unit: pass with this agent displaced along +side
 };

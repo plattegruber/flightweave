@@ -447,7 +447,13 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
             const AgentView& a = world.agents[ref.index];
             other_rest_time = world.contingency[ref.index].rest_time;
             body.invariant = a.guided && a.rest_velocity == frame.rest;
-            body.intent_exempt = a.guided;
+            // A holding agent leaves it to the cooperating agents that fly to go round it:
+            // they see a ball riding its slot. That holds for the agents of its own frame,
+            // whose stations do not move against its own, and for any agent that is not on
+            // station itself. It does not hold for an agent that keeps station in a group
+            // with another rest velocity: that one is carried along by its frame and goes
+            // round nobody, so two such agents would each wait for the other to give way.
+            body.intent_exempt = a.guided && (body.invariant || !world.memory[ref.index].holding);
             body.horizon = infinity;
         } else {
             const ContactView& c = world.contacts[ref.index];

@@ -657,8 +657,14 @@ Velocity orders are used all the way in: the arrival curve gives 0.36 m/s at 0.5
 candidate is offered: the agent is then certified as a ball of radius *r* + 0.75 m riding
 its slot, and gets a `Hold` order naming its target point, offset, group and anchor. Two
 holding school drones need 6.6 + 1.5 + 2 × 0.75 = 9.6 m between slots; the grid has 12 m.
-A holding agent takes no share of anyone's avoidance and ignores cooperating agents'
-intents, so late arrivals go round it; it still leaves its station for traffic. `arrived`
+A holding agent takes no share of anyone's avoidance and ignores the intents of the
+cooperating agents that go round it, so late arrivals go round it; it still leaves its
+station for traffic. "Go round it" means the agents with its own rest velocity and any
+agent that is not on station itself. An agent that keeps station in a group with another
+rest velocity is carried along by its frame and goes round nobody: to a holding agent it
+is traffic, and check N applies. (As first written the exemption covered every guided
+agent, and an agent parked on a fixed berth and one on station on a frame moving at 3 m/s
+flew through each other, both `Hold` and `Valid`; test `[select][hold][flight]`.) `arrived`
 latches after `hold_time` (2 s) inside the tolerances, stays while the agent is inside or
 still holding, and drops when it is neither; the group is `ready` when every guided member
 has arrived. A remembered Hold plan counts as a ball on its slot only while the agent is
@@ -1100,7 +1106,8 @@ selection keeps each old contingency until the new one is clear. Changing the ta
 velocity is just a new frame velocity. Recombining restores the group id, and each returns
 to its slot on the leader's *current* track; a slotless escort takes the bearing it has
 when it rejoins, so supply slots where "the same station" matters. The second swarm is in
-the same snapshot with another rest velocity: checks F and N both ways. Same-tick join and
+the same snapshot with another rest velocity: checks F and N both ways (a holding agent
+skips check N only against an agent that is itself flying, section 4.10). Same-tick join and
 leave is resolved in id order. Orders are accelerations from the realised state, so there
 is no pose jump.
 
@@ -1117,7 +1124,7 @@ the measured numbers and where they differ, is in section 15 ("Acceptance A02 to
 | Concern | Resolution |
 |---|---|
 | Guarantee void when the rest velocity changes (A04) | Selection step 4: the old rest velocity stays certified until a brake-out to the new one passes; status `Waiting` / `RestTransition`, never a conflict for that reason alone. |
-| Late arrival past a parked lane-mate; settled agents must not be displaced | Holding agents take no avoidance share and ignore cooperating intents; group-outward side rule; analytic tangent candidates; regression test named in section 10. |
+| Late arrival past a parked lane-mate; settled agents must not be displaced | Holding agents take no avoidance share and ignore the intents of cooperating agents that go round them (section 4.10); group-outward side rule; analytic tangent candidates; regression test named in section 10. |
 | Far go-to and uncapped jetselect braking | No go-to in release A. Velocity orders to the berth, `Hold` only after arrival, executed by a capped pilot-side tracker. |
 | Candidate chatter | `repeat` candidate, change-of-intent cost, coast hysteresis, tie band. The runner counts acceleration-direction reversals per agent. |
 | Weak-agent cruise was a hard-coded length | Leg cap derived from the leg and the agent's own braking (`brake_leg_fraction`). |

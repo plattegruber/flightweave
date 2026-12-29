@@ -98,7 +98,10 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
 //             horizon. A stop that is a closer call than the flight it replaces is not a
 //             clean stop (select.cpp, raise_stop_gaps; design 4.7).
 //   check N   sweep(intent, other's intent) over [0, anticipation]; a holding agent
-//             (intent_exempt) skips cooperating agents here
+//             (intent_exempt) skips the cooperating agents that go round it here: those
+//             with its own rest velocity, and those that are not on station themselves.
+//             An agent that keeps station in a group with another rest velocity goes round
+//             nobody and is checked like traffic
 // I and N against required_gap, in that order, bodies in list order. I failing stops the
 // evaluation (tier 4). Otherwise the tier follows model.h, and
 //   cost = base_cost + weight_comfort * sum over bodies of
