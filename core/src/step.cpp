@@ -199,6 +199,9 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
             agent.planning =
                     detail::planning_limits(*agent.in, mine, config, dt, world.clock.snapshot_age,
                                             agent.velocity - agent.rest_velocity);
+            // A plan certified with more brake than the body has now is flown, and from here
+            // on predicted and re-issued, with the brake it has.
+            detail::limit_plan_brake(agent.planning, mine);
         }
     }
     // Stations that have to be given up for a body that will not go round them. Decided for

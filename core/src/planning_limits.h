@@ -57,6 +57,15 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
 Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Config& config,
                          double dt, double snapshot_age, Vec3 velocity_relative_to_rest);
 
+// The plan in `memory` was certified with the brake the body had then. If the body has less
+// now (Ability::authority fell, the pilot was derated, it reported a longer stopping
+// distance), the plan's brake-out is flown with what is left: fallback_brake becomes
+// planning.contingency_brake where that is smaller. It is never raised: a plan is not made
+// better than it was certified. Called before anything reads the plan on this tick, so the
+// remainder that the others plan against, the keep candidate and the order keep issues all
+// brake as the body can. Returns true if the plan was weakened.
+bool limit_plan_brake(const Planning& planning, AgentMemory& memory);
+
 // Largest attainable acceleration along unit `direction`, before the Config fraction.
 // With h = unit(velocity relative to rest), c = direction . h, A = max_acceleration and
 // B = max_braking, both times `scale`:

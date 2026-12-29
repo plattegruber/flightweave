@@ -111,8 +111,10 @@ library plans with does not). `--true-mass-factor <f>` scales the real mass and 
 provided one and the runner says so; these are not acceptance runs. They exist to see the
 saturation and tracking records move, and two of them fail honestly: a body 15 % lighter
 than jetselect is told realises 2.1176 m/s² for 1.8 asked and breaks the scene's limit, and
-thrust caps at a tenth leave two agents short of their berths at 90 s (and, with the
-library as merged, 21 agent-ticks of `UnavoidableConflict` on the way). The table is in
+thrust caps at a tenth leave two to four agents short of their berths at 90 s. With weak
+jets the library also reports `UnavoidableConflict` whenever a derating lengthens an agent's
+brake-out past its neighbour's in the school (109 to 114 agent-ticks at a fifth, 1,629 to
+1,717 at a tenth); no clearance is lost in those flights. The table is in
 `docs/design.md` section 15.
 
 ## Not here

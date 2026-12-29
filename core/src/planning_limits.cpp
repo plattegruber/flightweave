@@ -360,4 +360,12 @@ Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double sp
     return (capped - u) * (1.0 / dt);
 }
 
+bool limit_plan_brake(const Planning& planning, AgentMemory& memory) {
+    if (!memory.has_plan || !(memory.fallback_brake > planning.contingency_brake)) {
+        return false;
+    }
+    memory.fallback_brake = planning.contingency_brake;
+    return true;
+}
+
 }  // namespace flightweave::detail

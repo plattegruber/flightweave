@@ -154,8 +154,9 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     order.control_point = self.in->control_point;
 
     // --- Caps and the expiry branch. The keep candidate IS the remainder of the last plan,
-    // so it expires the way that plan was certified to: with the brake remembered then, not
-    // with this tick's planning value.
+    // so it expires the way that plan brakes out: with the brake remembered for it, which
+    // step() has already limited to what the body can do now (limit_plan_brake), so it is
+    // never above this tick's planning value.
     order.speed_cap = preference.cruise;
     order.rest_velocity = chosen.rest_velocity;
     order.fallback_brake = keep ? memory.fallback_brake : self.planning.contingency_brake;

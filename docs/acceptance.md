@@ -41,11 +41,11 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example, benchmark, Unreal boundary tests), no compiler
-warning with either. With the default options it is 352 tests, six of them acceptance flights:
+warning with either. With the default options it is 354 tests, six of them acceptance flights:
 
 ```
-g++ 13.3.0      100% tests passed, 0 tests failed out of 371   (acceptance: 8 tests)
-clang++ 18.1.3  100% tests passed, 0 tests failed out of 371   (acceptance: 8 tests)
+g++ 13.3.0      100% tests passed, 0 tests failed out of 373   (acceptance: 8 tests)
+clang++ 18.1.3  100% tests passed, 0 tests failed out of 373   (acceptance: 8 tests)
 ```
 
 All commands below are run from the repository root; the binaries are in `build/examples/`. The

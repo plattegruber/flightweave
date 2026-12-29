@@ -219,12 +219,30 @@ The nominal flight arrives at 54.883 s.
 | Mass × 0.95, × 1.1, × 1.25 | Pass | Last arrival at 54.900 s, 54.883 s and 54.967 s |
 | Mass × 1.6 | Pass | The body delivers 1/1.6 = 62.5 % of each ordered acceleration. The threshold for derating is 60 %, so it is **not flagged**. Last arrival at 55.267 s to 58.717 s, with 48 to 77 agent-seconds of `Waiting` |
 | Mass × 0.85 | **Fail** | The lighter body over-delivers: 2.1176 m/s² against the scene's limit of 2. All 30 arrive at 54.950 s and the smallest gap is 3.120 m. The pilot and the host own that limit, not the library |
-| Thrust × 0.2 | Pass | 81 saturated agent physics ticks, reported; 27 agent-ticks of `LimitedAuthority`; last arrival at 55.083 s |
-| Thrust × 0.15 | Pass | 1734 to 2079 saturated ticks; last arrival at 59.400 s to 64.000 s; smallest gap 2.745 m |
-| Thrust × 0.1 | **Fail** | 27 or 28 of 30 arrive; the others are within 1.3 m of their finish and still moving at the deadline. `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 21 agent-ticks. The smallest gap was 2.223 m |
+| Thrust × 0.2 | Pass | 102 to 108 saturated agent physics ticks, reported; 21 or 22 agent-ticks of `LimitedAuthority`; 109 to 114 agent-ticks of `UnavoidableConflict` with `host_assist` (see below); smallest gap 3.030 m; last arrival at 55.300 s |
+| Thrust × 0.15 | Pass | 372 to 447 saturated ticks; 183 to 264 agent-ticks of `UnavoidableConflict`; last arrival at 59.100 s to 60.117 s; smallest gap 3.132 m |
+| Thrust × 0.1 | **Fail** | 26 or 28 of 30 arrive; in two runs agents 124 and 130 are 6.3 m and 1.3 m from their finish and still moving at the deadline, in the third four agents are within 0.2 m. `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 1629 to 1717 agent-ticks. The smallest gap was 2.244 m |
 
 So an honest envelope matters more than a generous one, and under-delivery just above 60 % goes
 unnoticed.
+
+**A derating raises an alarm in a tight formation.** When an agent is derated (or its
+`Ability::authority` is lowered), the brake-out of the plan it is flying is lengthened to match
+on the same tick. In a school at cruise the agent ahead or behind is then no longer clear of it,
+and both report `UnavoidableConflict` / `InvariantLost` with `host_assist` until the spacing has
+opened, about a quarter of a second each time. In the weak-thruster flights above that is every
+`UnavoidableConflict` of the × 0.2 and × 0.15 rows; no clearance was lost in them. Before this
+was so, those flights reported none, and planned on a brake the body had just been found not to
+have.
+
+**After a loss of authority a stop that cannot be made is not made better.** A drone 34.7 m from
+its berth at 6.9 m/s whose `Ability::authority` falls from 1.0 to 0.3 cannot stop short of an
+obstacle 3 m behind the berth. That is reported on the tick that sees the drop
+(`UnavoidableConflict`, `host_assist`, 7.3 s before the gap is lost). The order is then a `Stop`
+at the planning brake, 85 % of what the body has left, flown straight: it comes to rest 8.67 m
+inside the obstacle's surface. With the body's whole brake it would be about 1.7 m inside. Nothing
+uses that margin in an emergency and nothing steers round. Reproduce with the test
+`authority drop: a stop that can no longer be made is reported at the drop`.
 
 ## Platforms
 

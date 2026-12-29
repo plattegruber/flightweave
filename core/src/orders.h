@@ -26,7 +26,8 @@ Guidance no_control_order(const AgentView& agent, Tick tick);
 //   caps      speed_cap = cruise in force, acceleration_cap = the larger of the planning
 //             acceleration and fallback_brake (the expiry branch must fit under the cap),
 //             rest_velocity and fallback_brake of the chosen contingency (for keep: the
-//             remembered brake of the plan it continues)
+//             remembered brake of the plan it continues, which is never above this tick's
+//             planning brake: limit_plan_brake)
 //   validity  issued_tick = tick, valid_until_tick = candidate.brake_tick, not before tick
 //   status    the most severe of: UnavoidableConflict (tier 3, 4), Blocked (stall stage 4),
 //             MissingTarget / StaleTarget (target), LimitedAuthority (derated this tick),

@@ -325,7 +325,8 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
     }
 
     // keep: the remainder of the last certified plan, to ITS rest velocity. Nothing is
-    // clamped: the path that was certified is the path that is flown.
+    // clamped here: the path that was certified is the path that is flown, with the brake
+    // the body still has (memory.fallback_brake, limited by step() before this).
     if (memory.has_plan) {
         Candidate& keep = out[candidate::keep];
         keep.valid = true;

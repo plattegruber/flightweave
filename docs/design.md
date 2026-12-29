@@ -705,6 +705,23 @@ before. After 1 s without such a tick it recovers by 2 % per tick. The scale
 multiplies speed, acceleration and braking limits, so the agent asks for less, brakes
 earlier and flies slower (through the leg cap).
 
+**The plan in Memory is limited with it** (`limit_plan_brake`). A plan was certified with
+the brake the body had when it was made. When the planning brake of this tick is smaller
+(the host lowered `Ability::authority`, the agent was derated, the pilot reported a longer
+stopping distance), the plan's `fallback_brake` is lowered to it before anything reads the
+plan: the remainder that every other agent plans against, the keep candidate, and the
+order that keep issues then all brake as the body is believed to. It is never raised. As
+first integrated all three took the remembered brake: after a drop of authority from 1.0
+to 0.3 on the approach to a berth 3 m in front of an obstacle, 231 orders in the 11.5 s
+that followed carried `fallback_brake` 1.7 m/s² for a body that brakes at 0.6 at most, with
+`acceleration_cap` raised to 1.7 to fit; the agent was certified `Valid` on a stop the body
+could not make (148 orders with a negative `closest_gap` and another status), and
+`UnavoidableConflict` came 7.4 s after the drop, 0.9 s before the gap was gone. It now
+comes on the tick that sees the drop, 7.3 s before the gap is lost, with `host_assist`;
+no order carries a brake or a cap above `max_braking` × `authority` (tests `[authority]`).
+The library cannot make the stop: nothing can at 0.6 m/s² from there. What the flight
+then does is in risk 23.
+
 ### 4.12 Giving way (`giveway.h`)
 
 Selection looks ahead for as long as it takes to stop: check N over a reaction time plus the
@@ -1395,6 +1412,16 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     driving through a parked school, unreported losses of clearance went from 34 to 0 and
     agent-ticks of `UnavoidableConflict` from 599 to 32. The 32 are not explained.
 
+23. **After a loss of authority the stop is flown at the planning brake, straight.** In
+    the scene of section 4.11 (authority 1.0 to 0.3 at 6.9 m/s, 34.7 m from the berth) the
+    conflict is reported at once and the agent then flies a `Stop` at 0.51 m/s², 85 % of
+    what is left, and comes to rest 8.67 m inside the obstacle's surface. Before the fix
+    the order asked for 1.7 m/s², the pilot gave the 0.6 m/s² it had, and the body ended
+    2.05 m inside: unreported until the last second, but shallower. No candidate uses the
+    margin between the planning brake and the body's limit in an emergency, and at tier 4
+    no candidate steered round the obstacle (none was looked for by hand either). The 7 s
+    of warning are for the host.
+
 ---
 
 ## 13. Left for releases B and C
@@ -1776,9 +1803,9 @@ flights, the figures moved.
 | mass x 1.25 | PASS | 54.967 s | 3.157 m, 4.910 m | 1.5212 m/s² | 0 | none |
 | mass x 1.6 | PASS | 58.717 s, 55.283 s, 55.267 s | 3.146 m, 4.618 m | 1.2456 m/s² | 0 | `Waiting` 964 to 1,544 agent-ticks |
 | mass x 0.85 | **FAIL** `[limits]` | 54.950 s | 3.120 m, 4.617 m | 2.1176 m/s² | 0 | none |
-| thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.067 s to 55.083 s | 3.131 m, 4.611 m | 1.8000 m/s² | 81 | `LimitedAuthority` 27 |
-| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 63.933 s, 59.400 s | 2.745 m, 4.992 m | 1.8000 m/s² | 1,737 to 2,079 | `LimitedAuthority` 579 to 693, `Waiting` 0 to 146 |
-| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28 of 30 by 90 s | 2.778 m, 4.340 m | 1.7060 m/s² | 11,568 to 13,273 | `LimitedAuthority` 3,835 to 4,424, `Waiting` 106 to 813, `UnavoidableConflict` 21 (baseline and nominal crossing), `Blocked` 36 (shifted crossing) |
+| thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.300 s | 3.030 m, 4.461 m | 1.8000 m/s² | 102 to 108 | `LimitedAuthority` 21 to 22, `UnavoidableConflict` 109 to 114 |
+| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 59.100 s, 60.117 s, 59.750 s | 3.132 m, 4.399 m | 1.8000 m/s² | 372 to 447 | `LimitedAuthority` 96 to 110, `UnavoidableConflict` 183 to 264, `Waiting` 0 to 8 |
+| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28, 28 and 26 of 30 by 90 s | 2.244 m, 3.726 m | 1.7926 m/s² | 4,812 to 4,905 | `LimitedAuthority` 1,292 to 1,314, `UnavoidableConflict` 1,629 to 1,717, `Waiting` 331 to 625 |
 
 - *A wrong mass* is not seen as tracking error (at most 3.7e-4 m and 0.031 m/s in these
   flights), because every order re-bases the reference on the realised velocity. It is
@@ -1799,17 +1826,31 @@ flights, the figures moved.
   single Hold had been issued. In the nominal one of the first flights, traced, all 30
   agents were then 0.57 m to 0.71 m from their berths on Velocity orders, `Waiting` (the
   farthest three with reason "stalled"); the merged code was not traced again.
-- *Weak jets* are reported: the pilot's own shortfall test counts 81 to 13,273 saturated
+- *Weak jets* are reported: the pilot's own shortfall test counts 102 to 4,905 saturated
   ticks, the library answers with `LimitedAuthority`, and the school still arrives with
   clearance down to thrust x 0.15. At x 0.1 `Ability` promises 2 m/s² to a body that has
-  0.75 to 1.31; two agents are still on their way at 90 s (agents 107 and 109, 1.2 m and
-  0.17 m from their berths and still moving; in the shifted crossing agents 102 and 107,
-  15.3 m and 7.6 m), with no clearance failure (2.78 m). The library says what it sees on
-  the way: 21 agent-ticks of `UnavoidableConflict` with `host_assist` in the baseline, 36
-  of `Blocked` in the shifted crossing. Assumption 3 of section 5 (a truthful `Ability`)
-  is what the three weak-jet rows violate, by design.
-- jetselect's `Status::Saturated` alone would have reported 16 to 19 of the 81 saturated
-  ticks at thrust x 0.2 (section 8).
+  0.75 to 1.31; two agents are still on their way at 90 s in the baseline and the nominal
+  crossing (agents 124 and 130, 6.3 m and 1.3 m from their berths and still moving) and
+  four in the shifted crossing (0.11 m to 0.17 m out at 0.05 m/s), with no clearance
+  failure (2.24 m). Assumption 3 of section 5 (a truthful `Ability`) is what the three
+  weak-jet rows violate, by design.
+- *A derating is now also said to the neighbours.* The three weak-jet rows are from the
+  library with the plan in Memory limited to the brake the body is believed to have
+  (section 4.11). Before that, a derated agent kept the brake-out of its last plan at the
+  brake it had been certified with, the school went on as if nothing had happened, and
+  these flights showed no `UnavoidableConflict` at x 0.2 and x 0.15 (21 agent-ticks at
+  x 0.1). Now the tick that derates an agent at cruise in the school lengthens its
+  brake-out by a quarter, the stop of the agent 6 m behind or ahead is no longer clear of
+  it, and both report `UnavoidableConflict` / `InvariantLost` with `host_assist` until the
+  spacing has opened, typically five ticks: 109 to 114 agent-ticks at x 0.2, where the
+  smallest gap of the flight is 3.03 m. That is the invariant doing what it says for a
+  body that is weaker than its `Ability`; it is also a quarter of a second of alarm for a
+  flight that came to no harm. The pilots were asked for less than they had reported not
+  to have: saturated ticks at x 0.15 fell from 1,734 to 2,079 to 372 to 447, and the last
+  arrival from 64.0 s to 60.1 s. At x 0.2 they rose from 81 to 102 to 108 and the last
+  arrival moved from 55.08 s to 55.30 s.
+- jetselect's `Status::Saturated` alone would have reported 19 to 21 of the 102 to 108
+  saturated ticks at thrust x 0.2 (section 8).
 
 Not done through JetSelect: A02 to A05; a Hold on a moving frame; disturbances, thrust lag,
 sensor noise or command latency; `estimate_stop()` as stopping-distance feedback.
