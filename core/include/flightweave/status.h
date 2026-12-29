@@ -142,7 +142,7 @@ enum class Problem : std::uint8_t {
                             // reaching beyond its owner's bounding radius
     WaypointRangeInvalid,   // Group route outside Snapshot::waypoints
     AbilityOutOfRange,      // an Active agent with a non-positive limit, or any field out of range
-    AgentOutOfRange,        // negative spacing and the like
+    AgentOutOfRange,        // a spacing that is negative or below min_spacing, and the like
     GroupOutOfRange,        // negative standoff, bad arrival policy, bad anchor kind
     ContactOutOfRange,      // negative margin, age or uncertainty
     WaypointOutOfRange,     // non-positive corridor radius or speed cap

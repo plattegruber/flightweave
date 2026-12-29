@@ -7,11 +7,16 @@
 
 namespace flightweave {
 
+// m. The smallest spacing accepted, for Style::spacing and for a positive Agent::spacing.
+// The library divides by a spacing: below this the quotient of a large offset leaves the
+// double range (a denormal spacing gave a NaN preference), and no body is this small.
+inline constexpr double min_spacing = 1e-3;
+
 // Ranges in brackets are checked by validate(); a value outside rejects the tick
 // (Problem::StyleOutOfRange). "Cruise" below is the agent's cruise speed relative to its
 // rest velocity: min(cruise_speed, Config speed fraction * Ability::max_speed, leg cap).
 struct Style {
-    // m (0, 1e4]. Preferred centre-to-centre distance between members. Agent::spacing, when
+    // m [min_spacing, 1e4]. Preferred centre-to-centre distance between members. Agent::spacing, when
     // positive, replaces it for that agent. Values below the hard separation are legal but
     // can never be met; safety wins.
     double spacing = 12.0;

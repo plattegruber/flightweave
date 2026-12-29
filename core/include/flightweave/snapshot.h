@@ -130,7 +130,8 @@ struct Agent {
     Vec3 control_point{};
 
     Ability ability{};
-    // m, >= 0. Preferred centre spacing; 0 uses the group's Style::spacing.
+    // m, 0 or >= min_spacing (style.h). Preferred centre spacing; 0 uses the group's
+    // Style::spacing.
     double spacing = 0;
     // Right of way among cooperating agents: the higher value decides first and is given way
     // to. Equal values tie-break by id, lower first.

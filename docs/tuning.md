@@ -18,7 +18,7 @@ In `style.h`. "Cruise" is the agent's cruise speed relative to its group's frame
 
 | Field | Unit | Range | `loose()` | `precise()` | What it does |
 |---|---|---|---|---|---|
-| `spacing` | m | (0, 1e4] | 12 | 12 | Preferred centre-to-centre distance between members. `Agent::spacing`, when positive, replaces it for that agent |
+| `spacing` | m | [1e-3, 1e4] | 12 | 12 | Preferred centre-to-centre distance between members. `Agent::spacing`, when positive, replaces it for that agent (0, or at least 1e-3; `min_spacing`) |
 | `neighbor_range` | m | [spacing, 1e5] | 30 | 20 | Members of the same group inside this range shape each other's preferred velocity. Members of other groups never do; they are traffic |
 | `cohesion` | none | [0, 1] | 0.1 | 0 | Pull toward the centroid of those neighbours, up to `cohesion` × 0.25 × cruise |
 | `alignment` | none | [0, 1] | 0.4 | 0.2 | Pull toward their mean velocity, at most 0.25 × cruise |

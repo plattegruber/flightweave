@@ -1062,7 +1062,7 @@ Ranges are in the headers and enforced by `validate()`.
 
 | `Style` | `loose()` | `precise()` | Unit, range |
 |---|---|---|---|
-| `spacing` | 12 | 12 | m, (0, 1e4] |
+| `spacing` | 12 | 12 | m, [1e-3, 1e4] |
 | `neighbor_range` | 30 | 20 | m, [spacing, 1e5] |
 | `cohesion` | 0.1 | 0 | [0, 1] |
 | `alignment` | 0.4 | 0.2 | [0, 1] |

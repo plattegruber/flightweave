@@ -346,7 +346,9 @@ Findings config_findings(const Config& config, double dt) {
 void style_findings(const Style& style, Findings& f) {
     constexpr Problem bad = Problem::StyleOutOfRange;
     constexpr bool open = true;
-    f.range(style.spacing, 0.0, 1e4, bad, open);
+    // Not merely above zero: the flock terms divide by it (flock.cpp), and the reciprocal
+    // of a denormal is infinite.
+    f.range(style.spacing, min_spacing, 1e4, bad);
     f.range(style.neighbor_range, style.spacing, 1e5, bad);
     f.range(style.cohesion, 0.0, 1.0, bad);
     f.range(style.alignment, 0.0, 1.0, bad);
@@ -430,7 +432,9 @@ Findings agent_findings(const Agent& agent, const Snapshot& world, double dt) {
     f.non_negative(ability.command_latency, bad_ability);
     f.range(ability.authority, 0.0, 1.0, bad_ability);
 
+    // Zero means "the group's"; anything else is divided by, like Style::spacing.
     f.non_negative(agent.spacing, bad);
+    f.add_if(agent.spacing > 0.0 && agent.spacing < min_spacing, bad);
     f.bounded(agent.slot, bad);
     f.bounded(agent.destination, bad);
 

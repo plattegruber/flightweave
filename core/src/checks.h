@@ -28,6 +28,8 @@
 //     given; numbers near the top of the double range would overflow into the infinities
 //     and NaNs that validation exists to keep out. Reported as the entity's own OutOfRange
 //     problem (a proxy sphere has none and reports ProxyRangeInvalid).
+//   - A spacing, which the library divides by, is not below min_spacing (style.h): the
+//     upper bound alone does not keep a quotient inside the double range.
 //   - Enumerations hold one of their enumerators.
 #pragma once
 

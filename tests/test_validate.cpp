@@ -846,6 +846,12 @@ TEST_CASE("validate: agent ranges", "[validate]") {
         return only(agent_check(change), Problem::AgentOutOfRange, Entity::Agent, 55);
     };
     CHECK(bad([](Agent& a) { a.spacing = -1; }));
+    // A spacing is 0 (use the group's) or at least min_spacing: 1 / spacing is formed.
+    CHECK(bad([](Agent& a) { a.spacing = 5e-324; }));
+    CHECK(bad([](Agent& a) { a.spacing = 1e-308; }));
+    CHECK(bad([](Agent& a) { a.spacing = 0.5 * min_spacing; }));
+    CHECK(agent_check([](Agent& a) { a.spacing = min_spacing; }).ok());
+    CHECK(agent_check([](Agent& a) { a.spacing = 0; }).ok());
     CHECK(bad([](Agent& a) { a.state = static_cast<FlightState>(3); }));
     CHECK(bad([](Agent& a) { a.feedback.status = static_cast<PilotStatus>(5); }));
     CHECK(bad([](Agent& a) { a.feedback.stopping_distance = -1; }));
@@ -1013,6 +1019,10 @@ TEST_CASE("validate: style ranges", "[validate]") {
     };
     CHECK(bad([](Style& s) { s.spacing = 0; }));
     CHECK(bad([](Style& s) { s.spacing = -1; }));
+    CHECK(bad([](Style& s) { s.spacing = 5e-324; }));
+    CHECK(bad([](Style& s) { s.spacing = 1e-308; }));
+    CHECK(bad([](Style& s) { s.spacing = 0.5 * min_spacing; }));
+    CHECK(good([](Style& s) { s.spacing = min_spacing; }));
     CHECK(bad([](Style& s) {
         s.spacing = 1.1e4;
         s.neighbor_range = 2e4;
