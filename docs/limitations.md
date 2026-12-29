@@ -10,9 +10,11 @@ page in the same commit. The full list of risks, with the flights behind each, i
 
 1. **It has flown one scene per case, with one seed, in one simulator.** Every acceptance case
    passes. None has been flown in a game, and release A has no second scene to compare with.
-2. **A crowded school of 86 or more can leave members stranded** short of their berths: 2 of
-   86, 11 of 256. They keep their clearance, stop, report `Blocked` and ask for help. Not
-   fixed, and at 256 agents worse than before the review fixes (3 then).
+2. **A crowded school can still shut a member in.** The stranding found by the benchmark (2 of
+   86, 11 of 256) is mostly answered: over eight small shifts of the scene at nine agent counts,
+   66 of 72 flights arrive in full. In the other six one or two agents end between berths that
+   are held; they keep their clearance, stop, report `Blocked` and ask for help, and the host
+   remedy for it (handing berths on) is flown and brings everyone home.
 3. **It is too slow for 84 agents at the provisional target.** 2 ms p95 was the target; 4.7 ms was
    measured when the agents hardly interact and 15.4 ms when they do.
 4. **The safety claim holds among your own drones, not against traffic.** Against anything that
@@ -122,7 +124,7 @@ Things the code accepts but no flight has shown:
   Covered by unit tests and by a lagged test pilot, not by the acceptance cases.
 - **More than 256 agents or 32 groups** needs a rebuild with other capacity macros. Not tried.
 - **The weak member's own avoidance of the crossing vessel (A02).** The fixture's intruder never
-  comes nearer than 4.709 m to agent 107's path whatever its schedule, so 107 did not have to
+  comes nearer than 19.031 m to agent 107's path whatever its schedule, so 107 did not have to
   give way to it. The track was not moved to make it.
 - **Coincident centres** get `UnavoidableConflict`, `host_assist` and a zero-acceleration coast.
   Bounded and finite, but not a separating manoeuvre: no direction separates two bodies at one
@@ -161,39 +163,49 @@ to 27 % faster on the median), p99, work counters, and a profile that is from an
 - **At 20 Hz one tick is 50 ms.** 256 agents take most of that in the sparse scene, and more than
   that on more than half the ticks of the crowded one (median 52 ms with GCC).
 - **No heap allocation**, on the first tick or any later one, in every case measured.
-- **Memory:** 257,072 bytes of `Memory` at the default capacity (you keep two), plus a workspace
+- **Memory:** 261,168 bytes of `Memory` at the default capacity (you keep two), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
 - The 30-drone school of A01 costs 0.59 ms median, 0.89 ms p95, 1.2 ms at most (GCC; the
   baseline flight, three runs).
 
 ## Known weak points
 
-**A late member can strand itself inside its own formation.** In the benchmark's crowded scene, a
-school member that arrives after the ranks between it and its berth have filled flies into the
-back of the parked block, stops, and stays `Blocked` with `host_assist` until the run ends.
-Sidestep and flip do not get it out. Measured on the present code
-(`flightweave_benchmark --agents 84,86,88,90,256 --case crowded --repeat 1`, built with
-`-DFLIGHTWEAVE_BUILD_BENCHMARKS=ON`):
+**A late member of a crowded school can still be shut in.** In the benchmark's crowded scene a
+school member that arrived after the ranks between it and its berth had filled used to fly into
+the back of the parked block, stop, and stay `Blocked` with `host_assist` until the run ended.
+Now an agent whose line to its berth is closed by taken berths is led round them, and of two
+stalled agents that shut each other in one backs out ([design.md](design.md), 4.3 and 4.9).
 
-| Agents | Arrived | Smallest swept gap |
-|---|---|---|
-| 84 | 84 of 84 | 2.636 m |
-| 86 | 84 of 86 | 2.894 m |
-| 88 | 85 of 88 | 2.640 m |
-| 90 | 90 of 90 | 2.325 m |
-| 256 | 245 of 256 | 1.924 m |
+Which agents strand is chaotic: a millimetre changes it. One flight per count is a draw, so the
+scene was flown at eight shifts of the start, from 1 mm to 50 cm:
 
-Two of these rows got worse during the review fixes: 88 agents stranded 2 and now strand 3,
-and 256 stranded 3 and now strand 11. Both steps came with one commit ("candidates: limit the
-speed first and shorten to the attainable acceleration second"), which corrects the
-accelerations a candidate may use at the speed cap and has nothing to do with berths: who
-strands depends on who is delayed in the crossing, and small changes move that. One of the
-eleven, agent 2124, is not a school member at all: it has a fixed destination and stops 20.6 m
-short of it behind a parked team mate. That case was not traced.
+| Agents | Flights with every agent on its berth, before | Now | Smallest swept gap now |
+|---|---|---|---|
+| 86 | 2 of 8 | 6 of 8 | 1.546 m |
+| 88 | 0 of 8 | 8 of 8 | 2.729 m |
+| 120 | 1 of 8 | 8 of 8 | 2.090 m |
+| 200 | 1 of 8 | 8 of 8 | 1.943 m |
+| 256 | 0 of 8 | 8 of 8 | 1.786 m |
 
-Clearance is kept in every one; this is a liveness failure. What is missing is a route to a berth
-round occupied berths. Until then the remedy is yours: the agents ask for it, and slots are yours
-to reassign. That remedy has not been flown. **Not fixed.**
+At 96, 140, 160 and 240 agents it is 28 of 32. Eight of eight is what was flown and not a promise
+for that count: **plan for a stranded agent.** What still strands is an agent, or two, shut in
+between berths that are held. Nothing fits between two held berths at this pitch and a holder
+does not move for it. All nine such agents had stopped with their clearance kept and reported
+`Blocked` with `host_assist` and the agent in their way. A berth that is enclosed on every side by
+held berths cannot be reached at all, and is reported the same way.
+
+The remedy for both is yours, and it has been flown: `fwhost::BerthExchange` in the reference
+host (`host/include/flightweave_host/reassign.h`) gives the blocked agent the berth of the
+holder in its way and sends that holder on toward the berth that could not be reached. With it
+every agent of the six flights that strand arrives (smallest gap 1.511 m; the slowest needed
+178.9 s of the 180 s the scene allows), and so does an agent whose berth is the middle of a held
+block of 27 (`tests/test_berth_route.cpp`). One scene at 12 m pitch: other schools were not
+flown. `ctest -L crowded` flies thirteen of these flights; the whole table is in
+[benchmark.md](benchmark.md#failure-found-agents-stranded-inside-their-own-formation).
+
+The same route changes one acceptance flight: A02's weak member, whose berth lies behind a
+lane-mate's, now passes under the school and comes up into its berth, and arrives at 101.1 s
+where it took 97.9 s (150 s allowed).
 
 **Low ids do more.** Agents decide in order of priority, then id, and each sees the new plan of
 those before it. Low ids win ties and do more of the dodging. In A03 the lower id moved sideways
@@ -291,8 +303,9 @@ lags inside the commit is left to the tracking tolerance.
 A01 was re-flown through JetSelect with the body deliberately different from what `Ability` and
 jetselect were told (`flightweave_school_jetselect --crossing --shift auto` with
 `--true-mass-factor` or `--thrust-factor`). These are diagnostic flights, not acceptance runs.
-The nominal flight arrives at 54.883 s. All eight were flown again on the present code with
-GCC; each command flies two or three runs and the ranges are over them.
+The nominal flight arrives at 54.883 s. All eight were flown on the code before the route round
+taken berths with GCC; each command flies two or three runs and the ranges are over them. Only
+the last row, thrust × 0.1, was flown again with that route.
 
 | Body | Result | What happened |
 |---|---|---|
@@ -301,7 +314,7 @@ GCC; each command flies two or three runs and the ranges are over them.
 | Mass × 0.85 | **Fail** | The lighter body over-delivers: 2.1176 m/s² against the scene's limit of 2. All 30 arrive at 54.950 s and the smallest gap is 3.120 m. The pilot and the host own that limit, not the library |
 | Thrust × 0.2 | Pass | 102 to 108 saturated agent physics ticks, reported; 21 or 22 agent-ticks of `LimitedAuthority`; 109 to 114 agent-ticks of `UnavoidableConflict` with `host_assist` (see below); smallest gap 3.030 m; last arrival at 55.300 s |
 | Thrust × 0.15 | Pass | 375 to 399 saturated ticks; 155 to 174 agent-ticks of `UnavoidableConflict`; last arrival at 58.467 s to 59.467 s; smallest gap 2.969 m |
-| Thrust × 0.1 | **Fail** | In two of the three runs 29 of 30 arrive: agent 104 is at rest 19.3 m from its finish when the run ends at 90 s, `Waiting` (stalled behind another agent) since 80.6 s; the run ends before the 15 s that would make it `Blocked`. In the third all 30 are in at 89.150 s. `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 1539 to 1594 agent-ticks. The smallest gap was 2.024 m |
+| Thrust × 0.1 | **Fail** | In all three runs 28 of 30 have completed their hold when the run ends at 90 s: agents 123 and 124, the rearmost pair, are then 0.12 m to 0.31 m from their finish and still settling at 0.05 m/s to 0.19 m/s. Nobody is left far out (before the route round taken berths agent 104 ended at rest 19.3 m short in two of the three runs). `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 1632 to 1701 agent-ticks. The smallest gap was 3.055 m |
 
 So an honest envelope matters more than a generous one, and under-delivery just above 60 % goes
 unnoticed.
@@ -330,8 +343,8 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 
 - **Measured here:** GCC 13.3 and Clang 18.1 on Linux x86-64. Both give the same state hashes for
   every acceptance case.
-- **Also run here:** the whole suite with GCC 13.3 in a Debug build under the address and
-  undefined-behaviour sanitizers, 431 of 431, nothing reported.
+- **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
+  the address and undefined-behaviour sanitizers, 431 of 431, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
   address and undefined-behaviour sanitizers, and passed on all of them before the review that
   the last forty-odd commits answer. Its result for the code as it is now was not looked at from
@@ -356,5 +369,5 @@ Not implemented, and no function is declared for them.
 | B | Moving targets with sockets, staging and approach axes; one-to-one slot assignment with pinned and ineligible members; approach, alignment and a ready-to-latch recommendation; hold outside an occupied corridor; withdrawal | `OrderKind::Approach`; `Phase::Staging`, `Align`, `FinalApproach`, `ReadyToLatch`; `Guidance::has_orientation`, `orientation`, `target_offset`; `FlightState::Excluded` for locked drones; `GroupReport::unmatched`; `point_position` and `point_velocity` for a socket on a rotating body |
 | C | An adapter that turns a payload with locked drones into one jetselect ship: combined mass and inertia, engine bindings, feasibility of a leg | A separate target that links jetselect. The core never does |
 
-Also out of release A: a route to a berth round occupied berths, a cheaper far field or a spatial
+Also out of release A: scheduling who enters a filling school first, a cheaper far field or a spatial
 index, per-entity quarantine, migration of old `Memory`, and a finished Unreal plugin.

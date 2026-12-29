@@ -147,19 +147,27 @@ An agent that has not come `progress.progress_epsilon` (0.5 m) nearer its target
 | 2 s | reports `Waiting` |
 | 4 s | adds a sidestep of 0.3 × cruise round whatever limits it |
 | 8 s | flips its passing or detour side, once, and no sooner than 5 s after a previous flip |
+| 11.5 s | if the agent in its way is stalled as well, one of the two backs straight away from the other for 10 s (lower priority first, then higher id; the other at 15 s if that did not help), once per stall |
 | 15 s | reports `Blocked`, sets `host_assist`; its group reports `corridor_blocked` or `needs_new_route`. If its route is blocked as well (`RouteBlocked`) it comes to rest there until the way is open |
 
 Progress is measured as path left to fly, not bare distance, so an agent that must first brake
-and turn back to a target behind it is not called stalled. Gridlock among several agents is
-detected and reported. It is not solved.
+and turn back to a target behind it is not called stalled. From the third step on the agent also
+stops keeping its comfort distance from other agents (never the required gap). Gridlock among
+several agents is detected and reported. Beyond the pair of the 11.5 s step it is not solved.
 
 ### When an agent is `Blocked`
 
 The library has run out of local answers and is asking you. What a host can do:
 
-- **Reassign the slot.** The one known case is a late member of a crowded school whose berth lies
-  behind berths that are already occupied ([limitations.md](limitations.md#known-weak-points)).
-  Slots are yours to give. This remedy is suggested, not tested.
+- **Reassign the slot.** The known case is a member of a crowded school that ends in a pocket
+  between berths that are already held, or whose berth is enclosed by them
+  ([limitations.md](limitations.md#known-weak-points)). Slots are yours to give. The order names
+  the holder in its way (`limiting_kind`, `limiting_id`): give the blocked agent that holder's
+  berth and send the holder on toward the berth that could not be reached; if another holder
+  stands on its straight line there, hand on again. `fwhost::BerthExchange`
+  (`host/include/flightweave_host/reassign.h`, about 100 lines) does exactly this on the
+  reference host and is tested: an enclosed berth in a block of 27, and the crowded benchmark
+  scene in the six flights that still strand a member, where it brings everyone home.
 - **Give the group a route** (waypoints) round what blocks it, and bump `Group::revision`.
 - **Move what blocks.** `GroupReport::blocking_kind` and `blocking_id` name it.
 - **Raise its priority.** `Agent::priority`: the higher value decides first and is given way to.

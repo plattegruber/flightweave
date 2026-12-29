@@ -263,7 +263,7 @@ tick to the next, and no pointer.
 | Compare | `operator==`, or `hash(memory)` |
 | Move the origin, or change the frame velocity | `rebase(memory, {translation, velocity, new_revision})`, then send `Clock::frame_revision = new_revision` from the next snapshot on |
 
-- **Size:** `sizeof(Memory)` is 257,072 bytes at the default capacity of 256 agents and 32 groups,
+- **Size:** `sizeof(Memory)` is 261,168 bytes at the default capacity of 256 agents and 32 groups,
   about 1 kB per agent. Keep it off small stacks.
 - **Capacity** is fixed at compile time by `FLIGHTWEAVE_MAX_AGENTS` and `FLIGHTWEAVE_MAX_GROUPS`.
   Every translation unit of a program must agree on them; the CMake target exports them.

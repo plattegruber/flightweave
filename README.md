@@ -44,11 +44,11 @@ What works:
 |---|---|
 | A01, the 30-drone school round an obstacle | **Passes** on realised trajectories, with and without the crossing intruder: 30 of 30 arrive, last at 54.883 s; smallest swept gap 3.105 m, 3.048 m with the intruder; 1 m required |
 | A01 with JetSelect-driven rigid bodies | **Passes**, same checker, same figures; the bodies follow the reference host's flight to 4.1e-11 m. No saturation, peak 1.8 m/s² |
-| A02, one weaker member | **Passes**: agent 107 at 0.5 m/s² flies 7.7 m/s where the others fly 13.3, and arrives at 97.9 s of 150 s allowed |
+| A02, one weaker member | **Passes**: agent 107 at 0.5 m/s² flies 7.7 m/s where the others fly 13.3, and arrives at 101.1 s of 150 s allowed |
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| Tests | 431 of 431 pass with every option on, in three builds from scratch: g++ 13.3 Release, clang++ 18.1 Release, and g++ Debug under the address and undefined-behaviour sanitizers. 411 with the default options |
+| Tests | 451 of 451 pass with every option on, in builds from scratch with g++ 13.3 and clang++ 18.1 (Release). 431 with the default options, which also pass in a g++ Release build under the address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
@@ -65,8 +65,8 @@ What does not work, or is not there:
 | | State |
 |---|---|
 | Cost of one `step()` | The provisional target of 2 ms p95 at 84 agents is **missed** (4.7 ms sparse, 15.4 ms crowded, GCC). 0.59 ms median for the 30-drone school. At 256 crowded agents the median tick (52 ms) is longer than the 50 ms period. GCC builds are 6 % to 15 % slower than before the review fixes; not investigated |
-| Crowded schools of 86 agents and more | Late members **do not reach their berths**: 2 of 86, 3 of 88, 11 of 256. Clearance is kept and they ask for help. Not fixed, and worse at 256 than before the review fixes (3) |
-| A hard corridor, a global route, a way to a berth round occupied berths | Not implemented |
+| Crowded schools | Late members used to strand short of their berths (2 of 86, 3 of 88, 11 of 256 agents). They are led round taken berths now, and one of two that shut each other in backs out: over eight small shifts of the scene at 86, 88, 120, 200 and 256 agents everyone arrives in 38 of 40 flights, where it was 4 of 40. An agent can still be shut in between berths that are held. It keeps its clearance and asks for help, and the host remedy (handing berths on, `fwhost::BerthExchange`) is flown and brings it home |
+| A hard corridor, a global route | Not implemented |
 | Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
 | Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them before the review fixes; its result for the present code was not looked at when these pages were written. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
@@ -130,10 +130,14 @@ A Visual Studio, Xcode or Ninja Multi-Config build tree holds several configurat
 binaries are one directory further down: `build\examples\Release\flightweave_school.exe` where
 these pages write `build/examples/flightweave_school`. The Windows commands were not run here
 (there is no Windows machine behind these pages; CI runs them on windows-2022). The same three
-lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 pass.
+lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 passed, on the code
+before the twenty tests that came with the route round taken berths and the stand-off; not run
+again since.
 
-411 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
-`-LE acceptance` leaves them out). CMake 3.21 or newer. The tests use Catch2: an installed copy,
+431 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+`-LE acceptance` leaves them out) and six of them flights of the crowded benchmark scenes at 120
+to 256 agents, up to about two minutes each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
+use Catch2: an installed copy,
 or a download of v3.16.1 at configure time (`-DFLIGHTWEAVE_CATCH2_URL=file:///path/to/v3.16.1.tar.gz`
 takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
 
@@ -144,7 +148,7 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
-and are part of the 411; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+and are part of the 431; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
 does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene

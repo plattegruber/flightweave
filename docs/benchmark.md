@@ -13,10 +13,24 @@ to 79 ms p95 with GCC; in the crowded 256 case the median tick, 52 ms, is itself
 the 50 ms coordination period (Clang: 45 ms).
 `step()` made no heap allocation on any tick of any run. The cost is almost entirely
 pairwise sweeps against bodies that are too far away to matter, which is cheap to fix
-without a spatial index (see [Reading](#reading)). The crowded 256-agent scene also exposes
-a **liveness failure**: eleven agents never reach their berths (no clearance violation); the
-smallest reproduction found is the same scene with 86 agents (see
+without a spatial index (see [Reading](#reading)). The crowded 256-agent scene also exposed
+a **liveness failure**: eleven agents never reached their berths (no clearance violation);
+the smallest reproduction found was the same scene with 86 agents. All 86 and all 256 arrive
+now, and at eight small shifts of the scene every agent arrives in 38 of 40 flights at 86 to
+256 agents where it was 4 of 40; what still strands asks for help and can be helped (see
 [Failure](#failure-found-agents-stranded-inside-their-own-formation)).
+
+**After the changes that answer it** (design record 4.3 "Round taken berths", 4.9
+"Stand-off"). The outcome table under [Results](#results) and the first part of
+[Failure](#failure-found-agents-stranded-inside-their-own-formation) were measured on the
+present code with GCC, and the flights `ctest` flies also with Clang. The Memory and core
+total columns are the present sizes. The timing and RSS tables, the profile and every figure
+in milliseconds on this page were **not** measured again and describe the core before the
+change: the sparse flights and crowded 30 are the same flights, figure for figure; crowded
+84 and crowded 256 are different flights now (1191 and 1496 coordination ticks, 1057 and
+3600 in the timing tables), and the route adds work of its own to the ticks of agents whose
+line to their berth is closed. What that costs is not known until the tables are measured
+again.
 
 **What on this page was measured when.** The tables under [Results](#results), the outcome
 of every flight, the reproduction block, the isolated-flight floor and the agent counts under
@@ -116,7 +130,7 @@ names one.
 | OS | Linux 6.18.44 x86-64 |
 | Compilers | g++ 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.2); clang++ 18.1.3 (Ubuntu) |
 | Flags (core) | `-O3 -DNDEBUG -std=c++20 -fno-exceptions -fno-rtti -ffp-contract=off` plus the project warnings; no `-march`, no LTO |
-| Capacity | `FLIGHTWEAVE_MAX_AGENTS` 256, `FLIGHTWEAVE_MAX_GROUPS` 32, `sizeof(Memory)` 257,072 bytes |
+| Capacity | `FLIGHTWEAVE_MAX_AGENTS` 256, `FLIGHTWEAVE_MAX_GROUPS` 32, `sizeof(Memory)` 261,168 bytes |
 | Threads | one, pinned with `taskset -c 1` |
 
 It is a shared virtual machine, not a desktop core. The tables below are from the two
@@ -195,18 +209,20 @@ around it allocates: 7,763 to 28,844 calls per recorded run.)
 
 | case | agents | Workspace | Memory (each of 2) | orders | core total | peak RSS, host recording the flight | peak RSS, `--lean` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| sparse | 30 | 97,024 | 257,072 | 11,280 | 622,448 | 32,548 | 4,920 |
-| sparse | 84 | 262,912 | 257,072 | 31,584 | 808,640 | 81,436 | 5,300 |
-| sparse | 256 | 791,296 | 257,072 | 96,256 | 1,401,696 | 236,440 | 6,128 |
-| crowded | 30 | 98,560 | 257,072 | 11,280 | 623,984 | 29,972 | 5,544 |
-| crowded | 84 | 264,448 | 257,072 | 31,584 | 810,176 | 79,892 | 5,572 |
-| crowded | 256 | 792,832 | 257,072 | 96,256 | 1,403,232 | 772,200 | 6,564 |
+| sparse | 30 | 97,024 | 261,168 | 11,280 | 630,640 | 32,548 | 4,920 |
+| sparse | 84 | 262,912 | 261,168 | 31,584 | 816,832 | 81,436 | 5,300 |
+| sparse | 256 | 791,296 | 261,168 | 96,256 | 1,409,888 | 236,440 | 6,128 |
+| crowded | 30 | 98,560 | 261,168 | 11,280 | 632,176 | 29,972 | 5,544 |
+| crowded | 84 | 264,448 | 261,168 | 31,584 | 818,368 | 79,892 | 5,572 |
+| crowded | 256 | 792,832 | 261,168 | 96,256 | 1,411,424 | 772,200 | 6,564 |
 
 The core's own footprint is fixed by the capacities: 0.6 MB to 1.4 MB. `Memory` does not
 shrink with the agent count (it is sized for `FLIGHTWEAVE_MAX_AGENTS`). The large RSS
 figures are the host's recording of every physics tick, not the library.
 
-**Outcome** of the judged run (identical for both compilers).
+**Outcome** of the judged run, on the present code (identical for both
+compilers; state hashes: sparse `a99482c461b2e6cd`, `34d1270c21da0400`, `0d280314bc88ef42`;
+crowded `edc729176276d3c3`, `95ef387d5b638ce9`, `2470bd3ddf683f90`).
 
 | case | agents | result | arrived | simulated s | min swept gap m | between | rejected ticks | blocked agent-s | waiting agent-s | statuses (agent-ticks) |
 |---|---:|---|---:|---:|---:|---|---:|---:|---:|---|
@@ -214,8 +230,8 @@ figures are the host's recording of every physics tick, not the library.
 | sparse | 84 | pass | 84 / 84 | 54.05 | 3.793 | 1009 and agent 1010 at 27.35 s | 0 | 0.00 | 0.00 | valid 90804 |
 | sparse | 256 | pass | 256 / 256 | 54.07 | 3.687 | 1123 and agent 1124 at 24.65 s | 0 | 0.00 | 0.00 | valid 276992 |
 | crowded | 30 | pass | 30 / 30 | 48.28 | 3.281 | 2001 and agent 2003 at 18.83 s | 0 | 0.00 | 0.00 | valid 28980 |
-| crowded | 84 | pass | 84 / 84 | 52.83 | 2.636 | 1003 and agent 1009 at 44.11 s | 0 | 0.00 | 0.20 | valid 88784, waiting 4 |
-| crowded | 256 | **FAIL** | 245 / 256 | 180.00 | 1.924 | 1005 and agent 1011 at 14.30 s | 0 | 1199.10 | 254.60 | valid 892526, waiting 5092, blocked 23982 |
+| crowded | 84 | pass | 84 / 84 | 59.53 | 2.793 | 2032 and agent 2034 at 19.52 s | 0 | 0.00 | 0.00 | valid 100044 |
+| crowded | 256 | pass | 256 / 256 | 74.78 | 1.806 | 1005 and agent 1011 at 14.25 s | 0 | 0.00 | 14.05 | valid 382695, waiting 281 |
 
 No case came under the required 1 m; no order was `UnavoidableConflict`; no tick was
 rejected. Peak speed at most 13.3 m/s and peak acceleration 1.8 m/s² in every case.
@@ -323,11 +339,76 @@ are estimates from the counts above.
 
 ## Failure found: agents stranded inside their own formation
 
-Kept in the benchmark as it is, and **not fixed** (design record, risk 21). In crowded-256,
-11 of 256 agents never arrive. There is no clearance violation (minimum 1.924 m) and no
+**Fixed for most flights, not for all.** Three changes answer it. On its final leg an agent
+whose straight line to its berth is closed by berths that are taken, or will be before it
+gets there, is led round them (design record 4.3, "Round taken berths"). Of two stalled
+agents that shut each other in, one backs out for the other (4.9, "Stand-off"). And a pair
+that had come to rest exactly at the certified gap can part again (4.7, check I).
+
+**One flight says little here.** The crossing is chaotic: with the start moved by a
+millimetre other agents are delayed in it, and others strand or none. So the scene was flown
+at nine agent counts and eight shifts each (0, ±1 mm, ±1 cm, ±10 cm and +50 cm; the columns
+start that much further out and their berths lie that much further on), GCC, on the core
+before any of this and on the present one:
+
+| Agents | Flights with every agent on its berth, before | Now | Agents stranded in the eight flights, before | Now | Smallest swept gap now |
+|---:|---:|---:|---:|---:|---:|
+| 86 | 2 of 8 | 6 of 8 | 14 | 3 | 1.546 m |
+| 88 | 0 of 8 | 8 of 8 | 16 | 0 | 2.729 m |
+| 96 | not flown | 8 of 8 | | 0 | 2.735 m |
+| 120 | 1 of 8 | 8 of 8 | 17 | 0 | 2.090 m |
+| 140 | not flown | 7 of 8 | | 2 | 1.970 m |
+| 160 | not flown | 7 of 8 | | 1 | 1.512 m |
+| 200 | 1 of 8 | 8 of 8 | 33 | 0 | 1.943 m |
+| 240 | not flown | 6 of 8 | | 3 | 1.510 m |
+| 256 | 0 of 8 | 8 of 8 | 58 | 0 | 1.786 m |
+| all | 4 of 40 | 66 of 72 | 138 | 9 | 1.510 m |
+
+Eight of eight is what was flown, not a guarantee for that count: a rate of one flight in
+twenty would often not show in eight. With the route alone it was 60 of 72 flights and 27
+agents. Of the flights that arrive in full the last agent is in between 56.6 s and 112.4 s.
+
+**What still strands** (six flights: 86 at -1 cm and +50 cm, 140 and 240 unshifted, 160 and
+240 at +1 cm) is an agent, or two, shut in between berths that are *held*. Nothing can fly
+between two held berths of this lattice, holders do not move for it, and so no route of its
+own gets it out. All nine agents had stopped, kept their clearance, and were `Blocked` with
+`host_assist` and the agent in their way named, to the end of the run. The host's remedy is
+flown: `fwhost::BerthExchange` (`host/include/flightweave_host/reassign.h`) gives a blocked
+agent the berth of the holder in its way and sends that holder on. With it every agent of
+all six flights arrives:
+
+| Flight | Last arrival | Blocked agents helped | Berths reassigned | Smallest swept gap |
+|---|---:|---:|---:|---:|
+| 86, -1 cm | 71.43 s | 1 | 2 | 2.762 m |
+| 86, +50 cm | 133.68 s | 2 | 8 | 1.675 m |
+| 140 | 117.38 s | 3 | 10 | 1.662 m |
+| 160, +1 cm | 94.00 s | 2 | 7 | 1.643 m |
+| 240 | 178.90 s | 2 | 6 | 1.573 m |
+| 240, +1 cm | 88.10 s | 1 | 4 | 1.511 m |
+
+The unshifted flights, which are the ones `flightweave_benchmark` flies:
+
+| Agents | Before | Now | Last arrival | Smallest swept gap | State hash |
+|---:|---|---|---:|---:|---|
+| 86 | 84 of 86 | 86 of 86 | 59.42 s | 2.894 m | `b5ae872980d6fe4c` |
+| 88 | 85 of 88 | 88 of 88 | 61.68 s | 2.874 m | `26c639fa773f10f4` |
+| 120 | 117 of 120 | 120 of 120 | 60.27 s | 2.919 m | `d5320af082021add` |
+| 200 | 197 of 200 | 200 of 200 | 59.58 s | 2.400 m | `a720fc9a914c3821` |
+| 256 | 245 of 256 | 256 of 256 | 74.78 s | 1.806 m | `2470bd3ddf683f90` |
+
+No order of these five flights is `Blocked`; between 0 and 14.05 agent-seconds are spent
+`Waiting`.
+
+    ctest --test-dir build -L crowded            # thirteen pinned flights, six of them labelled slow
+    ./build/tests/flightweave_crowded_flight 86 --honest --shift -0.01
+    ./build/tests/flightweave_crowded_flight 86 --exchange --shift -0.01
+
+What follows is the failure **as it was found and measured before the fix**, kept as the
+record of it. In crowded-256,
+11 of 256 agents never arrived. There is no clearance violation (minimum 1.924 m) and no
 `UnavoidableConflict`; the agents stop, go `Waiting`, flip side, and end `Blocked` with
 `host_assist` for the rest of the 180 s (1199.10 agent-seconds blocked). Verbatim, at the
-present head (the tool prints the first eight failures and counts the rest):
+head before the fix (the tool prints the first eight failures and counts the rest):
 
     outcome          FAIL: arrived 245 of 256; min swept gap 1.924 m (agent 1005, agent 1011, t=14.30 s), required 1.00 m
                      agent-agent 1.924 m (agent 1005, agent 1011, t=14.30 s); obstacle 3.197 m (agent 1067, obstacle 1, t=23.86 s)
@@ -416,7 +497,8 @@ is a missing behaviour (a route to a berth round occupied berths), not a thresho
 a host can do about it today is on its own side of the boundary: slots are the host's to
 assign, the stranded agents ask for it (`Blocked`, `host_assist`), and a late member
 given a free berth at the back of the block has nothing parked in its way. That was not
-flown here.
+flown then. Both are done now: the route is section 4.3 of the design record, and the
+exchange of berths is flown at the top of this section.
 
 ## Limits of this benchmark
 

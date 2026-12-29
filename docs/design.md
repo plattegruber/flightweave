@@ -374,6 +374,52 @@ Built from the snapshot alone. Later steps override earlier ones.
    not kick the heading.
 7. **Cap** to the cruise speed relative to the rest velocity.
 
+**Round taken berths** (`berth.h`). The aim of step 2 is the berth itself only while the
+straight line to it is open. A holder is certified as its body plus the hold allowance
+(4.10) and a mover keeps the required gap from that: in the benchmark's school (12 m pitch,
+3.3 m bodies) the centres of a mover and a holder stay 8.85 m apart or more (two radii,
+0.75 m of hold allowance, 1.5 m required between two agents), and the widest opening of
+the lattice, the middle of four berths, is 8.49 m from each. There is no way *through* a
+block of held berths. An agent that flew straight at a berth behind such a block
+stopped in front of it, or in a pocket inside it, and stayed `Blocked` (section 12, risk
+21). On its final leg, and not while giving way or holding, an agent therefore tests its
+line against the berths of the agents it shares a rest frame with:
+
+- A berth is *taken* if its owner holds it or has less far to go to it than the agent has
+  to its own. A taken berth closes the line over the part that is still to be flown when
+  its owner arrives (all of it for a holder), within b + `detour_release` of the berth, b
+  being both radii, the owner's hold allowance and the pair's required gap. Owners whose
+  group still has a route to fly do not count until they hold.
+- If the line is closed, a route is laid: straight out along a direction *u* to the plane
+  P(*u*) that lies b + `detour_margin` beyond every taken berth near its own, on along *n*
+  to P(*n*), across that plane to the *gate* straight out from the berth, and in along
+  −*n*. Directions on offer are the six axes of the group frame, away from each of the six
+  taken berths nearest its own, away from those together, and away from the taken berths
+  it is itself too close to; *n* must be one along which the berth is open (b + 2
+  `detour_release` from every taken berth, lowered to what the pitch allows).
+- The route of least cost is flown: its length, with the way out counted five times over,
+  and the second leg as well when the route passes among berths that are being taken or
+  the lanes their owners still have to fly. The way out need only be clear of berths that
+  are *held*: an agent that is already among berths that are filling up is led out of
+  them by the shortest way that is still open, not left to wait until it is shut in. The
+  approach axis of the last tick is kept unless another route costs less than four fifths.
+- The aim is the furthest point of the route that can be flown to in a straight line with
+  room to spare; the arrival curve runs on the whole way that is left; phase and reason
+  are `Detour`. When the line to the berth is open again the route is over.
+
+This is preference only. The selection checks every body as before; no check, tier or gap
+depends on it, and an agent whose berth has no open direction at all (enclosed on every
+side) is left to its straight preference and the stall ladder: it stops outside, reports
+`Blocked` with `host_assist` and names the holder in its way. It reads states, targets and
+the `holding` flags the tick began with, never a decision of the same tick, so it does not
+depend on processing order (`crowded.shuffled_88` flies crowded-88 with the snapshot
+arrays shuffled every tick, to the same hash). Storage is on the stack; nothing is
+allocated. Memory keeps three small things per agent: the latch of the line test, the
+approach axis, and by how much the route is longer than the straight line, which the
+stall ladder adds to what is left to fly (4.9) so that the way out of a block is not
+counted as a stall. Tests: `tests/test_berth_route.cpp` (a berth behind a held block of 26
+is reached round it; an enclosed one is reported) and the `crowded.*` flights.
+
 An agent with no goal, or with a stale or missing target, prefers exactly its present
 velocity; none of the steps above is applied. The leg cap is never below the slot's own
 speed relative to the rest velocity. On a route, the run to waypoint 0 starts where the
@@ -580,6 +626,16 @@ Each candidate is predicted against every other body. Three checks:
   certified within millimetres of the limit, 39,760 times, without losing one. Before
   them the margin could be set to zero, or subtracted, with every test passing; subtracted,
   the A01 crossing flew at 2.804 m instead of 3.048 m.
+  A pair the sweep does not show clear is asked once more, by projection (`projected_gap`,
+  `sweep.h`): the relative position along the direction in which the two are apart now is
+  a parabola on every piece and never longer than the distance itself, so its minimum is a
+  lower bound of the gap with no sweep error in it. It decides nothing but the pair that is
+  close and parts. The sweep reports the first tick of such a manoeuvre up to half a
+  millimetre short; two agents that had stopped for one another 0.4 mm outside the certified
+  gap (crowded-240, shifted by 1 mm: 1021 and 2060, 1.5104 m apart where 1.51 m is asked)
+  failed check I with every order but "stay", straight apart included, and stood there for
+  the rest of the run. The gap asked is the same (tests `[geometry][sweep]` "projected_gap is
+  a lower bound", `[certify]` "a pair at rest at the certified gap can still move apart").
 - **F (clean stop).** Its contingency against traffic, uncontrolled agents, moving
   obstacles and cooperating agents with a *different* rest velocity, until
   `traffic_dwell` after both have come to rest (at most `max_horizon`). The gap asked is
@@ -696,7 +752,12 @@ does not push a pair apart, which is separation's job in the
 preferred velocity. `share` is this agent's part of the
 comfort gap: 1 against anything that cannot or will not dodge, otherwise proportional to
 planning acceleration and `priority_ratio` per priority step, so a 0.5 m/s² agent takes 0.2
-against a 2 m/s² one. Shares only weight comfort. They never enter a check.
+against a 2 m/s² one. Shares only weight comfort. They never enter a check. An agent at stage
+3 of the stall ladder or above, or on its way through a gap another agent made for it (4.9,
+"Stand-off"), is charged no comfort against other *agents*: comfort is a wish, and among
+agents that shut each other in it closes the last way out. Against obstacles and traffic it
+is charged as always, and no check is touched, so the required gap stands (test `[select]`
+"a squeezing agent keeps no comfort gap to agents, and still does to obstacles").
 
 Within tiers 3 and 4 the order is: largest margin to the violated gap, then latest
 violation, then lowest closing speed, then the smallest shortfall where the manoeuvre ends,
@@ -813,7 +874,9 @@ obstacle the detour normal and any latched side flip together. Pairwise deadlock
 expected not to occur (decisions are sequential and one party always sees the other's
 choice). The first school flight had one, at the berths; its cause was intents that flew
 on through their berths (sections 4.4 and 15), and with intents that stop the A01 flights
-have no `Waiting` tick at all. Gridlock is detected and reported, not solved.
+have no `Waiting` tick at all. Two stalled agents that shut each
+other in come apart ("Stand-off", below); any other gridlock is detected and reported, not
+solved.
 
 **A target that is moved** starts a new record. Nothing tells the library that a
 destination or a slot was given a new value, or a frame put somewhere else or given another
@@ -831,7 +894,9 @@ agent's limits plus the target's feedforward) and |d**w**| ≤ *a* d*t*, by at m
 in one tick (about 4 m at 12 m/s for the 2 m/s² drone at 20 Hz, 0.51 m at rest). When it has
 grown by more than that since the last tick (`AgentMemory::last_remaining`), the target is
 not where or what it was, and the record is dropped exactly as on a new leg; the route
-position and the leg length stay. A jump below the bound is not noticed, and is flown off
+position and the leg length stay. What is left to fly includes the way round taken berths
+(4.3, `AgentMemory::berth_extra`); a route that appears, ends or changes by more than the
+bound starts the record afresh in the same way. A jump below the bound is not noticed, and is flown off
 in less time than the ladder's first step. The same rule sees a body that is displaced
 that far in one tick, which is as much a new situation. An agent that is really shut in
 climbs the ladder as before (test `[retarget]`).
@@ -859,6 +924,21 @@ the comfort gap that makes moving on cost more than waiting. Without that the be
 crowded scenes had `Waiting` and `Blocked` orders that named no limiter, and a ladder with
 nothing to step round or flip against (section 15, triage). What the ladder cannot do is in
 risk 21.
+
+**Stand-off.** Two stalled agents can shut each other in: one stopped short of its berth
+because another waits beside it, and that one cannot leave because of the first. Sidestep
+and flip keep both where the trouble is. When an agent and the agent that limits it are both
+at stage 3 or above in one rest frame, one of them backs out: straight away from the other at
+the sidestep speed for twice `flip_cooldown` (10 s). The junior (lower priority, then higher
+id) goes after 11.5 s without progress, half way between flip and `Blocked`; the other after
+15 s if that did not help. While it backs out its berth does not count as about to be taken
+(4.3), and the agent it made room for may lay its route through that berth
+(`berth_route_through_gap`). Once per stall and not twice running for the same agent, so an
+agent that is shut in for good is not kept shuttling: it stays `Blocked` and asks. The rule
+changes the preference only. `AgentMemory::stand_off_id` and `stand_off_tick` remember it
+(`memory_version` 5); it reads the stages of all agents after all are known, so processing
+order does not matter (tests `[stand-off]`, `crowded.shuffled_88_shifted`). What it and the
+squeeze of 4.7 bring is in risk 21.
 
 A `Waiting` order says what it waits for with the same precedence as a `Blocked` one: a
 goal inside a keep-out (`GoalInsideKeepOut`) or a route that cannot be flown
@@ -1083,7 +1163,8 @@ investigate, not a tolerated event: it means an assumption was broken.
 - **Memory.** A plain value: `Memory{}` is reset; copying is save and restore; `operator==`
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
-  `rebase()` transforms together. Sizes at default capacity: 257,072 bytes (1,000 per agent;
+  `rebase()` transforms together. Sizes at default capacity: 261,168 bytes (1,016 per agent;
+  257,072 and 1,000 before the stand-off of section 4.9;
   246,832 and 960 before the fields of section 4.11 were added).
 - **Membership** is the difference between the snapshot and Memory at the tick boundary.
   There is no event API to get out of step with. Join and leave in one tick is a `Moved`
@@ -1397,7 +1478,8 @@ against 150 s. It is out of the others' 30 m neighbour range after about 7 s, so
 does not wait for it. Its berth (−12, 488, −6) lies 12 m *beyond* 101's, which will be holding
 when it arrives: it must go round a parked lane-mate. The side rule gives the outward pass
 to the one that is not holding, and the outward diagonal keeps 12 m or more from 101, 108,
-109 and 113. This berth entry is an explicit regression test: 107 must arrive without
+109 and 113. (As flown since the route round taken berths of section 4.3: it passes under
+the school, 6.5 m clear of the parked 101, and comes up into its berth from below.) This berth entry is an explicit regression test: 107 must arrive without
 reaching `Blocked` and without displacing any holding agent. Comparing its selected speed
 and realised gaps with the A01 baseline is the "what the weakest drone did" evidence.
 
@@ -1595,28 +1677,37 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     target with its present velocity and assumes the arrival brake. An agent whose target
     is about to be moved announces a stop it will not make; the announcement is corrected
     at the next tick, and checks I and F do not depend on it.
-21. **A late member can strand itself inside its own formation.** Found by the benchmark's
+21. **A late member could strand itself inside its own formation.** Found by the benchmark's
     crowded scene ([benchmark.md](benchmark.md), "Failure found"): a School member that
-    arrives after the ranks between it and its berth have filled flies into the back of
-    the parked block at 12 m pitch, stops, blocks a neighbour's berth and stays `Blocked`
-    with `host_assist` until the run ends. Clearance is kept (no gap under 1.86 m in any
-    count flown); it is a liveness failure. On the merged code: 2 of 86 agents in the
-    smallest reproduction found, 6 of 256 in the benchmark case, 9 of 160 at worst; 84, 90
-    and 92 agents arrive. The stranded agent rests in a pocket closed by parked members
-    and by the neighbour it keeps out of its berth; every moving candidate fails check N
-    or costs more than standing; the ladder's sidestep and flip act across a preference
-    that still points through the block, and neither backs out. Its orders did not always
-    say what it waited for; they do now (4.9), which changed one arrival in 256 and not the
-    failure. Flown again after the progress measure of 4.9 changed: 2 of 86 and 2 of 88
-    still stranded, 90 arrive, and 3 of 256 (smallest gap 1.840 m). Flown again after the
-    review fixes: 2 of 86, 3 of 88, none of 90 and 11 of 256 (smallest gap 1.924 m), one
-    of the eleven an ungrouped agent with a fixed destination; the step from 3 to 11 came
-    with the correction of the candidates at the speed cap (section 4.1), see
-    [benchmark.md](benchmark.md). What is missing is a
-    route to a berth round occupied berths: new behaviour,
-    with A01's berthing to keep intact, and not attempted during integration. Until then
-    the remedy is the host's: the agents ask for it (`Blocked`, `host_assist`) and slots
-    are the host's to reassign. **Not fixed.**
+    arrived after the ranks between it and its berth had filled flew into the back of
+    the parked block at 12 m pitch, stopped, blocked a neighbour's berth and stayed `Blocked`
+    with `host_assist` until the run ended. Clearance was kept; it was a liveness failure:
+    2 of 86, 3 of 88 and 11 of 256 agents on the code before the fix, one of the eleven an
+    ungrouped agent with a fixed destination. What was missing was a route to a berth round
+    occupied berths, and a way for two agents that shut each other in to come apart.
+    **Answered, not closed,** by the route of section 4.3, the stand-off and the squeeze
+    (4.9, 4.7) and the second bound of check I (4.7). The scene is chaotic (a millimetre
+    changes who strands), so it was judged over shifts of the start: at 86, 88, 120, 200
+    and 256 agents and eight shifts each, every agent arrives in 38 of 40 flights where it
+    was 4 of 40, and 3 agents strand where it was 138. With 96, 140, 160 and 240 agents
+    added it is 66 of 72 flights and 9 agents (60 and 27 with the route alone); smallest
+    swept gap of any of them 1.510 m against 1 m required. The unshifted flights at 86, 88,
+    120, 200 and 256 all arrive in full. The table is in
+    [benchmark.md](benchmark.md#failure-found-agents-stranded-inside-their-own-formation).
+    A02's weak member, the one case of it in the acceptance flights, is led under the
+    school and up into its berth (101.1 s; it took 97.9 s past the parked 101).
+    **What remains.** The route is a preference laid on where owners are *now*; it does not
+    schedule them. An agent that enters a block while it fills can still end shut in between
+    berths that are held, and a holder does not move for it. It stops, keeps its clearance,
+    and reports `Blocked` with `host_assist` and the agent in its way, as did all nine. A
+    berth that is enclosed on every side cannot be reached by any route either. For both the
+    remedy is the host's, and it is flown: `fwhost::BerthExchange` (`host/`, `reassign.h`)
+    gives the blocked agent the berth of the holder in its way and sends that holder on
+    toward the berth that could not be reached, handing on along the line. With it every
+    agent of the six flights that still strand arrives (tests `crowded.honest_*`,
+    `crowded.exchange_*` and `tests/test_berth_route.cpp`). Letting a holder give up its
+    berth by itself would do the same inside the library; that is a decision about who owns
+    a berth, which is the host's, and was not taken here.
 
 22. **Giving way is local, and for one track at a time** (section 4.12). The stand-off is
     the nearest point clear of the track of the body that arrives first. It may lie in the
@@ -1695,8 +1786,9 @@ and changed only by agreement.
 | route | `route.cpp` | — |
 | flock | `flock.cpp` | hashing |
 | detour | `detour.cpp` | route, hashing |
+| berth | `berth.cpp` | arrival, detour (`segment_blocked`), progress (`backing_out`), select (`required_gap`) |
 | giveway | `giveway.cpp` | arrival, hashing, select (`required_gap`) |
-| preferred | `preferred.cpp` | arrival, route, flock, detour, progress, hashing |
+| preferred | `preferred.cpp` | arrival, route, flock, detour, berth, progress, hashing |
 | candidates | `candidates.cpp` | limits, path (in-flight schedule), detour (tangent), hashing |
 | select | `select.cpp` | candidates, path, sweep, sides |
 | progress | `progress.cpp` | sides, arrival |
@@ -1844,6 +1936,8 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 | The stop that is the closer call (check F, 4.7) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged) |
 | After the merge: one translation unit; a stalled order names what its preference ran into (4.9) | as above, figure for figure | | | | | | `0f2ac60d42fd12a9` / `71a8370601975698` (unchanged: A01 has no stalled tick) |
 | A moved target starts a new progress record (4.9) | as above, figure for figure | | | | | | `8932221f9d40bbc9` / `b7e091b62108c326` (Memory gained `last_remaining`, and it is hashed; the orders are the same, tick for tick) |
+| Round taken berths (4.3) | as above, figure for figure | | | | | | `9738bdc77ce8885b` / `637dba8a2e9babf3` (Memory gained `berth_blocked`, `berth_direction` and `berth_extra`, and they are hashed; no line to a berth is closed in A01 and the orders are the same, tick for tick) |
+| Stand-off, squeeze and `projected_gap` (4.7, 4.9) | as above, figure for figure | | | | | | `faa20218476ba12d` / `4e4dbec2a8bac60e` (Memory gained `stand_off_id` and `stand_off_tick`, and they are hashed; nobody stalls in A01 and the orders are the same, tick for tick) |
 
 **A late intruder** (section 9, "Other schedules"; tests `[crossing]`). Found by flying the
 crossing with the intruder's schedule shifted, not by A01: at +2.5 s to +6 s agent 106
@@ -1991,7 +2085,7 @@ for figure: the JetSelect flight follows the reference flight, whichever core fl
 | Impulse, propellant, all bodies | 5.076e+06 N s, 1208.52 kg | 5.103e+06 N s, 1215.04 kg | | 5.082e+06 N s, 1209.92 kg; 5.088e+06 N s, 1211.40 kg |
 | `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | | 0, 0, 0; 0, 0, 0 |
 | Status counts | valid 32,940 | valid 32,940 | | valid 32,940; the same |
-| State hash | `6b0c6673bd557f18` | `8bc71ac2160b5721` | | `b122aa4a3ca87925`; `38002d21c670b597` |
+| State hash | `25e83424b5334d52` | `855df5518b39f1fa` | | `b122aa4a3ca87925`; `38002d21c670b597` |
 
 The nominal intruder would have hit the JetSelect baseline (gap -1.131 m at agent 106;
 -0.750 m in the first flights), so the nominal crossing run is the avoidance run and no
@@ -2014,7 +2108,8 @@ Diagnostic flights, not acceptance runs (`--thrust-factor`, `--true-mass-factor`
 says so on its second line), flown to see the tracking and saturation paths do something.
 Each is `--crossing --shift auto`; the ranges are over its two or three runs. Re-flown on
 the merged code; the outcomes (which pass, which fail and why) are those of the first
-flights, the figures moved.
+flights, the figures moved. The last row alone was flown again with the route round taken
+berths (4.3).
 
 | Drone | Result | Last arrival | Smallest gap, to intruder | Realised peak | Saturated ticks | Library statuses other than `Valid` |
 |---|---|---|---|---|---|---|
@@ -2025,7 +2120,7 @@ flights, the figures moved.
 | mass x 0.85 | **FAIL** `[limits]` | 54.950 s | 3.120 m, 4.617 m | 2.1176 m/s² | 0 | none |
 | thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.300 s | 3.030 m, 4.461 m | 1.8000 m/s² | 102 to 108 | `LimitedAuthority` 21 to 22, `UnavoidableConflict` 109 to 114 |
 | thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 59.467 s, 58.467 s, 59.400 s | 2.969 m, 4.487 m | 1.8000 m/s² | 375 to 399 | `LimitedAuthority` 95 to 100, `UnavoidableConflict` 155 to 174 |
-| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 29, 29 and 30 of 30 by 90 s (the third at 89.150 s) | 2.024 m, 3.775 m | 1.7919 m/s² | 4,712 to 4,763 | `LimitedAuthority` 1,290 to 1,314, `UnavoidableConflict` 1,539 to 1,594, `Waiting` 25 to 207 |
+| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28 of 30 by 90 s in all three (the other two within 0.31 m, settling) | 3.055 m, 3.637 m | 1.7006 m/s² | 4,457 to 4,662 | `LimitedAuthority` 1,211 to 1,252, `UnavoidableConflict` 1,632 to 1,701, `Waiting` 12 to 41 |
 
 The two weakest rows were flown again at the end of the review fixes and are as they fly now
 (the others were re-flown too and had not moved). Before the fixes that followed the first
@@ -2052,13 +2147,15 @@ to 4,905 saturated ticks, `UnavoidableConflict` 1,629 to 1,717.
   single Hold had been issued. In the nominal one of the first flights, traced, all 30
   agents were then 0.57 m to 0.71 m from their berths on Velocity orders, `Waiting` (the
   farthest three with reason "stalled"); the merged code was not traced again.
-- *Weak jets* are reported: the pilot's own shortfall test counts 102 to 4,763 saturated
+- *Weak jets* are reported: the pilot's own shortfall test counts 102 to 4,662 saturated
   ticks, the library answers with `LimitedAuthority`, and the school still arrives with
   clearance down to thrust x 0.15. At x 0.1 `Ability` promises 2 m/s² to a body that has
-  0.75 to 1.31; in the baseline and the nominal crossing one agent (104) is at rest 19.3 m
-  from its berth when the run ends at 90 s, `Waiting` with reason "stalled" since 80.6 s
-  (the run ends before the ladder reaches `Blocked`), and in the shifted crossing all 30 are in at 89.150 s, with no clearance
-  failure (2.02 m). (As first re-flown: agents 124 and 130 still moving 6.3 m and 1.3 m
+  0.75 to 1.31; in all three runs 28 of 30 have completed their hold when the run ends at
+  90 s and the rearmost two (123, 124) are 0.12 m to 0.31 m from their berths, still
+  settling, with no clearance failure (3.055 m). (Before the route round taken berths of
+  4.3: in the baseline and the nominal crossing agent 104 was at rest 19.3 m from its berth
+  at 90 s, `Waiting` with reason "stalled" since 80.6 s, and in the shifted crossing all 30
+  were in at 89.150 s, smallest gap 2.02 m.) (As first re-flown: agents 124 and 130 still moving 6.3 m and 1.3 m
   out, and four agents 0.11 m to 0.17 m out in the shifted crossing.) Assumption 3 of section 5 (a truthful `Ability`) is what the three
   weak-jet rows violate, by design.
 - *A derating is now also said to the neighbours.* The three weak-jet rows are from the
@@ -2100,28 +2197,29 @@ once (4.9). Nothing else in the core changed.
 *A02, agent 107 at 0.5 m/s², 150 s deadline.* Four flights: A01 and A02, each without and
 with the crossing (nominal schedule; swept through the A02 baseline it comes to −1.048 m of
 agent 106 at 33.6 s, so the school has to avoid it), and a fifth with the intruder's
-schedule moved by 32.667 s to be abeam of agent 107.
+schedule moved by 32.400 s to be abeam of agent 107.
 
 | Agent 107 | full ability (A01) | limited (A02) |
 |---|---|---|
 | Selected cruise speed, largest | 13.300 m/s | 7.746 m/s |
-| Realised peak / mean moving speed | 13.226 / 9.760 m/s | 7.745 / 5.420 m/s |
+| Realised peak / mean moving speed | 13.226 / 9.760 m/s | 7.745 / 5.304 m/s |
 | Realised peak acceleration | 1.800 m/s² | 0.450 m/s² |
-| Last at 98 % of its peak speed | 35.6 s, 87.2 m from its berth | 61.2 s, 104.4 m from its berth |
-| Arrival (hold complete) | 53.967 s | 97.900 s |
+| Last at 98 % of its peak speed | 35.6 s, 87.2 m from its berth | 62.75 s, 95.7 m from its berth |
+| Arrival (hold complete) | 53.967 s | 101.117 s |
 | Latest arrival of the other 29 | 54.883 s | 56.183 s |
-| Furthest behind the school's median distance to go | 0 m | 222.7 m |
-| Path length | 506.4 m | 517.9 m |
+| Furthest behind the school's median distance to go | 0 m | 225.6 m |
+| Path length | 506.4 m | 523.9 m |
 | Its smallest swept gap | 3.264 m (agent 113) | 3.188 m (agent 101, t = 5.1 s) |
 
-School minimum swept gap 3.106 m (agents 106 and 112, 23.75 s) and 4.242 m to the obstacle
-in every A02 flight; 4.746 m to the intruder (agent 111) in the crossing; all 58,740 orders
+School minimum swept gap 3.106 m (agents 106 and 112, 23.75 s) and 4.241 m to the obstacle
+in every A02 flight; 4.746 m to the intruder (agent 111) in the crossing; all 60,690 orders
 of each flight `Valid`; no tier 3 or 4 decision; no agent that had arrived moved more than
-0.054 m from its berth afterwards; state hashes `7a9685b687aed5c9` (baseline) and
-`965710f620a62f2b` (crossing). The prediction of section 10 was 93 s; it took 97.9 s. Baseline
+0.053 m from its berth afterwards; state hashes `20a78249687f39e9` (baseline) and
+`ce0e5b6af1318ef1` (crossing). The prediction of section 10 was 93 s; it took 97.9 s flying past the parked 101 and takes
+101.1 s since it is led round the taken berths and up into its own from below (4.3). Baseline
 and crossing give agent 107 the same path to the millimetre: by the time it reaches the
 intruder's track the intruder is long gone. With the schedule moved to meet it the intruder
-passes 4.709 m from agent 107, which is where its track lies from that agent's path, and
+passes 19.031 m from agent 107, which is where its track lies from that agent's path, and
 the agent does not have to deviate. **The fixture's crossing therefore tests the school
 with a weak member in it, not the weak member's own avoidance of the vessel**; the track
 was not moved to make it one. The other 29 arrive 1.3 s later than in A01 (101, the berth
@@ -2131,12 +2229,12 @@ neighbour 107 has to go round, is the last of them).
 
 | Scene | min swept gap | at | arrived (both, or the one controlled) | state hash |
 |---|---|---|---|---|
-| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `5a185f79bba55bff` |
-| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `f51510d387d26323` |
-| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `a79690e670643686` |
-| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `0d16ad4895b5e0cf` |
-| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `8a9e351fb3d432fc` |
-| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `4ad50f445601d0a7` |
+| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `31b01da0087fd899` |
+| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `ae5c54a79dfda326` |
+| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `2d8a3147d0d891e7` |
+| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `376d8f24a243b9dc` |
+| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `e6bb358c555a6c8f` |
+| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `66edf6cf9e8959ad` |
 
 An agent alone flies the leg in 27.767 s, so the encounter costs 0.13 s at most. Every scene
 is flown twice and once with the input arrays shuffled every tick: state hashes at every
@@ -2180,7 +2278,7 @@ formation. 120 s, 12 agents, 2,400 coordination ticks, none rejected.
 | Arrival | 12 of 12 on their final stations, the last (an escort recalled at 65 s) at 99.4 s |
 | Moving home | all six on station at the end (errors below 1e-4 m), at 6.000 m/s in the reference frame, `Hold` anchored to contact 900 with target and rest velocity the leader's |
 | Status | 28,785 `Valid`, 15 `LimitedAuthority`; no `Waiting`, `Blocked` or conflict |
-| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `f7a01896c08a6e2d`) |
+| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `736057fd33add657`) |
 
 Notes. `Ability::max_speed` is a cap relative to the rest velocity (`snapshot.h`): the
 15.26 m/s in the reference frame is agent 202 on its way to a target that is itself under
@@ -2193,7 +2291,7 @@ motion the library may take as certain. Not flown: a `Traffic`-kind or agent lea
 rotating frame, slotless escorts, a track without a body.
 
 *A05*, on the A01 baseline (3,294 physics ticks, 1,098 coordination ticks, hash
-`8932221f9d40bbc9`).
+`faa20218476ba12d`).
 
 | Check | Result |
 |---|---|
@@ -2224,7 +2322,7 @@ reproduced on the merged code before it was judged.
 | Unreal boundary | The core does not compile as one translation unit (UnrealBuildTool's default) | **Bug, fixed.** Three helper names were defined in two unnamed namespaces each. Defined once now; `flightweave_unity_check` compiles the merged core under the strict flags with both compilers |
 | Unreal boundary | Two tests keep a `Memory` (a quarter megabyte) on the stack | **Fixed** (tests only). Largest test frame now 3 kB |
 | Unreal boundary | A core test fails on wall time (0.7 s for about 35,000 sweeps) | **Fixed** (test only). 0.30 s was measured in a sanitised Debug build; the ceiling is 20 s, a guard against a refinement that runs away, and the time is still printed |
-| Benchmark | A late School member strands itself inside its own formation (86 agents and more) | **Real, not fixed: risk 21.** A liveness failure with clearance kept. What it needs is a route round occupied berths, which is new behaviour, not a correction; not attempted during integration |
+| Benchmark | A late School member strands itself inside its own formation (86 agents and more) | **Real; answered after integration, not closed: risk 21.** A liveness failure with clearance kept. What it needed was a route round occupied berths (4.3) and a stand-off (4.9). Over eight shifts at 86, 88, 120, 200 and 256 agents every agent arrives in 38 of 40 flights (4 of 40 before). What still strands is shut in between held berths, says so, and the host's exchange of berths, flown, brings it home |
 | Benchmark | The 2 ms p95 target is missed at 84 agents; cost grows with n² even when nothing interacts | **Real, not a defect of behaviour: risk 2.** A provisional target, missed and reported; nothing was optimised. The candidates are in [benchmark.md](benchmark.md) |
 | JetSelect example | A body that realises 62.5 % of the ordered acceleration (mass x 1.6) is not reported as `LimitedAuthority` | **As designed.** The threshold is 60 % (4.11) and the body is not the one `Ability` describes (assumption 3). Clearance held; the approach to the berths was slow and `Waiting`. Not changed: a threshold nearer 1 would trade this for false reports during ordinary transients, and it was not tuned on one diagnostic flight |
 | JetSelect example | A body lighter than jetselect is told over-delivers and breaks the scene's acceleration limit (mass x 0.85) | **Not the library's to fix.** `step()` orders 1.8 m/s² and the body does 2.12; the pilot and the host own what the body realises. The library has no rule for over-delivery and none was added |

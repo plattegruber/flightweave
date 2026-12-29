@@ -108,6 +108,8 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
 //          2 * share * max(0, m^2 - m0^2) / (1 + t_N / 2)
 //          m  = max(0, comfort_gap - min(gap_N + 2 sweep tolerances, gap now)) / comfort_margin
 //          m0 = max(0, comfort_gap - gap now) / comfort_margin
+//   For an agent that squeezes (Preference::squeeze) select() leaves other agents out of
+//   the sum; evaluate() never does.
 //   Only the gap a candidate loses is charged. The gap a pair has now is the same for every
 //   candidate; charged in full, it cost most (no discount, t_N = 0) for the candidates that
 //   open the gap at once and least for those that close further and later.
