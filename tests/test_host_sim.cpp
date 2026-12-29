@@ -177,6 +177,23 @@ private:
     std::vector<flightweave::Guidance> orders_;
 };
 
+// The stand-in's orders, with a Memory hash the test chooses: what a coordinator whose Memory
+// alone differs looks like to the host.
+class ClaimsMemory final : public Coordinator {
+public:
+    explicit ClaimsMemory(std::uint64_t hash) : hash_(hash) {}
+    const char* name() const override { return "claims memory"; }
+    TickOutput step(const flightweave::Snapshot& world) override { return inner_.step(world); }
+    std::vector<std::byte> save() const override { return inner_.save(); }
+    bool restore(std::span<const std::byte> state) override { return inner_.restore(state); }
+    std::uint64_t state_hash() const override { return hash_; }
+    void set(std::uint64_t hash) { hash_ = hash; }
+
+private:
+    StandinCoordinator inner_;
+    std::uint64_t hash_;
+};
+
 }  // namespace
 
 TEST_CASE("host sim: two agents on clear lanes reach and hold their finishes", "[host][sim]") {
@@ -361,6 +378,54 @@ TEST_CASE("host sim: state hashes tell different runs apart", "[host][sim]") {
     // The start is identical; the first differing order is issued at tick 0 and has moved
     // the bodies apart one physics step later.
     CHECK(d.tick == 1u);
+}
+
+TEST_CASE("host sim: the state hash covers the coordinator's Memory", "[host][sim]") {
+    // Every determinism statement of the acceptance run compares this hash. Bodies and
+    // orders in force are not the whole state: a coordinator whose Memory differs while its
+    // orders so far agree is a different state, and the hash has to say so.
+    const Scenario s = two_lanes();
+    ClaimsMemory same_coordinator(0x1234u);
+    ClaimsMemory a_coordinator(0x1234u);
+    ClaimsMemory b_coordinator(0x1235u);
+    Simulator same(s, same_coordinator, host_only());
+    Simulator a(s, a_coordinator, host_only());
+    Simulator b(s, b_coordinator, host_only());
+    same.run();
+    a.run();
+    b.run();
+
+    // Same orders, same bodies, in every frame.
+    REQUIRE(a.recording().frames.size() == b.recording().frames.size());
+    REQUIRE(a.recording().frames.size() > 1);
+    for (std::size_t f = 0; f < a.recording().frames.size(); ++f) {
+        const Frame& fa = a.recording().frames[f];
+        const Frame& fb = b.recording().frames[f];
+        REQUIRE(fa.agents.size() == fb.agents.size());
+        for (std::size_t i = 0; i < fa.agents.size(); ++i) {
+            REQUIRE(fa.agents[i].position == fb.agents[i].position);
+            REQUIRE(fa.agents[i].velocity == fb.agents[i].velocity);
+        }
+    }
+
+    CHECK(a.state_hash() == same.state_hash());
+    CHECK(a.state_hash() != b.state_hash());
+    CHECK_FALSE(first_divergence(a.recording(), same.recording()).diverged);
+    // The Memory differs from the first frame on, and that is where the divergence is found.
+    const Divergence d = first_divergence(a.recording(), b.recording());
+    CHECK(d.diverged);
+    CHECK(d.tick == 0u);
+
+    // A Memory that changes at a later tick, with nothing else changing, shows from there.
+    ClaimsMemory late_coordinator(0x1234u);
+    Simulator late(s, late_coordinator, host_only());
+    for (int i = 0; i < 40; ++i) REQUIRE(late.step());
+    late_coordinator.set(0x9999u);
+    late.run();
+    const Divergence later = first_divergence(a.recording(), late.recording());
+    CHECK(later.diverged);
+    CHECK(later.tick > 0u);
+    CHECK(later.tick <= 41u);
 }
 
 TEST_CASE("host sim: save, restore and replay give identical hashes", "[host][sim]") {
