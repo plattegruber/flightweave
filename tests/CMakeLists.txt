@@ -67,6 +67,38 @@ if(TARGET flightweave_host)
   set_tests_properties(no_allocation.step_school PROPERTIES TIMEOUT 600)
 endif()
 
+# The crowded benchmark scenes, flown and judged (crowded_flight.cpp): every agent arrives and
+# holds, and the swept clearance is kept. 86 and 88 are the counts at which late members
+# used to strand in front of a school whose berths were taken. The larger scenes take longer
+# and carry the label "slow" (ctest -LE slow leaves them out). At 140 a pair still ends in a
+# pocket of the school: there the run must say so (Blocked, host_assist), and the host's
+# remedy, handing the berths on, must bring everyone home.
+if(TARGET flightweave_host)
+  add_executable(flightweave_crowded_flight crowded_flight.cpp
+    ${PROJECT_SOURCE_DIR}/bench/scenarios.cpp)
+  target_include_directories(flightweave_crowded_flight PRIVATE ${PROJECT_SOURCE_DIR}/bench)
+  target_link_libraries(flightweave_crowded_flight PRIVATE flightweave_host flightweave_warnings)
+  if(MSVC)
+    target_compile_options(flightweave_crowded_flight PRIVATE /EHsc)
+  endif()
+  foreach(count 86 88)
+    add_test(NAME crowded.arrives_${count} COMMAND flightweave_crowded_flight ${count})
+    set_tests_properties(crowded.arrives_${count} PROPERTIES LABELS crowded TIMEOUT 600)
+  endforeach()
+  # Order independence where the route round taken berths is at work: the same flight with
+  # the snapshot arrays shuffled every tick.
+  add_test(NAME crowded.shuffled_88 COMMAND flightweave_crowded_flight 88 --shuffle)
+  set_tests_properties(crowded.shuffled_88 PROPERTIES LABELS crowded TIMEOUT 900)
+  foreach(count 120 200 256)
+    add_test(NAME crowded.arrives_${count} COMMAND flightweave_crowded_flight ${count})
+    set_tests_properties(crowded.arrives_${count} PROPERTIES LABELS "crowded;slow" TIMEOUT 1800)
+  endforeach()
+  add_test(NAME crowded.honest_140 COMMAND flightweave_crowded_flight 140 --honest)
+  add_test(NAME crowded.exchange_140 COMMAND flightweave_crowded_flight 140 --exchange)
+  set_tests_properties(crowded.honest_140 crowded.exchange_140 PROPERTIES
+    LABELS "crowded;slow" TIMEOUT 1800)
+endif()
+
 # The JetSelect example has its own test program, built with it
 # (-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON): the drone loader, the rigid-body integration
 # and the pilot. It is the only test code that links jetselect.
