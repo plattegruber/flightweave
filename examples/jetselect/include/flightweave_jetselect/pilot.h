@@ -41,7 +41,8 @@
 // The setpoint s starts at the realised velocity when an order is received and moves toward
 // the reference by at most (limit * dt) per tick, where limit is the smaller of
 // Guidance::acceleration_cap and what Ability allows along that direction; its speed
-// relative to the order's rest velocity stays within Ability::max_speed. jetselect is asked
+// relative to the order's rest velocity stays within Ability::max_speed (a setpoint that starts
+// above it is brought down at that limit, not in one tick). jetselect is asked
 // to have velocity s now and to change it by exactly the setpoint's change over the tick
 // (the feedforward), so a body that is on its setpoint gets force = mass x that change and
 // nothing from jetselect's own velocity loop. For a Velocity order the reference itself

@@ -20,7 +20,9 @@ namespace {
 
 // The acceleration to ask for, cut back to what the order and the body's Ability allow for
 // a body moving at `velocity` (rest velocity `rest`), and so that the speed relative to
-// `rest` stays within Ability::max_speed after `h` seconds. Sets `cut` when it was shortened.
+// `rest` stays within Ability::max_speed after `h` seconds; a setpoint that is already above
+// that speed is brought down to it within the same limits, never raised on the way. Sets
+// `cut` when it was shortened.
 Vec3 limited(Vec3 demand, const Guidance& order, const flightweave::Ability& ability,
              Vec3 velocity, Vec3 rest, double h, bool& cut) {
     Vec3 acceleration = demand;
@@ -39,17 +41,16 @@ Vec3 limited(Vec3 demand, const Guidance& order, const flightweave::Ability& abi
         const Vec3 next = velocity + acceleration * h - rest;
         const double speed = length(next);
         if (speed > max_speed) {
-            // Projecting the new velocity onto the ball never lengthens the change.
+            // Aim at the new velocity taken back onto the ball. From inside the ball that
+            // never lengthens the change; from outside it the whole excess would be asked of
+            // the jets in one tick, so it is shortened to the limits like any other demand.
             Vec3 shortened = (next * (max_speed / speed) + rest - velocity) * (1.0 / h);
             const double m = length(shortened);
             if (m > 0.0) {
                 double limit =
                     fwhost::attainable_acceleration(ability, shortened * (1.0 / m), velocity - rest);
                 if (order.acceleration_cap > 0.0) limit = std::min(limit, order.acceleration_cap);
-                // Only shorten further if that cannot push the speed back out.
-                if (m > limit && length(velocity - rest) <= max_speed) {
-                    shortened = shortened * (limit / m);
-                }
+                if (m > limit) shortened = shortened * (limit / m);
             }
             acceleration = shortened;
             cut = true;

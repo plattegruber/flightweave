@@ -8,6 +8,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -263,6 +264,78 @@ TEST_CASE("host pilot: speed never exceeds max_speed", "[host][pilot]") {
     CHECK(worst.peak_speed <= 14.0 + 1e-9);
     CHECK(worst.peak_speed == Approx(14.0));
     CHECK(worst.peak_acceleration <= 2.0 + 1e-9);
+}
+
+// A body faster than Ability::max_speed relative to the order's rest velocity: what a move to
+// a group on another frame gives, or an over-speed start. The library answers with a Stop
+// order; the pilot used to take the whole excess out in one step (10 m/s to 3 m/s in 1/60 s,
+// 420 m/s^2 against a limit of 2).
+TEST_CASE("host pilot: speed above max_speed is braked off, not written off", "[host][pilot]") {
+    flightweave::Ability ability;
+    ability.max_speed = 3;
+    ability.max_acceleration = 2;
+    ability.max_braking = 2;
+    const auto fly_one = [&](ReferencePilot& pilot, const Guidance& order, BodyState& body,
+                             double seconds) {
+        PilotInput in;
+        in.order = &order;
+        in.coordination_dt = cdt;
+        in.seconds = seconds;
+        in.dt = h;
+        in.ability = ability;
+        return pilot.advance(in, body);
+    };
+
+    SECTION("a Stop order") {
+        BodyState body;
+        body.velocity = {10, 0, 0};
+        Guidance order;
+        order.id = 1;
+        order.kind = OrderKind::Stop;
+        order.status = flightweave::Status::Valid;
+        order.velocity = body.velocity;
+        order.fallback_brake = 1.7;
+        order.acceleration_cap = 1.8;
+        order.speed_cap = 2.85;
+        order.issued_tick = 5;
+        order.valid_until_tick = 5;
+        ReferencePilot pilot;
+        const PilotOutput first = fly_one(pilot, order, body, 0);
+        INFO("velocity after one step " << body.velocity.x << " m/s, realised acceleration "
+                                        << length(first.acceleration));
+        CHECK(length(first.acceleration) <= ability.max_braking + 1e-9);
+        CHECK(length(first.acceleration) <= order.acceleration_cap + 1e-9);
+        CHECK(first.saturated);
+        CHECK(body.velocity.x > 10 - 2 * h - 1e-12);
+
+        // Flown on: never more than the cap, never faster again, and it comes to rest.
+        double peak = length(first.acceleration);
+        double speed = length(body.velocity);
+        for (int k = 1; k < 600; ++k) {
+            const PilotOutput out = fly_one(pilot, order, body, k * h);
+            peak = std::max(peak, length(out.acceleration));
+            CHECK(length(body.velocity) <= speed + 1e-12);
+            speed = length(body.velocity);
+        }
+        CHECK(peak <= order.acceleration_cap + 1e-9);
+        CHECK(speed < 1e-9);
+    }
+    SECTION("a Velocity order across the motion does not raise the speed") {
+        BodyState body;
+        body.velocity = {10, 0, 0};
+        Guidance order = velocity_order(body.velocity, {0, 1.8, 0});
+        order.speed_cap = 10;
+        ReferencePilot pilot;
+        double speed = length(body.velocity);
+        for (int k = 0; k < 3; ++k) {
+            const PilotOutput out = fly_one(pilot, order, body, k * h);
+            CHECK(length(out.acceleration) <= order.acceleration_cap + 1e-9);
+            CHECK(out.saturated);
+            CHECK(length(body.velocity) <= speed + 1e-12);
+            speed = length(body.velocity);
+        }
+        CHECK(speed > 3);  // still above max_speed: it takes 3.9 s to brake off, not a step
+    }
 }
 
 TEST_CASE("host pilot: an expired order becomes its braking branch", "[host][pilot]") {

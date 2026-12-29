@@ -112,8 +112,10 @@ struct ReferencePilotOptions {
 //
 // Whatever the loop asks for, the acceleration magnitude is clamped to what Ability allows
 // in that direction (and to the order's acceleration_cap), and the speed relative to the
-// order's rest velocity never exceeds Ability::max_speed. Velocity only ever changes through
-// that acceleration.
+// order's rest velocity is never taken above Ability::max_speed. A body that is already
+// above it (moved to a group on another frame, or started too fast) is braked toward that
+// speed within the same clamp, never faster on the way, and reported as saturated until it
+// is there. Velocity only ever changes through that acceleration.
 class ReferencePilot final : public Pilot {
 public:
     explicit ReferencePilot(ReferenceFn reference = flightweave::reference,

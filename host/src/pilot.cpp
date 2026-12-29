@@ -167,8 +167,14 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
                 out.saturated = magnitude > limit * (1.0 + 1e-9) + 1e-12;
             }
         }
-        // Speed limit relative to the rest velocity. Projecting the new velocity onto the
-        // ball never lengthens the change, so the acceleration stays inside its clamp.
+        // Speed limit relative to the rest velocity: aim at the new velocity taken back onto
+        // the ball |v - rest| <= max_speed, with no more acceleration than the clamp above
+        // allows in that direction. For a body inside the ball the projection never lengthens
+        // the change and shortening it cannot push the speed back out. A body that is
+        // outside it (moved to a group on a faster frame, or started too fast) cannot be back
+        // within one step: it brakes toward the ball at what it has, its speed never rises
+        // on the way (the aim is inside the ball of its present speed), and every such step
+        // is reported as saturated. The excess is never simply written off.
         const double max_speed = input.ability.max_speed;
         if (max_speed > 0.0) {
             const Vec3 next = v0 + acceleration * h - rest;
@@ -178,12 +184,12 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
                 Vec3 limited = (capped + rest - v0) * (1.0 / h);
                 const double m = length(limited);
                 if (m > 0.0) {
-                    const double limit =
+                    double limit =
                         attainable_acceleration(input.ability, limited * (1.0 / m), v0 - rest);
-                    const double before = length(v0 - rest);
-                    // Only shorten further if that cannot push the speed back out (it cannot
-                    // when the body was inside the ball to begin with).
-                    if (m > limit && before <= max_speed) limited = limited * (limit / m);
+                    if (input.order->acceleration_cap > 0.0) {
+                        limit = std::min(limit, input.order->acceleration_cap);
+                    }
+                    if (m > limit) limited = limited * (limit / m);
                 }
                 acceleration = limited;
                 out.saturated = true;

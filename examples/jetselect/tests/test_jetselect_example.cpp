@@ -336,6 +336,29 @@ TEST_CASE("jetselect example: an order that runs out is braked to its rest veloc
     CHECK(stopping.peak_acceleration == Approx(1.7).epsilon(1e-9));
 }
 
+// The setpoint of a body faster than Ability::max_speed used to be put on the speed limit in
+// one tick (7 m/s of setpoint change in 1/60 s), and jetselect was asked for all of it.
+TEST_CASE("jetselect example: speed above max_speed is braked off within the order's cap",
+          "[jetselect][pilot]") {
+    const std::shared_ptr<const Drone> drone = provided_drone();
+    const auto log = std::make_shared<PilotLog>();
+    JetSelectPilot pilot(drone, log);
+    BodyState body;
+    body.velocity = {0.0, 16.0, 0.0};  // school_ability(): max_speed 14
+    Guidance stop = velocity_order(body.velocity, {});
+    stop.kind = OrderKind::Stop;
+    stop.commit_time = 0;
+    const Flight first = fly(pilot, &stop, body, 1);
+    INFO("velocity after one step " << body.velocity.y << " m/s");
+    CHECK(first.peak_acceleration <= stop.acceleration_cap * (1.0 + 1e-9));
+    CHECK(first.saturated_ticks == 1);
+    const Flight rest = fly(pilot, &stop, body, 59, 1);
+    CHECK(rest.peak_acceleration <= stop.acceleration_cap * (1.0 + 1e-9));
+    CHECK(body.velocity.y > 16.0 - 1.8 - 1e-9);
+    CHECK(body.velocity.y < 16.0 - 1.7 + 1e-9);
+    CHECK(log->thruster_saturated_ticks == 0);
+}
+
 TEST_CASE("jetselect example: what jetselect would do unshaped, and what the pilot asks instead",
           "[jetselect][pilot]") {
     const std::shared_ptr<const Drone> drone = provided_drone();
