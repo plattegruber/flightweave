@@ -42,6 +42,7 @@ build/examples/flightweave_school --crossing --trace out/school.csv
 python3 tools/plot_trace.py out/school.csv out/school.svg
 ```
 
+The example creates `out/` (any missing directory of a file it writes).
 `flightweave_school --help` lists the other cases and options. The run is headless; it prints a
 summary and exits nonzero if an acceptance assertion fails.
 

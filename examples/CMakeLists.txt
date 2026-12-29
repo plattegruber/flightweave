@@ -11,6 +11,21 @@ if(TARGET flightweave_host)
     target_compile_definitions(flightweave_school PRIVATE _CRT_SECURE_NO_WARNINGS)
   endif()
 
+  # A first run in a fresh checkout names a trace in a directory that does not exist yet
+  # (the README's out/school.csv). The example makes the directory.
+  set(fresh_dir ${CMAKE_CURRENT_BINARY_DIR}/fresh-trace)
+  add_test(NAME examples.trace_fresh_directory.clean
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${fresh_dir})
+  add_test(NAME examples.trace_fresh_directory
+    COMMAND flightweave_school --builtin head-on
+            --trace ${fresh_dir}/nested/trace.csv
+            --debug ${fresh_dir}/debug/steps.csv
+            --summary-json ${fresh_dir}/summary/run.json)
+  set_tests_properties(examples.trace_fresh_directory.clean PROPERTIES
+    FIXTURES_SETUP fresh_trace_dir)
+  set_tests_properties(examples.trace_fresh_directory PROPERTIES
+    FIXTURES_REQUIRED fresh_trace_dir)
+
   # The acceptance runs, labelled 'acceptance' (ctest -L acceptance; ctest -LE acceptance
   # leaves them out). They drive the real library, never the stand-in coordinator, and fail
   # when the runner exits non-zero, which it does when any acceptance assertion of any run

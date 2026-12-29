@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -197,6 +198,15 @@ bool parse_arguments(int argc, char** argv, Options& o, std::string& error) {
     return true;
 }
 
+// Makes the directory an output file goes into, so that a first run in a fresh checkout
+// can write out/school.csv. A failure shows up when the file itself cannot be opened.
+void make_parent_directory(const std::string& path) {
+    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    if (parent.empty()) return;
+    std::error_code ignored;
+    std::filesystem::create_directories(parent, ignored);
+}
+
 std::string with_suffix(const std::string& path, const std::string& suffix) {
     if (suffix.empty()) return path;
     const std::size_t slash = path.find_last_of("/\\");
@@ -383,6 +393,7 @@ bool execute(const Scenario& scenario, const Options& o, const std::string& labe
         trace.every = o.trace_every;
         TraceStats stats;
         const std::string path = with_suffix(o.trace_path, suffix);
+        make_parent_directory(path);
         if (write_trace_file(path, scenario, run.recording, run.clearance, trace, &stats)) {
             std::cout << "trace           " << path << " (" << stats.rows << " rows)\n";
         } else {
@@ -392,6 +403,7 @@ bool execute(const Scenario& scenario, const Options& o, const std::string& labe
     }
     if (core != nullptr && !o.debug_path.empty()) {
         const std::string path = with_suffix(o.debug_path, suffix);
+        make_parent_directory(path);
         const double dt = 1.0 / static_cast<double>(scenario.coordination_hz);
         if (write_debug_file(path, core->debug_log(), dt)) {
             std::cout << "debug           " << path << " (" << core->debug_log().size()
@@ -554,6 +566,7 @@ int main(int argc, char** argv) {
     for (const Run& run : runs) passed = passed && run.summary.passed();
 
     if (!o.summary_path.empty()) {
+        make_parent_directory(o.summary_path);
         std::ofstream file(o.summary_path);
         if (!file) {
             std::cerr << "error: cannot write " << o.summary_path << "\n";
