@@ -111,9 +111,9 @@ A Visual Studio, Xcode or Ninja Multi-Config build tree holds several configurat
 binaries are one directory further down: `build\examples\Release\flightweave_school.exe` where
 these pages write `build/examples/flightweave_school`. The Windows commands were not run here
 (there is no Windows machine behind these pages; CI runs them on windows-2022). The same three
-lines were run here with `-G "Ninja Multi-Config"` on Linux: 379 of 379 pass.
+lines were run here with `-G "Ninja Multi-Config"` on Linux: 398 of 398 pass.
 
-379 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+398 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out). CMake 3.21 or newer. The tests use Catch2: an installed copy,
 or a download of v3.16.1 at configure time (`-DFLIGHTWEAVE_CATCH2_URL=file:///path/to/v3.16.1.tar.gz`
 takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
