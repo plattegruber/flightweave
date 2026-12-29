@@ -696,10 +696,53 @@ TEST_CASE("host acceptance: each assertion fails when it should", "[host][accept
         const Summary summary = evaluate(strict, good, check_clearance(strict, good));
         CHECK(summary.arrived == 1u);
     }
-    SECTION("not held at the end") {
+    // The run ends when the last agent has held for the two seconds; the other one was
+    // there earlier. `late` is the one whose hold ends with the recording.
+    const Summary whole = evaluate(s, good, check_clearance(s, good));
+    REQUIRE(whole.arrived == 2u);
+    REQUIRE(s.finish.hold == 2.0);
+    const std::size_t late = whole.agents[0].arrival_time > whole.agents[1].arrival_time ? 0 : 1;
+    REQUIRE(whole.agents[late].arrival_time == Approx(good.frames.back().time).margin(1e-9));
+    REQUIRE(whole.agents[1 - late].arrival_time < good.frames.back().time - 1.0);
+
+    SECTION("not there at the end") {
+        // 3.3 s short: the recording ends before the late agent is inside the tolerances at
+        // all. This says nothing about the length of the hold; the next two sections do.
         Recording cut = good;
-        cut.frames.resize(cut.frames.size() - 200);  // stops before the hold is complete
+        cut.frames.resize(cut.frames.size() - 200);
+        const Summary summary = evaluate(s, cut, check_clearance(s, cut));
         CHECK(failed(s, cut, "arrival"));
+        const AgentOutcome& a = summary.agents[late];
+        CHECK_FALSE(a.arrived);
+        CHECK((a.final_distance > s.finish.position_tolerance ||
+               a.final_speed >= s.finish.speed_tolerance));
+    }
+    SECTION("there, but not for the whole hold") {
+        // The brief asks for "the same final two seconds". One second short of the end the
+        // late agent is inside both tolerances and has been for a second: not arrived.
+        Recording cut = good;
+        cut.frames.resize(cut.frames.size() - 60);
+        const Summary summary = evaluate(s, cut, check_clearance(s, cut));
+        CHECK(failed(s, cut, "arrival"));
+        const AgentOutcome& a = summary.agents[late];
+        CHECK_FALSE(a.arrived);
+        CHECK(a.final_distance <= s.finish.position_tolerance);
+        CHECK(a.final_speed < s.finish.speed_tolerance);
+        // The other one had held its two seconds by then and still counts.
+        CHECK(summary.agents[1 - late].arrived);
+        CHECK(summary.arrived == 1u);
+    }
+    SECTION("the hold is counted to the tick") {
+        // One frame less than the two seconds is not the two seconds.
+        Recording cut = good;
+        cut.frames.pop_back();
+        const Summary summary = evaluate(s, cut, check_clearance(s, cut));
+        CHECK(failed(s, cut, "arrival"));
+        CHECK_FALSE(summary.agents[late].arrived);
+        CHECK(summary.agents[1 - late].arrived);
+        // And arrival is when the hold was complete, not when the agent came inside.
+        CHECK(summary.agents[1 - late].arrival_time ==
+              Approx(whole.agents[1 - late].arrival_time).margin(1e-9));
     }
     SECTION("drifting off during the final hold") {
         Recording drift = good;
