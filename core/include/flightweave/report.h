@@ -21,7 +21,11 @@ struct Result {
     // --- Rejected ticks. The first problem in canonical order (clock, config, memory,
     // capacity, ids, then agents, groups and contacts by ascending id), what it is about, and
     // how many distinct problems there are in all. validate() lists them. MemoryAliased, which
-    // only step() can see, is named ahead of everything else.
+    // only step() can see, is named ahead of everything else. One exception to the count:
+    // when the Workspace is too small for the snapshot and a kind has more than 1024
+    // entities that are not in ascending id order, step() does not search that kind for
+    // duplicate ids (it sees them only where they are neighbours in the array), so
+    // problem_count can differ from validate()'s. `problem` and `status` are not affected.
     Problem problem = Problem::None;
     Entity offending_kind = Entity::None;
     Id offending_id = no_id;       // for Waypoint and ProxySphere, the array index

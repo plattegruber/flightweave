@@ -48,6 +48,23 @@ namespace flightweave::detail {
 // the library forms stays far inside the double range.
 inline constexpr double max_magnitude = 1e12;
 
+// How much the id and entity passes may cost when there is no order scratch and an array is
+// not in ascending id order.
+//   Exact    by selection, O(n^2), whatever the count: every duplicate id is found and the
+//            reports are in the canonical order. What validate() does.
+//   Bounded  by selection up to bounded_selection_limit entities of a kind. A larger array
+//            is walked once in the order it is given: every entity is still checked, but
+//            two entities that share an id are found (and their reports merged) only where
+//            they are neighbours in the array, and the reports of that kind come in array
+//            order. For step() when the Workspace cannot be laid out: the tick is rejected
+//            for capacity whatever these passes find, capacity precedes them in the
+//            canonical order, so Result::problem is the same; a bad number still makes the
+//            status InvalidInput; only Result::problem_count can come out lower (a
+//            duplicate not seen) or higher (an entity's problems reported once per copy).
+enum class Thoroughness : std::uint8_t { Exact, Bounded };
+// 2 * 1024^2 comparisons at most for a kind: about a millisecond.
+inline constexpr std::size_t bounded_selection_limit = 1024;
+
 // Appends a problem to `out` (keeping the first max_problems) and counts it.
 void report(Validation& out, Problem problem, Entity entity, Id id);
 
@@ -109,9 +126,10 @@ void check_style(const Style& style, Id group, Validation& out);
 // touched. Without scratch, an array that is already in ascending id order costs O(n).
 // Per kind: one DuplicateId per id that occurs more than once, ascending, then one InvalidId
 // if any entity of the kind has no_id (which is never also reported as a duplicate).
+// `thoroughness` bounds the O(n^2) case (see Thoroughness).
 void check_ids(const Snapshot& world, std::span<std::uint32_t> agent_order,
                std::span<std::uint32_t> group_order, std::span<std::uint32_t> contact_order,
-               Validation& out);
+               Validation& out, Thoroughness thoroughness = Thoroughness::Exact);
 
 // What a Workspace must be bound for to step this snapshot from this Memory, as counts:
 // the snapshot's own, except that `agents` is at least previous.agent_count, because every
@@ -135,11 +153,13 @@ void check_storage(const Snapshot& world, const Memory& previous, const Workspac
 // and what step() must reject on (out.problems[0] is the problem a rejected Result names).
 // `scratch` may be null to leave the workspace and output checks out. The order spans are as
 // for check_ids: scratch of exactly the entity count, or empty; with them the entity
-// passes are O(n log n), without them O(n^2) unless the arrays are already in id order.
+// passes are O(n log n), without them O(n^2) unless the arrays are already in id order or
+// `thoroughness` is Bounded, which makes them O(n) beyond bounded_selection_limit entities.
 // MemoryAliased is the one problem this cannot see; step() checks it itself.
 void check_snapshot(const Snapshot& world, const Config& config, const Memory& previous,
                     const Workspace* scratch, std::size_t output_capacity,
                     std::span<std::uint32_t> agent_order, std::span<std::uint32_t> group_order,
-                    std::span<std::uint32_t> contact_order, Validation& out);
+                    std::span<std::uint32_t> contact_order, Validation& out,
+                    Thoroughness thoroughness = Thoroughness::Exact);
 
 }  // namespace flightweave::detail

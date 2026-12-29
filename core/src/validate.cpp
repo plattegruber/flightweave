@@ -119,11 +119,12 @@ constexpr bool before(std::span<const T> items, std::size_t a, std::size_t b) {
 // Calls visit(item) for every item by ascending (id, input index).
 //   - with `order` (one index per item, as order_by_id fills it): in that order;
 //   - else, if the array already is in ascending id order: straight through;
-//   - else by repeated selection of the next smallest, O(n^2) and no memory at all, which
-//     is what validate() without a workspace can afford.
+//   - else, if `by_selection`: by repeated selection of the next smallest, O(n^2) and no
+//     memory at all, which is what validate() without a workspace can afford;
+//   - else in the order of the array, which is not ascending (Thoroughness::Bounded).
 template <class T, class Visit>
 void visit_ascending(std::span<const T> items, std::span<const std::uint32_t> order,
-                     Visit&& visit) {
+                     bool by_selection, Visit&& visit) {
     const std::size_t count = items.size();
     if (count == 0) {
         return;
@@ -140,7 +141,7 @@ void visit_ascending(std::span<const T> items, std::span<const std::uint32_t> or
     for (std::size_t k = 1; k < count && sorted; ++k) {
         sorted = items[k - 1].id <= items[k].id;
     }
-    if (sorted) {
+    if (sorted || !by_selection) {
         for (const T& item : items) {
             visit(item);
         }
@@ -167,12 +168,12 @@ void visit_ascending(std::span<const T> items, std::span<const std::uint32_t> or
 // Entities that share an id (a rejected snapshot) are adjacent in that order; their findings
 // are merged so that the reports stay distinct.
 template <class T, class Check>
-void check_kind(std::span<const T> items, std::span<const std::uint32_t> order, Entity entity,
-                Check&& check, Validation& out) {
+void check_kind(std::span<const T> items, std::span<const std::uint32_t> order,
+                bool by_selection, Entity entity, Check&& check, Validation& out) {
     Findings pending;
     Id pending_id = no_id;
     bool open = false;
-    visit_ascending(items, order, [&](const T& item) {
+    visit_ascending(items, order, by_selection, [&](const T& item) {
         const Findings found = check(item);
         if (open && item.id == pending_id) {
             pending.mask |= found.mask;
@@ -190,10 +191,12 @@ void check_kind(std::span<const T> items, std::span<const std::uint32_t> order, 
     }
 }
 
-// DuplicateId once per repeated id, ascending, then InvalidId once if no_id occurs.
+// DuplicateId once per repeated id, ascending, then InvalidId once if no_id occurs. Without
+// `by_selection` and without an order, equal ids are only found where they are neighbours
+// in the array.
 template <class T>
-void check_kind_ids(std::span<const T> items, std::span<std::uint32_t> order, Entity entity,
-                    Validation& out) {
+void check_kind_ids(std::span<const T> items, std::span<std::uint32_t> order, bool by_selection,
+                    Entity entity, Validation& out) {
     if (order.size() == items.size() && !items.empty()) {
         order_by_id(items, order);
     }
@@ -201,7 +204,8 @@ void check_kind_ids(std::span<const T> items, std::span<std::uint32_t> order, En
     bool have_previous = false;
     bool reported = false;
     bool invalid = false;
-    visit_ascending(items, std::span<const std::uint32_t>{order}, [&](const T& item) {
+    visit_ascending(items, std::span<const std::uint32_t>{order}, by_selection,
+                    [&](const T& item) {
         if (item.id == no_id) {
             invalid = true;
             return;
@@ -220,6 +224,11 @@ void check_kind_ids(std::span<const T> items, std::span<std::uint32_t> order, En
     if (invalid) {
         report(out, Problem::InvalidId, entity, no_id);
     }
+}
+
+// Whether a kind of `count` entities with no order scratch is walked by selection.
+constexpr bool selects(std::size_t count, Thoroughness thoroughness) {
+    return thoroughness == Thoroughness::Exact || count <= bounded_selection_limit;
 }
 
 // --- Clock and Memory -------------------------------------------------------------------
@@ -643,10 +652,13 @@ void check_style(const Style& style, Id group, Validation& out) {
 
 void check_ids(const Snapshot& world, std::span<std::uint32_t> agent_order,
                std::span<std::uint32_t> group_order, std::span<std::uint32_t> contact_order,
-               Validation& out) {
-    check_kind_ids(world.agents, agent_order, Entity::Agent, out);
-    check_kind_ids(world.groups, group_order, Entity::Group, out);
-    check_kind_ids(world.contacts, contact_order, Entity::Contact, out);
+               Validation& out, Thoroughness thoroughness) {
+    check_kind_ids(world.agents, agent_order, selects(world.agents.size(), thoroughness),
+                   Entity::Agent, out);
+    check_kind_ids(world.groups, group_order, selects(world.groups.size(), thoroughness),
+                   Entity::Group, out);
+    check_kind_ids(world.contacts, contact_order,
+                   selects(world.contacts.size(), thoroughness), Entity::Contact, out);
 }
 
 Limits required_limits(const Snapshot& world, const Memory& previous) {
@@ -675,7 +687,8 @@ void check_storage(const Snapshot& world, const Memory& previous, const Workspac
 void check_snapshot(const Snapshot& world, const Config& config, const Memory& previous,
                     const Workspace* scratch, std::size_t output_capacity,
                     std::span<std::uint32_t> agent_order, std::span<std::uint32_t> group_order,
-                    std::span<std::uint32_t> contact_order, Validation& out) {
+                    std::span<std::uint32_t> contact_order, Validation& out,
+                    Thoroughness thoroughness) {
     const double dt = world.clock.dt;
 
     // 1 to 3: clock, config, memory.
@@ -691,18 +704,21 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
     }
 
     // 5: ids. This also puts the canonical order into the scratch spans.
-    check_ids(world, agent_order, group_order, contact_order, out);
+    check_ids(world, agent_order, group_order, contact_order, out, thoroughness);
 
     // 6: entities by ascending id. A span that check_ids could not use is not used here.
     const auto usable = [](std::span<std::uint32_t> order, std::size_t count) {
         return order.size() == count ? std::span<const std::uint32_t>{order}
                                      : std::span<const std::uint32_t>{};
     };
-    check_kind(world.agents, usable(agent_order, world.agents.size()), Entity::Agent,
+    check_kind(world.agents, usable(agent_order, world.agents.size()),
+               selects(world.agents.size(), thoroughness), Entity::Agent,
                [&](const Agent& agent) { return agent_findings(agent, world, dt); }, out);
-    check_kind(world.groups, usable(group_order, world.groups.size()), Entity::Group,
+    check_kind(world.groups, usable(group_order, world.groups.size()),
+               selects(world.groups.size(), thoroughness), Entity::Group,
                [&](const Group& group) { return group_findings(group, world); }, out);
-    check_kind(world.contacts, usable(contact_order, world.contacts.size()), Entity::Contact,
+    check_kind(world.contacts, usable(contact_order, world.contacts.size()),
+               selects(world.contacts.size(), thoroughness), Entity::Contact,
                [&](const Contact& contact) { return contact_findings(contact, world); }, out);
 
     // 7: the shared arrays by index. The id of a report is the index itself.

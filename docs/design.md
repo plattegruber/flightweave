@@ -115,6 +115,15 @@ A rejected tick writes nothing to `output`, assigns `next = previous`, and leave
 workspace reports as they were. `Result` names the first problem in canonical order, its
 entity and id, and the total count; `validate()` lists up to 32.
 
+What a rejection costs: `step()` sorts ids in its workspace, O(n log n). When the workspace
+is too small to be laid out for the snapshot there is nothing to sort in; up to 1024
+entities of a kind are then walked by selection (exact, about a millisecond), and a larger
+array that is not in id order is walked once as given: every entity is checked, duplicate
+ids are seen only between neighbours, so the total count may differ from `validate()`'s
+while the first problem (capacity) and the status do not. Before, that case cost O(n²):
+100,000 agents with descending ids took 99 s to refuse (`tests/test_oversized_snapshot.cpp`).
+`validate()` writes nowhere and still costs O(n²) for an array that is not in id order.
+
 Canonical order: clock, config, memory, capacity (Memory, then workspace and output),
 duplicate and invalid ids, then agents, groups and contacts by ascending id, then waypoints
 and proxy spheres by index. There is one report per distinct (problem, entity, id), and the

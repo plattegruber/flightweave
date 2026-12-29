@@ -112,8 +112,10 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
                                arena.group_order.first(group_count),
                                arena.contact_order.first(contact_count), found);
     } else {
+        // No scratch to sort ids in, and the tick is rejected for capacity already. An
+        // array far beyond the capacity is not paid for with the square of its length.
         detail::check_snapshot(world, config, previous, &scratch, output.size(), {}, {}, {},
-                               found);
+                               found, detail::Thoroughness::Bounded);
     }
     if (aliased || !found.ok() || !laid_out) {
         if (!aliased) {

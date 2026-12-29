@@ -44,6 +44,12 @@ struct Validation {
 
 // Checks the inputs alone: clock against `previous`, every number, id, range and setting.
 // Has no effects.
+//
+// COST. validate() writes nowhere, so it has nothing to sort ids in. A kind (agents, groups,
+// contacts) whose array is in ascending id order costs O(n). One that is not costs O(n^2):
+// negligible for a few hundred entities, about 1 s for 20,000 and 100 s for 100,000. Keep
+// the arrays in id order, or do not call validate() on a large unsorted array where time
+// matters. step() sorts in its Workspace and costs O(n log n) whatever the order.
 FLIGHTWEAVE_API Validation validate(const Snapshot& world, const Config& config,
                                     const Memory& previous);
 
