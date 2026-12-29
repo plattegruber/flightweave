@@ -1608,7 +1608,11 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     that still points through the block, and neither backs out. Its orders did not always
     say what it waited for; they do now (4.9), which changed one arrival in 256 and not the
     failure. Flown again after the progress measure of 4.9 changed: 2 of 86 and 2 of 88
-    still stranded, 90 arrive, and 3 of 256 (smallest gap 1.840 m). What is missing is a
+    still stranded, 90 arrive, and 3 of 256 (smallest gap 1.840 m). Flown again after the
+    review fixes: 2 of 86, 3 of 88, none of 90 and 11 of 256 (smallest gap 1.924 m), one
+    of the eleven an ungrouped agent with a fixed destination; the step from 3 to 11 came
+    with the correction of the candidates at the speed cap (section 4.1), see
+    [benchmark.md](benchmark.md). What is missing is a
     route to a berth round occupied berths: new behaviour,
     with A01's berthing to keep intact, and not attempted during integration. Until then
     the remedy is the host's: the agents ask for it (`Blocked`, `host_assist`) and slots
@@ -2020,8 +2024,14 @@ flights, the figures moved.
 | mass x 1.6 | PASS | 58.717 s, 55.283 s, 55.267 s | 3.146 m, 4.618 m | 1.2456 m/s² | 0 | `Waiting` 964 to 1,544 agent-ticks |
 | mass x 0.85 | **FAIL** `[limits]` | 54.950 s | 3.120 m, 4.617 m | 2.1176 m/s² | 0 | none |
 | thrust caps x 0.2 (1.50 to 2.62 m/s² along the axes) | PASS | 55.300 s | 3.030 m, 4.461 m | 1.8000 m/s² | 102 to 108 | `LimitedAuthority` 21 to 22, `UnavoidableConflict` 109 to 114 |
-| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 59.100 s, 60.117 s, 59.750 s | 3.132 m, 4.399 m | 1.8000 m/s² | 372 to 447 | `LimitedAuthority` 96 to 110, `UnavoidableConflict` 183 to 264, `Waiting` 0 to 8 |
-| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 28, 28 and 26 of 30 by 90 s | 2.244 m, 3.726 m | 1.7926 m/s² | 4,812 to 4,905 | `LimitedAuthority` 1,292 to 1,314, `UnavoidableConflict` 1,629 to 1,717, `Waiting` 331 to 625 |
+| thrust caps x 0.15 (1.13 to 1.97 m/s²) | PASS | 59.467 s, 58.467 s, 59.400 s | 2.969 m, 4.487 m | 1.8000 m/s² | 375 to 399 | `LimitedAuthority` 95 to 100, `UnavoidableConflict` 155 to 174 |
+| thrust caps x 0.1 (0.75 to 1.31 m/s²) | **FAIL** `[arrival]` | 29, 29 and 30 of 30 by 90 s (the third at 89.150 s) | 2.024 m, 3.775 m | 1.7919 m/s² | 4,712 to 4,763 | `LimitedAuthority` 1,290 to 1,314, `UnavoidableConflict` 1,539 to 1,594, `Waiting` 25 to 207 |
+
+The two weakest rows were flown again at the end of the review fixes and are as they fly now
+(the others were re-flown too and had not moved). Before the fixes that followed the first
+re-measurement they read: x 0.15, last arrival 59.100 s to 60.117 s, 3.132 m, 372 to 447
+saturated ticks, `UnavoidableConflict` 183 to 264; x 0.1, 28, 28 and 26 of 30, 2.244 m, 4,812
+to 4,905 saturated ticks, `UnavoidableConflict` 1,629 to 1,717.
 
 - *A wrong mass* is not seen as tracking error (at most 3.7e-4 m and 0.031 m/s in these
   flights), because every order re-bases the reference on the realised velocity. It is
@@ -2042,13 +2052,14 @@ flights, the figures moved.
   single Hold had been issued. In the nominal one of the first flights, traced, all 30
   agents were then 0.57 m to 0.71 m from their berths on Velocity orders, `Waiting` (the
   farthest three with reason "stalled"); the merged code was not traced again.
-- *Weak jets* are reported: the pilot's own shortfall test counts 102 to 4,905 saturated
+- *Weak jets* are reported: the pilot's own shortfall test counts 102 to 4,763 saturated
   ticks, the library answers with `LimitedAuthority`, and the school still arrives with
   clearance down to thrust x 0.15. At x 0.1 `Ability` promises 2 m/s² to a body that has
-  0.75 to 1.31; two agents are still on their way at 90 s in the baseline and the nominal
-  crossing (agents 124 and 130, 6.3 m and 1.3 m from their berths and still moving) and
-  four in the shifted crossing (0.11 m to 0.17 m out at 0.05 m/s), with no clearance
-  failure (2.24 m). Assumption 3 of section 5 (a truthful `Ability`) is what the three
+  0.75 to 1.31; in the baseline and the nominal crossing one agent (104) is at rest 19.3 m
+  from its berth when the run ends at 90 s, `Waiting` with reason "stalled" since 80.6 s
+  (the run ends before the ladder reaches `Blocked`), and in the shifted crossing all 30 are in at 89.150 s, with no clearance
+  failure (2.02 m). (As first re-flown: agents 124 and 130 still moving 6.3 m and 1.3 m
+  out, and four agents 0.11 m to 0.17 m out in the shifted crossing.) Assumption 3 of section 5 (a truthful `Ability`) is what the three
   weak-jet rows violate, by design.
 - *A derating is now also said to the neighbours.* The three weak-jet rows are from the
   library with the plan in Memory limited to the brake the body is believed to have
@@ -2062,8 +2073,8 @@ flights, the figures moved.
   smallest gap of the flight is 3.03 m. That is the invariant doing what it says for a
   body that is weaker than its `Ability`; it is also a quarter of a second of alarm for a
   flight that came to no harm. The pilots were asked for less than they had reported not
-  to have: saturated ticks at x 0.15 fell from 1,734 to 2,079 to 372 to 447, and the last
-  arrival from 64.0 s to 60.1 s. At x 0.2 they rose from 81 to 102 to 108 and the last
+  to have: saturated ticks at x 0.15 fell from 1,734 to 2,079 to 372 to 447 (375 to
+  399 now), and the last arrival from 64.0 s to 60.1 s (59.5 s now). At x 0.2 they rose from 81 to 102 to 108 and the last
   arrival moved from 55.08 s to 55.30 s.
 - jetselect's `Status::Saturated` alone would have reported 19 to 21 of the 102 to 108
   saturated ticks at thrust x 0.2 (section 8).
@@ -2226,6 +2237,9 @@ the process pinned to one core: median 0.55 ms, p95 0.82 ms, p99 0.97 ms, larges
 in the baseline and 0.58 ms, 0.83 ms, 0.93 ms, 1.1 ms in the crossing (GCC 13; Clang 18:
 0.46 ms, 0.72 ms, 0.83 ms in the baseline). Unpinned, beside other work, single ticks of
 1.3 ms to 3.2 ms were seen. Median and p95 were 0.89 ms and 1.11 ms in the first flight;
-nothing was optimised since, the scene is less contested. The runner prints these figures with every
+nothing was optimised since, the scene is less contested. After the review fixes, pinned,
+three runs each: 0.59 ms, 0.87 to 0.89 ms, 1.0 ms, 1.0 to 1.2 ms in the baseline and 0.62 ms,
+0.87 to 0.88 ms, 0.97 ms, 1.1 ms in the crossing (GCC); 0.47 to 0.50 ms and 0.72 to 0.74 ms
+in the baseline with Clang. The runner prints these figures with every
 summary. They are under the provisional 2 ms p95 for this 30-agent scene; at 84 agents the
 target is missed ([benchmark.md](benchmark.md), risk 2).

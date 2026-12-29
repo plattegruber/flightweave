@@ -10,10 +10,11 @@ page in the same commit. The full list of risks, with the flights behind each, i
 
 1. **It has flown one scene per case, with one seed, in one simulator.** Every acceptance case
    passes. None has been flown in a game, and release A has no second scene to compare with.
-2. **A crowded school of 86 or more can leave a few members stranded** short of their berths.
-   They keep their clearance, stop, report `Blocked` and ask for help. Not fixed.
-3. **It is too slow for 84 agents at the provisional target.** 2 ms p95 was the target; 4.0 ms was
-   measured when the agents hardly interact and 15.1 ms when they do.
+2. **A crowded school of 86 or more can leave members stranded** short of their berths: 2 of
+   86, 11 of 256. They keep their clearance, stop, report `Blocked` and ask for help. Not
+   fixed, and at 256 agents worse than before the review fixes (3 then).
+3. **It is too slow for 84 agents at the provisional target.** 2 ms p95 was the target; 4.7 ms was
+   measured when the agents hardly interact and 15.4 ms when they do.
 4. **The safety claim holds among your own drones, not against traffic.** Against anything that
    does not cooperate there is prediction, and a report when prediction fails.
 5. **The library believes what you tell it.** An `Ability` that promises more than the body has,
@@ -136,17 +137,18 @@ desktop core). "Sparse" agents hardly interact; "crowded" ones cross and berth t
 
 | Agents | Sparse, median / p95 | Crowded, median / p95 |
 |---|---|---|
-| 30 | 0.43 / 0.54 ms | 0.55 / 2.71 ms |
-| 84 | 3.16 / 4.01 ms | 5.08 / 15.08 ms |
-| 256 | 30.1 / 38.3 ms | 47.2 / 82.3 ms |
+| 30 | 0.46 / 0.59 ms | 0.58 / 2.76 ms |
+| 84 | 3.38 / 4.67 ms | 5.39 / 15.45 ms |
+| 256 | 32.6 / 44.0 ms | 52.3 / 79.1 ms |
 
-The 30 and 84 rows are the smallest of three repeats per tick; the 256 row is a single run. All
-were measured at the current head while other work ran on the same machine.
-[benchmark.md](benchmark.md) has the full report, with Clang (10 % to 20 % faster), p99, work
-counters and a profile, measured with care on a slightly earlier core.
+Every row is the smallest of three repeats per tick, measured on the present code with nothing
+else running on the machine. [benchmark.md](benchmark.md) has the full report, with Clang (14 %
+to 27 % faster on the median), p99, work counters, and a profile that is from an earlier core.
 
-- **The provisional target, 2 ms p95 at 84 agents, is missed** in both scenes, by a factor of 2
-  and of 7.5. Nothing has been optimised yet.
+- **The provisional target, 2 ms p95 at 84 agents, is missed** in both scenes, by a factor of
+  2.3 and of 7.7. Nothing has been optimised yet.
+- **With GCC it is slower than it was before the review fixes**: 6 % to 15 % on the median for
+  the same number of pair checks (1 % to 3 % with Clang). What caused it was not looked for.
 - **Cost grows with the square of the agent count** even when nobody interacts, because every
   other body is swept for every agent every tick. There is no spatial index.
 - **A large declared uncertainty costs clearance, not time.** `velocity_uncertainty` and
@@ -157,26 +159,37 @@ counters and a profile, measured with care on a slightly earlier core.
   `UnavoidableConflict` on every tick, where with `acceleration_bound` 0 all are `Valid`. That is
   the answer to the number that was declared. Declare what the mover can do.
 - **At 20 Hz one tick is 50 ms.** 256 agents take most of that in the sparse scene, and more than
-  that on many ticks of the crowded one.
+  that on more than half the ticks of the crowded one (median 52 ms with GCC).
 - **No heap allocation**, on the first tick or any later one, in every case measured.
 - **Memory:** 257,072 bytes of `Memory` at the default capacity (you keep two), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
-- The 30-drone school of A01 costs 0.55 ms median, 0.82 ms p95, 1.0 ms at most.
+- The 30-drone school of A01 costs 0.59 ms median, 0.89 ms p95, 1.2 ms at most (GCC; the
+  baseline flight, three runs).
 
 ## Known weak points
 
 **A late member can strand itself inside its own formation.** In the benchmark's crowded scene, a
 school member that arrives after the ranks between it and its berth have filled flies into the
 back of the parked block, stops, and stays `Blocked` with `host_assist` until the run ends.
-Sidestep and flip do not get it out. Measured at the current head:
+Sidestep and flip do not get it out. Measured on the present code
+(`flightweave_benchmark --agents 84,86,88,90,256 --case crowded --repeat 1`, built with
+`-DFLIGHTWEAVE_BUILD_BENCHMARKS=ON`):
 
 | Agents | Arrived | Smallest swept gap |
 |---|---|---|
 | 84 | 84 of 84 | 2.636 m |
 | 86 | 84 of 86 | 2.894 m |
-| 88 | 86 of 88 | 2.448 m |
+| 88 | 85 of 88 | 2.640 m |
 | 90 | 90 of 90 | 2.325 m |
-| 256 | 253 of 256 | 1.840 m |
+| 256 | 245 of 256 | 1.924 m |
+
+Two of these rows got worse during the review fixes: 88 agents stranded 2 and now strand 3,
+and 256 stranded 3 and now strand 11. Both steps came with one commit ("candidates: limit the
+speed first and shorten to the attainable acceleration second"), which corrects the
+accelerations a candidate may use at the speed cap and has nothing to do with berths: who
+strands depends on who is delayed in the crossing, and small changes move that. One of the
+eleven, agent 2124, is not a school member at all: it has a fixed destination and stops 20.6 m
+short of it behind a parked team mate. That case was not traced.
 
 Clearance is kept in every one; this is a liveness failure. What is missing is a route to a berth
 round occupied berths. Until then the remedy is yours: the agents ask for it, and slots are yours
@@ -199,7 +212,32 @@ for a body that turns onto a station at short notice, and for an agent that has 
 at all (nothing to leave). Of two agents on station in groups on different frames, the one
 of lower priority, then lower id, leaves. While an agent gives way its order's
 `target_position` is the stand-off point, not its slot, and its group is not `ready`.
-Flown in single encounters and by a random scene generator only, in no acceptance case.
+Flown in single encounters (`ctest -R "give way"`) and by a random scene generator only, in no
+acceptance case. In 50 generated scenes of a group on station driving through a parked school,
+32 agent-ticks of `UnavoidableConflict` were left (599 before giving way existed) and no loss
+of clearance went unreported (34 before). **The 32 are not explained.** The generator was a
+scratch program and is not in the repository, so that count cannot be reproduced from it.
+
+**A berth close beside an obstacle is reached late, or not at all.** A berth nearer to an
+obstacle's surface than an agent can hold (2 m with the defaults: `min_surface_gap` + margin +
+`tracking_tolerance` + the hold allowance) is never reached; the agent reports
+`GoalInsideKeepOut` and its group `needs_new_route` from the first tick. That is intended. Just
+outside that limit the berth is reached with a wait: flown head-on at an obstacle of radius
+10 m, a berth 2.0 m or 2.1 m clear leaves the agent stalled about 1.5 m short, reporting from
+then on, and berths up to 2.4 m clear cost up to 17 ticks of `Waiting`; flown from behind the
+obstacle, berths 2.3 m to 2.7 m clear cost up to 31 ticks close to the berth, with
+`GoalInsideKeepOut` and `needs_new_route` reported for as long. Give a berth beside a hull
+3 m of surface gap or more. Reproduce with `ctest -R "berths behind an obstacle"` and
+`ctest -R "ready and needs_new_route"` (`tests/test_keepout_report.cpp`); the figures are in
+[design.md](design.md), section 4.3.
+
+**A target that is moved a little is not seen as moved.** A destination, slot or frame that is
+given a new value without a new `Group::revision` starts a new progress record only when what
+is left to fly grows in one tick by more than flying could account for: about 0.5 m for the
+school drone at rest and about 4 m at 12 m/s. A smaller jump keeps the old record. The design
+record reasons that such a jump is flown off before the stall ladder takes its first step; no
+test shows it. Bump the revision when you move a target. The large jumps are flown in
+`ctest -R "retarget"`.
 
 **Giving way to a crossing vessel at the bare gap.** Where the conflict is real, a lone drone
 gives way and waits as close as the required gap allows: 1.25 m, as the design record has it
@@ -227,7 +265,12 @@ room than the comfort distance reports "avoiding an agent" while nothing is in i
 
 **Whole-tick rejection.** One NaN in one track rejects the tick for everyone. Orders in force
 carry the fleet for 0.1 s and then everyone brakes. Validate inputs you do not trust with
-`validate()` and drop the bad entity yourself.
+`validate()` and drop the bad entity yourself. `validate()` compares every pair of ids and so
+costs the square of the entity count; `step()` on a snapshot too large for its workspace does
+not, and for more than 1024 unsorted entities of a kind it sees duplicate ids only between
+neighbours in the array. Its `Result::problem` and status are still right; its
+`Result::problem_count` can then be lower than `validate()`'s
+(`ctest -R "oversized snapshot"`).
 
 **A cruise speed is not a speed limit.** `Style::cruise_speed` and `Waypoint::speed_cap` cap the
 speed an agent prefers. An agent that has to get out of the way may fly up to 95 % of
@@ -248,7 +291,8 @@ lags inside the commit is left to the tracking tolerance.
 A01 was re-flown through JetSelect with the body deliberately different from what `Ability` and
 jetselect were told (`flightweave_school_jetselect --crossing --shift auto` with
 `--true-mass-factor` or `--thrust-factor`). These are diagnostic flights, not acceptance runs.
-The nominal flight arrives at 54.883 s.
+The nominal flight arrives at 54.883 s. All eight were flown again on the present code with
+GCC; each command flies two or three runs and the ranges are over them.
 
 | Body | Result | What happened |
 |---|---|---|
@@ -256,8 +300,8 @@ The nominal flight arrives at 54.883 s.
 | Mass × 1.6 | Pass | The body delivers 1/1.6 = 62.5 % of each ordered acceleration. The threshold for derating is 60 %, so it is **not flagged**. Last arrival at 55.267 s to 58.717 s, with 48 to 77 agent-seconds of `Waiting` |
 | Mass × 0.85 | **Fail** | The lighter body over-delivers: 2.1176 m/s² against the scene's limit of 2. All 30 arrive at 54.950 s and the smallest gap is 3.120 m. The pilot and the host own that limit, not the library |
 | Thrust × 0.2 | Pass | 102 to 108 saturated agent physics ticks, reported; 21 or 22 agent-ticks of `LimitedAuthority`; 109 to 114 agent-ticks of `UnavoidableConflict` with `host_assist` (see below); smallest gap 3.030 m; last arrival at 55.300 s |
-| Thrust × 0.15 | Pass | 372 to 447 saturated ticks; 183 to 264 agent-ticks of `UnavoidableConflict`; last arrival at 59.100 s to 60.117 s; smallest gap 3.132 m |
-| Thrust × 0.1 | **Fail** | 26 or 28 of 30 arrive; in two runs agents 124 and 130 are 6.3 m and 1.3 m from their finish and still moving at the deadline, in the third four agents are within 0.2 m. `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 1629 to 1717 agent-ticks. The smallest gap was 2.244 m |
+| Thrust × 0.15 | Pass | 375 to 399 saturated ticks; 155 to 174 agent-ticks of `UnavoidableConflict`; last arrival at 58.467 s to 59.467 s; smallest gap 2.969 m |
+| Thrust × 0.1 | **Fail** | In two of the three runs 29 of 30 arrive: agent 104 is at rest 19.3 m from its finish when the run ends at 90 s, `Waiting` (stalled behind another agent) since 80.6 s; the run ends before the 15 s that would make it `Blocked`. In the third all 30 are in at 89.150 s. `Ability` is untruthful by construction. `UnavoidableConflict` is reported on 1539 to 1594 agent-ticks. The smallest gap was 2.024 m |
 
 So an honest envelope matters more than a generous one, and under-delivery just above 60 % goes
 unnoticed.
@@ -266,8 +310,10 @@ unnoticed.
 `Ability::authority` is lowered), the brake-out of the plan it is flying is lengthened to match
 on the same tick. In a school at cruise the agent ahead or behind is then no longer clear of it,
 and both report `UnavoidableConflict` / `InvariantLost` with `host_assist` until the spacing has
-opened, about a quarter of a second each time. In the weak-thruster flights above that is every
-`UnavoidableConflict` of the × 0.2 and × 0.15 rows; no clearance was lost in them. Before this
+opened, about a quarter of a second each time. In the weak-thruster flights above that is what
+the `UnavoidableConflict` of the × 0.2 and × 0.15 rows was traced to when the behaviour was
+introduced (the × 0.15 row has moved since and was not traced again); no clearance was lost in
+them. Before this
 was so, those flights reported none, and planned on a brake the body had just been found not to
 have.
 
@@ -284,9 +330,16 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 
 - **Measured here:** GCC 13.3 and Clang 18.1 on Linux x86-64. Both give the same state hashes for
   every acceptance case.
-- **CI:** the library, tests and examples build and pass with GCC, Clang, AppleClang and MSVC,
-  and with Clang's address and undefined-behaviour sanitizers. No number on these pages comes
-  from MSVC or AppleClang.
+- **Also run here:** the whole suite with GCC 13.3 in a Debug build under the address and
+  undefined-behaviour sanitizers, 431 of 431, nothing reported.
+- **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
+  address and undefined-behaviour sanitizers, and passed on all of them before the review that
+  the last forty-odd commits answer. Its result for the code as it is now was not looked at from
+  here. No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
+  in the README was run here.
+- **CMake 3.21,** the declared minimum, was tried by hand: versions 3.21.4, 3.24.3 and 3.28.3
+  configure, and 3.21.4 builds and passes the tests it was run on. The CI job added for 3.21.4
+  was not run when it was written, and its result was not looked at from here.
 - **Unreal:** [unreal/](../unreal/README.md) is a thin example. Its unit, frame and order
   boundary is compiled and tested without the engine. Its subsystem, component, build rules and
   plugin descriptor have never been compiled against Unreal here, and nothing has run in the

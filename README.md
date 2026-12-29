@@ -38,6 +38,8 @@ Release A (free flight and formation) is implemented. Releases B (rendezvous, as
 **Read the [known limitations](docs/limitations.md) before you build on it.** Everything below was
 measured in a simulator, on one scene per case and one seed. It has not flown in a game.
 
+What works:
+
 | | State |
 |---|---|
 | A01, the 30-drone school round an obstacle | **Passes** on realised trajectories, with and without the crossing intruder: 30 of 30 arrive, last at 54.883 s; smallest swept gap 3.105 m, 3.048 m with the intruder; 1 m required |
@@ -46,11 +48,28 @@ measured in a simulator, on one scene per case and one seed. It has not flown in
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| Compound sphere proxies | Implemented and unit-tested. No acceptance flight uses them |
-| Cost of one `step()` | 0.55 ms median for the 30-drone school. The provisional target of 2 ms p95 at 84 agents is **missed** (4.0 ms sparse, 15.1 ms crowded). No allocation |
-| Crowded schools of 86 agents and more | A few late members **do not reach their berths**. Clearance is kept. Not fixed |
-| Compilers | CI builds and tests with GCC, Clang, AppleClang and MSVC, and with Clang's sanitizers. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
-| Unreal | A thin example. Its engine-free boundary is compiled and tested, by GCC and MSVC. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
+| Tests | 431 of 431 pass with every option on, in three builds from scratch: g++ 13.3 Release, clang++ 18.1 Release, and g++ Debug under the address and undefined-behaviour sanitizers. 411 with the default options |
+| No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
+
+What works in tests only, and has not been through an acceptance flight:
+
+| | State |
+|---|---|
+| Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
+| Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
+| Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
+| Compound sphere proxies | Implemented and unit-tested. No whole flight uses them |
+
+What does not work, or is not there:
+
+| | State |
+|---|---|
+| Cost of one `step()` | The provisional target of 2 ms p95 at 84 agents is **missed** (4.7 ms sparse, 15.4 ms crowded, GCC). 0.59 ms median for the 30-drone school. At 256 crowded agents the median tick (52 ms) is longer than the 50 ms period. GCC builds are 6 % to 15 % slower than before the review fixes; not investigated |
+| Crowded schools of 86 agents and more | Late members **do not reach their berths**: 2 of 86, 3 of 88, 11 of 256. Clearance is kept and they ask for help. Not fixed, and worse at 256 than before the review fixes (3) |
+| A hard corridor, a global route, a way to a berth round occupied berths | Not implemented |
+| Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |
+| Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them before the review fixes; its result for the present code was not looked at when these pages were written. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).

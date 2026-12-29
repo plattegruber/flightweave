@@ -96,7 +96,7 @@ the baseline.
 | Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m |
 | Station keeping (Hold) | 0.1379 m | 0.1399 m |
 | Attitude excursion, main engine | 1.006e-16 degrees, 0 N | 1.006e-16 degrees, 0 N |
-| State hash | `cc922b192f6c9e55` | `ae99f635ba844751` |
+| State hash | `6b0c6673bd557f18` | `8bc71ac2160b5721` |
 
 These are the flights of the code as merged (the library's start from rest, its handling of
 `Ability` and of a late crossing vessel changed after this example was first flown; the
@@ -115,10 +115,11 @@ library plans with does not). `--true-mass-factor <f>` scales the real mass and 
 provided one and the runner says so; these are not acceptance runs. They exist to see the
 saturation and tracking records move, and two of them fail honestly: a body 15 % lighter
 than jetselect is told realises 2.1176 m/s² for 1.8 asked and breaks the scene's limit, and
-thrust caps at a tenth leave two to four agents short of their berths at 90 s. With weak
+thrust caps at a tenth leave one agent at rest 19.3 m short of its berth at 90 s in two of
+the three runs. With weak
 jets the library also reports `UnavoidableConflict` whenever a derating lengthens an agent's
-brake-out past its neighbour's in the school (109 to 114 agent-ticks at a fifth, 1,629 to
-1,717 at a tenth); no clearance is lost in those flights. The table is in
+brake-out past its neighbour's in the school (109 to 114 agent-ticks at a fifth, 1,539 to
+1,594 at a tenth); no clearance is lost in those flights. The table is in
 `docs/design.md` section 15.
 
 ## Not here

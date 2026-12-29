@@ -1,8 +1,9 @@
 # Acceptance evidence
 
-What was run, with which command, and what it printed. Every output line on this page is copied
-from a run of the code at the commit that added this page, with g++ 13.3.0, Release, on Linux
-x86-64. clang++ 18.1.3 gives the same state hashes for every case. Wall-clock lines are left out
+What was run, with which command, and what it printed. Every output line on this page was
+compared again, line for line, with a fresh run of the code at the commit that last changed this
+page, with g++ 13.3.0, Release, on Linux x86-64. clang++ 18.1.3 prints the same lines, state
+hashes included, for every case. Wall-clock lines are left out
 because they vary. The cases are those of [brief/Acceptance.md](brief/Acceptance.md).
 
 The verdicts come from the reference host ([host/README.md](../host/README.md)), not from the
@@ -40,16 +41,21 @@ ctest --test-dir build --output-on-failure      # everything
 ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
-Full suite with every option on (JetSelect example and benchmark), no compiler warning with
-either. With the default options it is 411 tests, six of them acceptance flights and 28 the
+Full suite with every option on (JetSelect example and benchmark), no compiler warning in
+any of the three builds. With the default options it is 411 tests, six of them acceptance flights and 28 the
 engine-free tests of the Unreal boundary, which are on by default
 (`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 20 are the 17 tests of the
 JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
-g++ 13.3.0      100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
-clang++ 18.1.3  100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
+g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
+clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
+g++ 13.3.0, Debug, -fsanitize=address,undefined -fno-sanitize-recover=all
+                         100% tests passed, 0 tests failed out of 431   (acceptance: 8 tests)
 ```
+
+Each of the three is a build from scratch in an empty directory. The sanitizer build takes
+about 14 minutes to test (A02 alone four) and reports nothing.
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
 `cmake --build build --config Release` and test with `ctest --test-dir build -C Release`
