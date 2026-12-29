@@ -10,10 +10,18 @@ permissions:
 jobs:
   # The library, the reference host, the examples and every test, the acceptance runs included
   # (ctest label "acceptance"), under the project's strict warning flags.
+  #
+  # Every job of this file that runs the suite runs all of it, the flights of 120 to 256 agents
+  # labelled "slow" included. The sanitizer job does too, and can because it is a Release build
+  # like the others: there the whole suite takes about 15 minutes on four cores (g++ with the
+  # same flags, measured; two flights of 256 agents take ten minutes each), and the slow flights
+  # are the only ones that fill Memory to its capacity. In a Debug build they would take several
+  # times as long: do not turn this into one without `ctest -LE slow`. The limit below leaves
+  # room for a runner at a third of that speed.
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
