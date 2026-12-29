@@ -53,8 +53,8 @@ outcome; the state hash is the same with and without them.
   and from then on is a `Traffic` contact with its present position and velocity, age zero.
 - **Pilot seam.** A `Pilot` advances its own body by one physics step and reports the
   acceleration it realised; the simulator never writes a velocity. The reference pilot is a
-  point mass; a JetSelect pilot integrates thruster forces on a rigid body behind the same
-  call (see `pilot.h`).
+  point mass; the JetSelect pilot of `examples/jetselect/` integrates thruster forces on a
+  rigid body behind the same call (see `pilot.h`, and that directory's README).
 - **Arrival.** An agent has arrived when it ends the run inside the finish tolerances and
   has been inside without a break for the final hold time or longer; its arrival time is
   when that hold completed and must not be later than its deadline. The run ends once every

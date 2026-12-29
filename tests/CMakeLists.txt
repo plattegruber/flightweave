@@ -33,3 +33,19 @@ if(test_sources)
     FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
   catch_discover_tests(flightweave_tests)
 endif()
+
+# The JetSelect example has its own test program, built with it
+# (-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON): the drone loader, the rigid-body integration
+# and the pilot. It is the only test code that links jetselect.
+if(TARGET flightweave_jetselect_host)
+  file(GLOB jetselect_test_sources CONFIGURE_DEPENDS
+    ${PROJECT_SOURCE_DIR}/examples/jetselect/tests/test_*.cpp)
+  if(jetselect_test_sources)
+    add_executable(flightweave_jetselect_tests ${jetselect_test_sources})
+    target_link_libraries(flightweave_jetselect_tests PRIVATE
+      flightweave_jetselect_host flightweave_warnings Catch2::Catch2WithMain)
+    target_compile_definitions(flightweave_jetselect_tests PRIVATE
+      FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
+    catch_discover_tests(flightweave_jetselect_tests)
+  endif()
+endif()

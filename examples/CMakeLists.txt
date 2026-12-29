@@ -44,3 +44,8 @@ if(TARGET flightweave_host)
       PROPERTIES LABELS acceptance TIMEOUT 600)
   endif()
 endif()
+
+# The JetSelect-driven repeat of A01 (rigid bodies, real nozzle forces). Needs jetselect.
+if(FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE AND TARGET flightweave_host AND TARGET jetselect::jetselect)
+  add_subdirectory(jetselect)
+endif()
