@@ -130,8 +130,13 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
         thrust = target.thrust;
         if (thrust && target.has_position) {
             // Station keeping, evaluated at the start of the step against same-instant data.
+            // The point of a Hold is where the control point belongs, so the loop closes on
+            // the control point: its position and its velocity, not the body origin's.
+            const Vec3 arm = flightweave::rotate(body.orientation, order.control_point);
+            const Vec3 point = body.position + arm;
+            const Vec3 point_velocity = v0 + flightweave::cross(body.angular_velocity, arm);
             const double w = options_.hold_frequency;
-            Vec3 closing = (now.position - body.position) * (w / 2.0);
+            Vec3 closing = (now.position - point) * (w / 2.0);
             double closing_cap = order.speed_cap > 0.0 ? order.speed_cap : flightweave::infinity;
             if (order.velocity_tolerance > 0.0) {
                 closing_cap =
@@ -139,8 +144,8 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
             }
             const double closing_speed = length(closing);
             if (closing_speed > closing_cap) closing = closing * (closing_cap / closing_speed);
-            demand = now.acceleration + (now.velocity + closing - v0) * (2.0 * w);
-            out.tracking_error = length(now.position - body.position);
+            demand = now.acceleration + (now.velocity + closing - point_velocity) * (2.0 * w);
+            out.tracking_error = length(now.position - point);
         } else if (thrust) {
             const double gain =
                 options_.velocity_gain > 0.0 ? std::min(options_.velocity_gain, 1.0 / h) : 1.0 / h;

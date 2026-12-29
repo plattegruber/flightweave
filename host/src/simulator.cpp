@@ -337,7 +337,10 @@ void Simulator::coordinate() {
             if (saturated_since_coordination_[i] != 0) {
                 fb.status = flightweave::PilotStatus::Saturated;
             } else if (orders_[i].kind == flightweave::OrderKind::Hold &&
-                       length(orders_[i].target_position - bodies_[i].position) <=
+                       length(orders_[i].target_position -
+                              flightweave::point_position(bodies_[i].position,
+                                                          bodies_[i].orientation,
+                                                          orders_[i].control_point)) <=
                            orders_[i].position_tolerance) {
                 fb.status = flightweave::PilotStatus::Arrived;
             } else {

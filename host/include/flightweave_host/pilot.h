@@ -54,7 +54,7 @@ struct PilotOutput {
     // own velocity when there was nothing to track).
     Vec3 reference_velocity{};
     // m: distance between the body and the reference motion integrated from the moment the
-    // order was received (for a Hold, from the point to keep).
+    // order was received (for a Hold, between the control point and the point to keep).
     double tracking_error = 0;
 };
 
@@ -109,6 +109,10 @@ struct ReferencePilotOptions {
 //                           velocity loop.
 //   Hold                    a_ref + 2 w (v_ref + sat(w/2 * position error) - v): critically
 //                           damped at natural frequency w, with a bounded closing speed.
+//                           Position and velocity are those of the control point,
+//                           position + R * Guidance::control_point, which is what the point
+//                           of a Hold is for; the pilot translates the body and leaves its
+//                           attitude alone.
 //
 // Whatever the loop asks for, the acceleration magnitude is clamped to what Ability allows
 // in that direction (and to the order's acceleration_cap), and the speed relative to the

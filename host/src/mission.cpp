@@ -310,7 +310,9 @@ MissionRecording fly_mission(const Mission& mission, const MissionOptions& optio
                     const double age = static_cast<double>(tick - issue_tick[i]) * h;
                     const Vec3 point = orders[i].target_position + orders[i].target_velocity * age +
                                        orders[i].target_acceleration * (age * age / 2.0);
-                    fb.status = length(point - bodies[i].position) <= orders[i].position_tolerance
+                    const Vec3 held = flightweave::point_position(
+                        bodies[i].position, bodies[i].orientation, orders[i].control_point);
+                    fb.status = length(point - held) <= orders[i].position_tolerance
                                     ? flightweave::PilotStatus::Arrived
                                     : flightweave::PilotStatus::Tracking;
                 } else {
