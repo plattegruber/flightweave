@@ -260,6 +260,14 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     // whatever shaped the preference instead: the contact that blocks the route, or the
     // obstacle being routed round.
     Named limiter = name_of(world, evaluation.limiter);
+    if (limiter.kind == Entity::None && stalled) {
+        // An agent that has stopped making progress usually stands still, and standing still
+        // meets nothing. What keeps it there is the body its preferred manoeuvre runs into: a
+        // failed check, or a neighbour inside the comfort gap that makes moving on cost more
+        // than waiting. Name that one, so that a stall says what it is waiting for and the
+        // stall ladder (progress.h) has something to step round and to flip against.
+        limiter = name_of(world, decision.preferred.limiter);
+    }
     if (limiter.kind == Entity::None) {
         limiter = name_of(world, preference.route_blocker);
     }

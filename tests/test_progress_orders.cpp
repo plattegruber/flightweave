@@ -1015,6 +1015,68 @@ TEST_CASE("make_order: with no limiter the diagnosis names what shaped the prefe
     CHECK(g.limiting_id == no_id);
 }
 
+// Found in the crowded benchmark scenes: an agent stood 2 m short of its berth because a
+// stranded neighbour sat inside the comfort gap of the way in. Standing still met nothing,
+// so its Waiting and Blocked orders named no limiter, and the stall ladder, which steps round
+// and flips against the remembered limiter, had nothing to work with.
+TEST_CASE("make_order: a stalled agent that meets nothing itself names what its preference "
+          "ran into",
+          "[orders]") {
+    Scene s;
+    AgentMemory& m = s.memory[0];
+    Decision d = open_decision(100);
+    const Preference p = transit_preference();
+    d.chosen = candidate_of(candidate::repeat, {}, 102);  // stands still, clear of everything
+    d.evaluation = clear_evaluation();
+    d.preferred = near_evaluation({Entity::Agent, 1});  // moving on would crowd agent 102
+
+    // Not stalled: the diagnosis is the chosen manoeuvre's, as it always was.
+    Guidance g = make_order(s.world, 0, p, d, m, false);
+    CHECK(g.status == Status::Valid);
+    CHECK(g.limiting_kind == Entity::None);
+    CHECK(g.limiting_id == no_id);
+
+    for (std::uint8_t stage = 1; stage <= 4; ++stage) {
+        m.stall_stage = stage;
+        g = make_order(s.world, 0, p, d, m, false);
+        CHECK(g.status == (stage == 4 ? Status::Blocked : Status::Waiting));
+        CHECK(g.limiting_kind == Entity::Agent);
+        CHECK(g.limiting_id == 102);
+        // The closest approach stays that of the order given: nothing is near it.
+        CHECK(g.time_to_closest == infinity);
+        CHECK(g.closest_gap == infinity);
+        // ... and it is what the ladder remembers for its sidestep and its flip.
+        AgentMemory after = m;
+        commit_plan(s.world, 0, d, g, after);
+        CHECK(after.limiter_kind == Entity::Agent);
+        CHECK(after.limiter_id == 102);
+    }
+
+    // A preference that failed a check against a contact is named the same way.
+    d.preferred = clear_evaluation();
+    d.preferred.tier = tier::correct_later;
+    d.preferred.limiter = {Entity::Contact, 1};
+    g = make_order(s.world, 0, p, d, m, false);
+    CHECK(g.status == Status::Blocked);
+    CHECK(g.limiting_kind == Entity::Contact);
+    CHECK(g.limiting_id == 9);
+
+    // What the chosen manoeuvre itself comes close to still comes first.
+    d.evaluation = near_evaluation({Entity::Contact, 0});
+    g = make_order(s.world, 0, p, d, m, false);
+    CHECK(g.limiting_kind == Entity::Contact);
+    CHECK(g.limiting_id == 7);
+    CHECK(g.closest_gap == 2.0);
+
+    // With nothing in the way of either, a stall names nothing: there is nothing to name.
+    d.evaluation = clear_evaluation();
+    d.preferred = clear_evaluation();
+    g = make_order(s.world, 0, p, d, m, false);
+    CHECK(g.status == Status::Blocked);
+    CHECK(g.limiting_kind == Entity::None);
+    CHECK(g.limiting_id == no_id);
+}
+
 TEST_CASE("make_order: the start velocity includes what is still in flight", "[orders]") {
     Scene s;
     AgentView& a = s.agents[0];

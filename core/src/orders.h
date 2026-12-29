@@ -42,7 +42,9 @@ Guidance no_control_order(const AgentView& agent, Tick tick);
 //             because of a limiter); else the preference's phase
 //   host_assist  Blocked or UnavoidableConflict
 //   diagnosis limiter, closest time and gap, violation time from the evaluation; with no
-//             limiter there, the preference's route blocker or the obstacle being routed round
+//             limiter there, for a stalled agent what its preferred manoeuvre ran into (a
+//             failed check or a body inside the comfort gap), else the preference's route
+//             blocker or the obstacle being routed round
 Guidance make_order(const World& world, std::uint32_t agent, const Preference& preference,
                     const Decision& decision, const AgentMemory& memory, bool derated);
 
