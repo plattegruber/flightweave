@@ -20,14 +20,8 @@ namespace flightweave::detail {
 
 namespace {
 
-// Accelerations already on their way to the pilot at tick `tick`, one per coordination period
-// until the order issued now takes hold (`latency_ticks` periods from now).
-//
-// The last plan's schedule has one entry per period starting at its plan_tick, so after
-// `elapsed` ticks the entries from index `elapsed` on are still ahead. If there are fewer than
-// the latency asks for (ticks were skipped, or the latency grew) the pilot holds the velocity
-// reached in between: zero acceleration. If there are more (the latency shrank) the new order
-// arrives first and replaces them: "a newer order replaces an older one at any moment".
+// Accelerations already on their way to the pilot: in_flight_schedule (path.h), the one
+// definition shared with candidates and selection.
 struct InFlight {
     std::array<Vec3, max_latency_ticks> acceleration{};
     std::uint32_t count = 0;
@@ -37,21 +31,7 @@ struct InFlight {
 
 InFlight in_flight(const AgentMemory& memory, Tick tick, std::uint32_t latency_ticks) {
     InFlight out;
-    out.count = latency_ticks < max_latency_ticks ? latency_ticks
-                                                  : static_cast<std::uint32_t>(max_latency_ticks);
-    if (!memory.has_plan || tick < memory.plan_tick) {
-        return out;  // nothing known to be in flight
-    }
-    const Tick elapsed = tick - memory.plan_tick;
-    const Tick planned = memory.schedule_count < memory.schedule.size()
-                                 ? memory.schedule_count
-                                 : static_cast<Tick>(memory.schedule.size());
-    for (std::uint32_t k = 0; k < out.count; ++k) {
-        // elapsed < planned first, so the sum below cannot wrap.
-        if (elapsed < planned && elapsed + k < planned) {
-            out.acceleration[k] = memory.schedule[static_cast<std::size_t>(elapsed + k)];
-        }
-    }
+    out.count = in_flight_schedule(memory, tick, latency_ticks, out.acceleration);
     return out;
 }
 
@@ -194,9 +174,13 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     // so it expires the way that plan was certified to: with the brake remembered then, not
     // with this tick's planning value.
     order.speed_cap = preference.cruise;
-    order.acceleration_cap = self.planning.acceleration;
     order.rest_velocity = chosen.rest_velocity;
     order.fallback_brake = keep ? memory.fallback_brake : self.planning.contingency_brake;
+    // The cap covers the expiry branch too: an agent that brakes harder than it accelerates
+    // must be allowed its certified brake by a pilot that enforces the cap.
+    order.acceleration_cap = self.planning.acceleration > order.fallback_brake
+                                     ? self.planning.acceleration
+                                     : order.fallback_brake;
     order.issued_tick = world.tick;
     // A Stop is the expiry branch from second 0. Its brake tick may lie in the past (keep
     // after expiry); the order never claims a validity that ends before it was issued.

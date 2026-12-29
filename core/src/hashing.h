@@ -15,6 +15,7 @@ namespace flightweave::detail {
 
 // What a hashed value is for. Fixed numbers: changing one changes every replay.
 namespace channel {
+inline constexpr std::uint64_t order_digest = 0;  // hash(span<Guidance>): per-order digest
 inline constexpr std::uint64_t lateral_axis = 1;  // AgentMemory::lateral_axis
 inline constexpr std::uint64_t speed = 2;         // Traits::speed_factor
 inline constexpr std::uint64_t response = 3;      // Traits::response_factor

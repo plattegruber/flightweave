@@ -181,7 +181,7 @@ std::uint64_t hash(std::span<const Guidance> orders) {
     for (const Guidance& order : orders) {
         detail::Hasher hasher;
         add_order(hasher, order);
-        sum += detail::mix(hasher.state, no_id, no_id, 0);
+        sum += detail::mix(hasher.state, no_id, no_id, detail::channel::order_digest);
     }
     return sum;
 }

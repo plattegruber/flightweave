@@ -651,3 +651,36 @@ TEST_CASE("step: skipped ticks are accepted", "[step]") {
     }
     CHECK(f.agents[0].position.y > 150);
 }
+
+TEST_CASE("step: the acceleration cap covers the expiry brake", "[step]") {
+    Flight f;
+    Agent strong_brake = traveller(1, Vec3{0, 0, 0}, Vec3{0, 100, 0});
+    strong_brake.ability.max_braking = 4.0;  // brakes harder than it accelerates
+    f.agents.push_back(strong_brake);
+    f.agents.push_back(traveller(2, Vec3{30, 0, 0}, Vec3{30, 100, 0}));
+    f.bind();
+    REQUIRE(f.advance().committed);
+    CHECK(f.orders[0].fallback_brake == Catch::Approx(0.85 * 4.0));
+    CHECK(f.orders[0].acceleration_cap == Catch::Approx(0.85 * 4.0));
+    CHECK(length(f.orders[0].acceleration) <= 0.9 * 2.0 * (1 + 1e-9));
+    CHECK(f.orders[1].fallback_brake == Catch::Approx(0.85 * 2.0));
+    CHECK(f.orders[1].acceleration_cap == Catch::Approx(0.9 * 2.0));
+}
+
+TEST_CASE("step: a latency of exactly the largest whole number of ticks is accepted", "[step]") {
+    Flight f;
+    Agent late = traveller(1, Vec3{0, 0, 0}, Vec3{0, 60, 0});
+    late.ability.command_latency = 0.2;  // 4 ticks of 0.05 s; the quotient rounds above 4
+    f.agents.push_back(late);
+    f.bind();
+    for (int k = 0; k < 40; ++k) {
+        const Result r = f.advance();
+        REQUIRE(r.committed);
+        REQUIRE(well_formed(f.orders[0]));
+    }
+    CHECK(f.state().agents[0].schedule_count == max_latency_ticks + 1);
+    f.agents[0].ability.command_latency = 0.2001;
+    const Result r = f.advance();
+    CHECK_FALSE(r.committed);
+    CHECK(r.problem == Problem::LatencyTooLong);
+}

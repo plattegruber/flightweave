@@ -23,7 +23,8 @@ Guidance no_control_order(const AgentView& agent, Tick tick);
 //             ahead (index tick - plan_tick onward), zero where it has run out
 //   velocity  commit_start (path.h); acceleration and commit_time per guidance.h
 //   target_*  the agent's target and offset (filled for every kind when the target is valid)
-//   caps      speed_cap = cruise in force, acceleration_cap = planning acceleration,
+//   caps      speed_cap = cruise in force, acceleration_cap = the larger of the planning
+//             acceleration and fallback_brake (the expiry branch must fit under the cap),
 //             rest_velocity and fallback_brake of the chosen contingency (for keep: the
 //             remembered brake of the plan it continues)
 //   validity  issued_tick = tick, valid_until_tick = candidate.brake_tick, not before tick

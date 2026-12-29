@@ -227,10 +227,11 @@ void check_kind_ids(std::span<const T> items, std::span<std::uint32_t> order, En
 constexpr bool dt_is_valid(double dt) { return is_finite(dt) && dt > 0; }
 
 // Whether a delay of `seconds` needs more whole coordination ticks than can be planned.
-// planning_limits() takes ceil(seconds / dt); ceil(q) <= N exactly when q <= N, so the
-// quotient is compared directly and the two can never disagree by a rounding.
+// planning_limits() takes ceil(seconds / dt - 1e-9), so that a delay of a whole number of
+// ticks whose quotient rounds a hair above it (0.2 / 0.05) is that number of ticks; the same
+// expression is compared here, and ceil(x) <= N exactly when x <= N, so the two agree.
 constexpr bool latency_too_long(double seconds, double dt) {
-    return seconds / dt > static_cast<double>(max_latency_ticks);
+    return seconds / dt - 1e-9 > static_cast<double>(max_latency_ticks);
 }
 
 // True if `memory` is one this build could have written: only then may it be read.

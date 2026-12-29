@@ -104,9 +104,7 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
 
 // The orders of agent `agent` that are still on their way to its pilot, one per latency tick
 // of its present planning limits, in order of taking effect (PlanStart::in_flight of path.h).
-// They are the entries of world.memory[agent].schedule that have not begun at world.tick;
-// slots the remembered plan does not cover (no plan, skipped ticks, a latency that grew) are
-// zero: a pilot between orders holds the velocity it has. Returns the number written.
+// in_flight_schedule (path.h) for that agent's memory and latency. Returns the number written.
 std::uint32_t in_flight_orders(const World& world, std::uint32_t agent,
                                std::array<Vec3, max_latency_ticks>& out);
 

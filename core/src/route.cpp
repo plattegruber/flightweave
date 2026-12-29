@@ -102,6 +102,9 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
     if (crossed || frame_there || length_squared(past) <= reach2) {
         ++index;
         memory.waypoint_index = static_cast<std::uint32_t>(index);
+        // Progress is measured as straight-line distance to the target, which a route may
+        // lead away from: a waypoint reached is progress, and the measure starts afresh.
+        memory.best_remaining = infinity;
         if (index >= count) {
             return target_aim(agent);
         }

@@ -177,6 +177,25 @@ Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity
     return path;
 }
 
+std::uint32_t in_flight_schedule(const AgentMemory& memory, Tick tick,
+                                 std::uint32_t latency_ticks, std::span<Vec3> out) {
+    std::size_t count = latency_ticks < max_latency_ticks ? latency_ticks : max_latency_ticks;
+    if (out.size() < count) {
+        count = out.size();
+    }
+    const bool usable = memory.has_plan && tick >= memory.plan_tick;
+    const Tick elapsed = usable ? tick - memory.plan_tick : 0;
+    const Tick planned = memory.schedule_count < memory.schedule.size()
+                                 ? memory.schedule_count
+                                 : static_cast<Tick>(memory.schedule.size());
+    for (std::size_t k = 0; k < count; ++k) {
+        // elapsed < planned first, so the sum cannot wrap.
+        const bool ahead = usable && elapsed < planned && elapsed + k < planned;
+        out[k] = ahead ? memory.schedule[static_cast<std::size_t>(elapsed + k)] : Vec3{};
+    }
+    return static_cast<std::uint32_t>(count);
+}
+
 Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 rest_velocity,
                double brake) {
     Path path;

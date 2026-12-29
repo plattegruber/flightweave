@@ -242,22 +242,8 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 
 std::uint32_t in_flight_orders(const World& world, std::uint32_t agent,
                                std::array<Vec3, max_latency_ticks>& out) {
-    const AgentMemory& memory = world.memory[agent];
-    const std::uint32_t planned = world.agents[agent].planning.latency_ticks;
-    const std::uint32_t latency = planned < max_latency_ticks
-                                          ? planned
-                                          : static_cast<std::uint32_t>(max_latency_ticks);
-    // Entry k of the remembered schedule acts during period k after plan_tick, so `elapsed`
-    // of them have begun (or are over) by now.
-    const bool usable = memory.has_plan && world.tick > memory.plan_tick;
-    const Tick elapsed = usable ? world.tick - memory.plan_tick : 0;
-    for (std::uint32_t k = 0; k < latency; ++k) {
-        const Tick entry = elapsed + k;
-        out[k] = usable && entry < memory.schedule_count
-                         ? memory.schedule[static_cast<std::size_t>(entry)]
-                         : Vec3{};
-    }
-    return latency;
+    return in_flight_schedule(world.memory[agent], world.tick,
+                              world.agents[agent].planning.latency_ticks, out);
 }
 
 std::uint32_t add_tangent_candidates(const World& world, std::uint32_t agent,

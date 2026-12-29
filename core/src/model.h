@@ -104,7 +104,10 @@ struct AgentView {
     Target target{};
     Vec3 rest_velocity{};            // m/s, the rest velocity already certified: Memory's
                                      // if it holds a plan, else the target's, else (no
-                                     // plan and no valid target) the present velocity
+                                     // plan and no valid target, or not guided) the present
+                                     // velocity. select() overwrites it with the rest
+                                     // velocity of the contingency it publishes, so agents
+                                     // deciding later classify this one by the plan they see
     double spacing = 0;              // m, preferred spacing before the trait factor
 };
 

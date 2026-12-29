@@ -55,6 +55,18 @@ struct PlanStart {
     double radius = 0;              // m
 };
 
+// THE definition of what is in flight: the accelerations of the plan remembered in `memory`
+// that are still on their way to the pilot at `tick`, one per coordination period until an
+// order issued now takes hold (`latency_ticks` periods from now, at most max_latency_ticks).
+// Schedule entry k acts during period k after plan_tick, so entries from index
+// tick - plan_tick on are still ahead. Slots the plan does not cover (no plan, skipped ticks,
+// a latency that grew) are zero: a pilot between orders holds the velocity it has. Entries
+// beyond the latency (it shrank) are dropped: the new order arrives first and replaces them.
+// Writes min(latency_ticks, max_latency_ticks, out.size()) entries and returns that number.
+// Candidates, selection, orders and the committed schedule all start from this.
+std::uint32_t in_flight_schedule(const AgentMemory& memory, Tick tick,
+                                 std::uint32_t latency_ticks, std::span<Vec3> out);
+
 // State at the end of the in-flight segments: where the candidate's own commit begins.
 // Guidance::velocity is this velocity.
 PathState commit_start(const PlanStart& start);
