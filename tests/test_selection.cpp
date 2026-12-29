@@ -1354,3 +1354,110 @@ TEST_CASE("select: a holding agent keeps station while others pass",
     }
     CHECK(s.agent_inputs[mover].position.y > 30.0);
 }
+
+TEST_CASE("cull: a body at the edge of the cull is one no covered candidate fails on",
+          "[selection][cull][integration]") {
+    // The cull drops a body when the reference contingency clears it by the asked gap, the
+    // stray bound D and a slack of a few sweep tolerances. The slack has two jobs: a new
+    // contingency is asked for two tolerances more than the required gap, and a sweep can
+    // report up to two tolerances less than the true gap. A body dropped without it could
+    // still fail the check it was dropped from.
+    //
+    // The scene makes D as tight as it gets. A hovering agent that brakes to rest has
+    // nothing in D but what one commit at full acceleration adds, and its preferred
+    // manoeuvre is that commit, straight at an obstacle. The obstacle is moved through the
+    // distance at which the cull begins to apply in steps of a quarter of a millimetre, and
+    // at every distance each candidate is predicted twice: against the culled list and
+    // against the full one. With the slack at zero the preferred manoeuvre fails check I
+    // against the full list at distances where the cull has already dropped the obstacle.
+    int culled_distances = 0;
+    int swept_distances = 0;
+    int culled_candidates = 0;
+    double first_culled = infinity;
+    double closest_culled_margin = infinity;
+    for (int step = 0; step <= 1200; ++step) {
+        const double extra = 0.00025 * step;  // m beyond touching at the required gap
+        Scene s;
+        const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{}, Vec3{0, 400, 0});
+        const double obstacle_radius = 10.0;
+        s.add_contact(1, ContactKind::Obstacle,
+                      Vec3{0, 3.3 + obstacle_radius + 1.25 + extra, 0}, Vec3{}, obstacle_radius);
+        s.resolve(true);
+        const Preference preference = s.preference_of(a);
+        std::array<Candidate, max_candidates> c;
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+        REQUIRE(length(c[candidate::preferred].acceleration) > 1.7);
+        REQUIRE(c[candidate::preferred].acceleration.y > 1.7);
+
+        std::vector<ActiveBody> full(s.scratch.size());
+        std::uint32_t evictions = 0;
+        REQUIRE(collect_bodies(s.world, a, preference, s.memory[a], full, evictions, false) == 1);
+        REQUIRE(collect_bodies(s.world, a, preference, s.memory[a], s.scratch, evictions, true) ==
+                1);
+        REQUIRE(full[0].required_gap == Approx(1.25));
+        REQUIRE(full[0].invariant);
+        const bool culled = !s.scratch[0].check_contingency;
+        if (culled) {
+            ++culled_distances;
+            first_culled = std::fmin(first_culled, extra);
+        } else {
+            ++swept_distances;
+            // The cull is monotone in the distance: once it applies it keeps applying.
+            REQUIRE(culled_distances == 0);
+        }
+
+        PlanStart start;
+        start.position = s.agents[a].position;
+        start.velocity = s.agents[a].velocity;
+        start.dt = s.dt;
+        start.radius = s.agents[a].radius;
+        for (const Candidate& candidate : c) {
+            if (!candidate.valid || candidate.index == candidate::hold ||
+                candidate.index == candidate::keep) {
+                continue;
+            }
+            const Path contingency =
+                    contingency_path(start, candidate.acceleration, candidate.hold_time,
+                                     candidate.rest_velocity,
+                                     s.agents[a].planning.contingency_brake);
+            const Path intent = intent_path(start, candidate.acceleration,
+                                            candidate.intent_velocity,
+                                            s.agents[a].planning.acceleration);
+            std::uint32_t checks = 0;
+            const Evaluation with_cull =
+                    evaluate(s.world, a, candidate, contingency, intent,
+                             std::span<const ActiveBody>(s.scratch.data(), 1), checks);
+            const Evaluation without =
+                    evaluate(s.world, a, candidate, contingency, intent,
+                             std::span<const ActiveBody>(full.data(), 1), checks);
+            INFO("obstacle " << extra << " m beyond the required gap, candidate "
+                             << static_cast<int>(candidate.index));
+            REQUIRE(with_cull.tier == without.tier);
+            REQUIRE(with_cull.failed == without.failed);
+            REQUIRE(with_cull.cost == without.cost);
+            REQUIRE(with_cull.violation_gap == without.violation_gap);
+            if (culled) {
+                ++culled_candidates;
+                // What the candidate's own check I sweep leaves over, where the cull spared it.
+                const Clearance swept =
+                        sweep(contingency, constant_velocity_path(s.world.contacts[0].position, Vec3{},
+                                                                 obstacle_radius, 0.0, 0.0), 0.0,
+                              contingency.rest_time, full[0].required_gap,
+                              s.config.safety.sweep_tolerance);
+                closest_culled_margin =
+                        std::fmin(closest_culled_margin, swept.gap - full[0].required_gap);
+            }
+        }
+    }
+    // The scan crossed the edge of the cull, and well inside it on both sides.
+    CHECK(swept_distances > 100);
+    CHECK(culled_distances > 100);
+    CHECK(culled_candidates > 1000);
+    // D here is a few centimetres, and the slack is 2.5 cm of the distance to the edge.
+    CHECK(first_culled > 5 * 0.005);
+    CHECK(first_culled < 0.25);
+    // The margin the slack buys: every candidate the cull spared a sweep shows the required
+    // gap with the certification margin of two tolerances to spare. Without the slack the
+    // closest of them is short of it.
+    CHECK(closest_culled_margin >= 2 * 0.005);
+}

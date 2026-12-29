@@ -31,7 +31,10 @@ namespace flightweave::detail {
 namespace {
 
 // A cull must leave room for the one-sided error of the sweeps it replaces: a refined piece
-// reports at most two tolerances less than the true gap.
+// reports at most two tolerances less than the true gap. It must also leave room for the
+// certification margin below, which check I adds to what a new contingency is asked for and
+// the cull's own threshold does not hold. Four tolerances together; with none, a body the
+// cull dropped fails the check it was dropped from (tests/test_selection.cpp, [cull]).
 constexpr double cull_tolerances = 5.0;
 // Check I asks a NEW contingency for this many sweep tolerances more than the required gap;
 // `keep` is asked for the required gap itself. A sweep's bound can sit up to two tolerances
