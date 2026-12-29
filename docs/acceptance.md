@@ -41,11 +41,11 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example, benchmark, Unreal boundary tests), no compiler
-warning with either. With the default options it is 376 tests, six of them acceptance flights:
+warning with either. With the default options it is 378 tests, six of them acceptance flights:
 
 ```
-g++ 13.3.0      100% tests passed, 0 tests failed out of 395   (acceptance: 8 tests)
-clang++ 18.1.3  100% tests passed, 0 tests failed out of 395   (acceptance: 8 tests)
+g++ 13.3.0      100% tests passed, 0 tests failed out of 397   (acceptance: 8 tests)
+clang++ 18.1.3  100% tests passed, 0 tests failed out of 397   (acceptance: 8 tests)
 ```
 
 All commands below are run from the repository root; the binaries are in `build/examples/`. The
@@ -422,7 +422,7 @@ largest step    0.2544 m in one physics step
 saturation      45 agent physics ticks
 blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 agent-ticks
 status counts   valid=28785 limited authority=15
-state hash      f7a01896c08a6e2d (Memory), commands 1efb1e4fcbac28b7
+state hash      f7a01896c08a6e2d (Memory), commands 5fe32239c876ab3c
 result          PASS
   ok    [a04 cross-group] smallest swept gap between an escort and the second swarm 5.515 m (agent 202 vs agent 302, t=27.881 s); required 1.000 m
   ok    [a04 cross-group] the encounter is real: flown without seeing each other, the two swarms would have come to -3.819 m (agent 201 vs agent 305, t=29.730 s)

@@ -183,7 +183,9 @@ struct Frame {
 struct Waypoint {
     Vec3 position{};                     // m
     double corridor_radius = infinity;   // m, > 0; infinity: no corridor
-    double speed_cap = infinity;         // m/s, > 0, on the run to this waypoint
+    // m/s, > 0, on the run to this waypoint. Like Style::cruise_speed it caps the speed a
+    // member prefers, not the speed of an avoidance.
+    double speed_cap = infinity;
 };
 
 enum class GroupMode : std::uint8_t {

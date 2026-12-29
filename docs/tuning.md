@@ -36,10 +36,15 @@ lane offset of up to `spacing` / 4, each times `variation`. There is no per-tick
 setting. Change `Clock::seed` to get another school; the seed must then stay fixed for the life of
 the `Memory`.
 
-**Speed.** An agent's cruise is the smallest of `cruise_speed`, 95 % of `Ability::max_speed`, and
-a cap from the length of its leg and its own braking. The last is what makes a weak agent fly
-slower without being told to: in A02 the agent limited to 0.5 m/s² chose 7.746 m/s on a 500 m leg
-where the others flew 13.3 m/s.
+**Speed.** An agent's cruise is the smallest of `cruise_speed`, `Waypoint::speed_cap`, 95 % of
+`Ability::max_speed`, and a cap from the length of its leg and its own braking. Cruise is the
+speed an agent prefers. It does not bind avoidance: to get out of the way an agent may fly up to
+95 % of `Ability::max_speed`, whatever `cruise_speed` says (a school held to 1.5 m/s reached
+4.3 m/s clearing the track of a vessel that overtook it at 9 m/s). `Guidance::speed_cap` is the
+cruise in force, raised on such ticks to the speed the order's own reference reaches, so a pilot
+may enforce it. If a group must never exceed a speed, lower `Ability::max_speed`. The leg cap is
+what makes a weak agent fly slower without being told to: in A02 the agent limited to 0.5 m/s²
+chose 7.746 m/s on a 500 m leg where the others flew 13.3 m/s.
 
 ### The two presets
 

@@ -164,8 +164,26 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     // so it expires the way that plan brakes out: with the brake remembered for it, which
     // step() has already limited to what the body can do now (limit_plan_brake), so it is
     // never above this tick's planning value.
-    order.speed_cap = preference.cruise;
     order.rest_velocity = chosen.rest_velocity;
+    // The cruise in force binds the preferred motion. The candidates are limited by the
+    // planning speed alone, so avoidance (or a start above cruise) can take the reference
+    // above it; the cap is then the fastest that reference gets, so that a pilot which
+    // enforces the cap can always follow the reference. Relative to the rest velocity the
+    // speed of a reference is largest at the start or at the end of its commit: it is
+    // linear in between and brakes towards the rest velocity afterwards. A Hold has no such
+    // reference: its cap limits the closing on the target point.
+    order.speed_cap = preference.cruise;
+    if (order.kind != OrderKind::Hold) {
+        const double at_start = length(order.velocity - order.rest_velocity);
+        const double at_end = length(order.velocity + order.acceleration * order.commit_time -
+                                     order.rest_velocity);
+        if (at_start > order.speed_cap) {
+            order.speed_cap = at_start;
+        }
+        if (at_end > order.speed_cap) {
+            order.speed_cap = at_end;
+        }
+    }
     order.fallback_brake = keep ? memory.fallback_brake : self.planning.contingency_brake;
     // The cap is the most this order can ask of the pilot: the planning acceleration, the
     // planning share of the braking (a commit against the motion may use it, and for an

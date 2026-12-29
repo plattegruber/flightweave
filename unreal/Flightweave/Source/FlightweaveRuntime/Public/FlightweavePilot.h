@@ -37,7 +37,9 @@ struct PilotOrder {
     Vector acceleration{};   // cm/s^2, world: its rate of change (feedforward)
     Vector location{};       // cm, world; Station only: where the control point belongs now
     Vector control_point{};  // cm, body axes: the point of the body that `location` is for
-    double max_speed = 0;         // cm/s, relative to the rest velocity (Station: to the point)
+    // cm/s, relative to the rest velocity (Station: to the point). Guidance::speed_cap: never
+    // below the speed of `velocity` relative to the rest velocity, so it may be enforced.
+    double max_speed = 0;
     double max_acceleration = 0;  // cm/s^2; the pilot must not exceed it
     double closing_speed = 0;     // cm/s; Station only: cap on the speed of closing on the point
     bool expired = false;         // the order ran out; this is its braking branch

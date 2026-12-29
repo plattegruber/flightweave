@@ -216,6 +216,13 @@ room than the comfort distance reports "avoiding an agent" while nothing is in i
 carry the fleet for 0.1 s and then everyone brakes. Validate inputs you do not trust with
 `validate()` and drop the bad entity yourself.
 
+**A cruise speed is not a speed limit.** `Style::cruise_speed` and `Waypoint::speed_cap` cap the
+speed an agent prefers. An agent that has to get out of the way may fly up to 95 % of
+`Ability::max_speed`: a school held to 1.5 m/s reached 4.3 m/s clearing the track of a vessel
+that overtook it (`tests/test_speed_cap.cpp`). `Guidance::speed_cap` is raised on those ticks to
+what the order's own reference reaches, so the reference never exceeds the cap it is sent with.
+A hard limit belongs in `Ability::max_speed`.
+
 **An intent stops where its target is now going.** An agent whose target is about to be moved
 announces a stop it will not make. Corrected at the next tick; the two hard checks do not depend
 on it.

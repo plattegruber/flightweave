@@ -72,7 +72,14 @@ struct Guidance {
     Id anchor = no_id;
     // m, body axes. Echo of Agent::control_point: the point the target fields refer to.
     Vec3 control_point{};
-    // m/s. Largest speed relative to rest_velocity (Hold: relative to the target point).
+    // m/s. Largest speed relative to rest_velocity that this order asks for or allows (Hold:
+    // largest speed of closing on the target point). It is the cruise speed in force (the
+    // smallest of Style::cruise_speed, Waypoint::speed_cap, the Ability share and the leg
+    // cap), raised to what the reference motion of this order reaches where that is more.
+    // The cruise speed binds what the agent would like to fly, not how it gets out of the
+    // way: avoidance may use the Ability's whole planning speed, and a start faster than
+    // cruise is slowed, not cut. So the reference never exceeds the cap of its own order,
+    // and a pilot may enforce it.
     double speed_cap = 0;
     // m/s^2. The pilot must not exceed this. jetselect has no acceleration limit of its own,
     // so a jetselect pilot enforces it by following the reference motion, not a far setpoint.

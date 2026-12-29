@@ -36,7 +36,9 @@ struct Style {
     // 0 is a school, 1 is a rigid formation that only tracks slots.
     double rigidity = 0.3;
     // m/s (0, infinity]. Speed cap relative to the group frame. infinity leaves the cap to
-    // Ability::max_speed.
+    // Ability::max_speed. It caps the speed a member prefers; a member that has to avoid
+    // something may fly faster, up to its Ability's planning speed, and its orders then
+    // carry that speed as Guidance::speed_cap.
     double cruise_speed = infinity;
     // s [0.1, 10]. Time constant with which a member closes a velocity error. Larger is
     // lazier and smoother. It shapes requests only; attainable acceleration still limits them.
