@@ -901,6 +901,32 @@ std::string format_mission_summary(const MissionSummary& s) {
                       flightweave::describe(o.order), o.on_station ? "" : "  NOT ON STATION");
         out << line;
     }
+    {
+        // Arrival, as the school summaries give it: of the agents with a station check, how
+        // many are on the last station checked for them, and when the last of them got there.
+        std::vector<const StationOutcome*> last;
+        for (const StationOutcome& o : s.stations) {
+            bool known = false;
+            for (const StationOutcome*& kept : last) {
+                if (kept->check.agent == o.check.agent) {
+                    known = true;
+                    if (o.check.time >= kept->check.time) kept = &o;
+                }
+            }
+            if (!known) last.push_back(&o);
+        }
+        std::size_t on_station = 0;
+        double latest = 0;
+        for (const StationOutcome* o : last) {
+            if (!o->on_station) continue;
+            ++on_station;
+            latest = std::max(latest, o->check.time - o->held_for);
+        }
+        out << "arrived         " << on_station << " of " << last.size()
+            << " on their final stations";
+        if (on_station > 0) out << ", last at " << num(latest) << " s";
+        out << "\n";
+    }
     for (const TrackChangeOutcome& c : s.track_changes) {
         out << "track change    " << c.track << " changed its velocity by " << num(c.step) << " m/s at t="
             << num(c.time) << " s with " << c.agents << " agents on station: furthest off "
