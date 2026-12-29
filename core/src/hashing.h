@@ -37,7 +37,9 @@ double signed_unit(std::uint64_t bits);
 
 // A unit vector, uniform over the sphere: hashed triples in the cube are rejected until one
 // falls inside the unit ball and outside radius 0.1, then normalised. No trigonometry.
-// The k-th attempt uses channel + (k << 32).
+// The k-th attempt uses channel + (k << 32); its three coordinates are the splitmix64
+// outputs that follow mix(seed, a, b, channel + (k << 32)), so the word itself stays free
+// for an independent scalar on the same channel.
 Vec3 hashed_unit_vector(std::uint64_t seed, std::uint64_t a, std::uint64_t b,
                         std::uint64_t channel);
 
@@ -65,7 +67,10 @@ Traits base_traits(std::uint64_t seed, Id id, double variation);
 Traits fade_traits(const Traits& traits, double fade);
 
 // FNV-1a over 64-bit words, the accumulator behind hash(Memory) and hash(span<Guidance>).
-// Doubles are added by bit pattern with -0.0 folded into +0.0.
+// Each word is fed as its eight bytes, least significant first (independent of the machine's
+// byte order), so every bit of a word, sign bits included, reaches the whole state.
+// Doubles are added by bit pattern with -0.0 folded into +0.0. The result depends on the
+// order of the add() calls; `state` is the hash so far.
 struct Hasher {
     std::uint64_t state = 0xCBF2'9CE4'8422'2325ULL;
 
