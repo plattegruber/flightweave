@@ -109,6 +109,12 @@ Things the code accepts but no flight has shown:
   from several seconds before it left); its status stays `Valid` and it does not stop. A
   corridor does not keep agents out of anything: declare that as a contact. The slow-down looks one turn ahead only: an agent that comes out of one turn
   faster than a short run lets it slow for the next is not held back for the second in advance.
+  A member starts to steer for the next waypoint up to a spacing before the one it is flying to
+  (on the first run a trailing member turns with its group, its slot offset earlier still), and
+  the corridor of the next run applies from there. `Waypoint::speed_cap` holds until the member
+  has passed the waypoint (`tests/test_waypoint_cap.cpp`), with one case left: at a turn at the
+  *first* waypoint a member on the inside of the turn loses the cap when it starts to steer on,
+  because the first run has no start the library remembers and so no direction of its own.
 - **A `Hold` on a moving or rotating frame through JetSelect.** A01 through JetSelect holds fixed
   berths only.
 - **Per-axis `Ability` limits, command latency and response time in an acceptance flight.**

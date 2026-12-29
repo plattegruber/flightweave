@@ -177,7 +177,10 @@ struct Frame {
 };
 
 // One point of a host-supplied route, in the reference frame. Members fly the waypoints in
-// order, then to their slots. The straight run TO this waypoint is a corridor of this radius.
+// order, then to their slots. The straight run TO this waypoint is a corridor of this radius;
+// it applies until the member starts to steer for the next waypoint, which is up to
+// min(Style::spacing, corridor radius) before this one (see speed_cap), and the run to the
+// first waypoint has no corridor that binds: the library does not know where it began.
 // Members slow before a waypoint so that the turn there keeps the corridor of the next run;
 // a member that is outside the corridor of its run has Reason::RouteBlocked and its group
 // reports needs_new_route.
@@ -193,6 +196,20 @@ struct Waypoint {
     double corridor_radius = infinity;   // m, > 0; infinity: no corridor
     // m/s, > 0, on the run to this waypoint. Like Style::cruise_speed it caps the speed a
     // member prefers, not the speed of an avoidance.
+    //
+    // Where the run ends. A member starts to steer for the next waypoint (and
+    // GroupReport::waypoint_index and the corridor move on) a little before this one: when
+    // it is within Style::spacing of its lane's point at the waypoint (within the corridor
+    // radius, if that is less), and on the run to the first waypoint also when the group's
+    // frame, as placed by this member's slot, is that near, so that a member whose slot
+    // trails turns with its group. The cap does not end there. It holds until the member is
+    // through the plane at this waypoint that halves the turn (on a straight route, the
+    // plane across the run), and from where the member starts to steer for the next
+    // waypoint until then the lower of this cap and the next one applies. Two exceptions:
+    // at the FIRST waypoint the plane is the one across the run that follows, so at a turn
+    // there a member on the inside of the turn loses the cap when it starts to steer on;
+    // and where the route doubles back exactly the cap ends when the member starts to
+    // steer on.
     double speed_cap = infinity;
 };
 

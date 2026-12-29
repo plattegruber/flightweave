@@ -15,7 +15,9 @@ struct RouteAim {
     Vec3 velocity{};              // m/s, of that point (zero at a waypoint)
     Vec3 acceleration{};          // m/s^2
     bool final_leg = true;        // aiming at the target itself: use the arrival curve
-    double speed_cap = infinity;  // m/s, Waypoint::speed_cap of the run in progress
+    // m/s, Waypoint::speed_cap of the run in progress, and of the run before it until the
+    // agent has passed the waypoint between them (see route_aim).
+    double speed_cap = infinity;
     // The corridor of the run in progress, if any: from `corridor_from` to `corridor_to`.
     bool has_corridor = false;
     Vec3 corridor_from{};
@@ -44,6 +46,13 @@ struct RouteAim {
 // a member heading for its aim flies parallel to that line, members get parallel first runs,
 // and waypoint 0 also counts as reached when that origin is within the same distance of it.
 // The corridor of the first run is drawn from the agent's own point and so cannot bind.
+//
+// The speed cap of the run to waypoint k - 1 outlasts the advance to k (to the target, after
+// the last): speed_cap is the lower of the two until the guided point is through the plane at
+// waypoint k - 1 whose normal is the sum of the unit directions of the run to it and of the
+// run from it (to waypoint k, or to the target). For k - 1 == 0, where the run to it has no
+// stable direction, the normal is the direction of the run from it alone. With no such plane
+// (the runs exactly opposed, or the next aim on the waypoint) nothing is carried.
 // `group.frame.orientation` must be the orientation in force (the anchor's for an anchored
 // frame); `waypoints` is Snapshot::waypoints, indexed through Group::first_waypoint.
 RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,

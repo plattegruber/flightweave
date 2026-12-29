@@ -101,6 +101,69 @@ void add_turn(RouteAim& aim, const Group& group, const Waypoint& to, const Waypo
     }
 }
 
+// The speed cap of the run to waypoint `index - 1`, for an agent that already aims at
+// waypoint `index` (at its target, with index == count) and has not passed that waypoint yet;
+// infinity otherwise.
+//
+// The aim moves on up to `reach` short of a waypoint, and on the first run when the member's
+// frame origin is that near, which for a member whose station trails the frame is a slot
+// offset earlier still. Waypoint::speed_cap is a cap "on the run to this waypoint", and that
+// run does not end where the member starts to turn: the cap went with the aim, and members
+// on a run capped at 5 m/s came through its waypoint at 10 m/s.
+//
+// Where the run ends: at the plane through the waypoint that halves the turn there, whose
+// normal is the sum of the unit directions of the run to the waypoint and of the run that
+// follows it (to the next waypoint, or to the member's target after the last). On a straight
+// route that is the plane across the run. At a turn it is where a lane beside the first run
+// meets the same lane beside the second, so members on the inside of the turn are through
+// it a little before the waypoint and those on the outside a little after, each where its
+// own lane turns. Where the route doubles back exactly there is no such plane, and the cap
+// ends with the aim as before.
+//
+// The run to the FIRST waypoint has no direction that could be used for this: it starts
+// "where the frame origin would be were this agent on its station now" (waypoint_aim), and
+// the direction from there to the waypoint swings round as that point comes up to the
+// waypoint and reverses when it is through, which for a trailing member is before the
+// member itself is. The plane across the run that FOLLOWS is used alone: exact on a
+// straight route; at a turn at the first waypoint a member that is already beyond that
+// plane when its aim moves on (one on the inside of the turn) loses the cap there.
+double cap_carried(std::span<const Waypoint> waypoints, std::size_t first, std::size_t count,
+                   std::size_t index, const AgentView& agent) {
+    if (index == 0 || index > count) {
+        return infinity;
+    }
+    const Waypoint& last = waypoints[first + index - 1];
+    if (!is_finite(last.speed_cap)) {
+        return infinity;
+    }
+    const Vec3 onward = normalized(
+            (index < count ? waypoints[first + index].position : agent.target.position) -
+            last.position);
+    if (onward == Vec3{}) {
+        return infinity;
+    }
+    Vec3 normal = onward;
+    if (index > 1) {
+        const Vec3 came = normalized(last.position - waypoints[first + index - 2].position);
+        normal = came + onward;  // `came` zero (coincident waypoints): the next run alone
+        if (!(length_squared(normal) > 1e-12)) {
+            return infinity;
+        }
+    }
+    return dot(agent.point - last.position, normal) < 0.0 ? last.speed_cap : infinity;
+}
+
+// `aim` for waypoint `index` (the target, with index == count), with the cap still in force
+// from the waypoint before it.
+RouteAim with_carried_cap(RouteAim aim, std::span<const Waypoint> waypoints, std::size_t first,
+                          std::size_t count, std::size_t index, const AgentView& agent) {
+    const double carried = cap_carried(waypoints, first, count, index, agent);
+    if (carried < aim.speed_cap) {
+        aim.speed_cap = carried;
+    }
+    return aim;
+}
+
 // Vector from the nearest point of the corridor axis (a segment) to `point`.
 Vec3 from_axis(const RouteAim& aim, Vec3 point) {
     const Vec3 axis = aim.corridor_to - aim.corridor_from;
@@ -121,7 +184,7 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
                     ? group.waypoint_count
                     : 0;  // validated upstream; an impossible range is "no route"
     if (memory.waypoint_index >= count) {
-        return target_aim(agent);
+        return with_carried_cap(target_aim(agent), waypoints, first, count, count, agent);
     }
     Vec3 along{};
     Vec3 origin{};
@@ -154,11 +217,11 @@ RouteAim route_aim(const Group& group, std::span<const Waypoint> waypoints,
         memory.best_remaining = infinity;
         memory.last_remaining = AgentMemory{}.last_remaining;
         if (index >= count) {
-            return target_aim(agent);
+            return with_carried_cap(target_aim(agent), waypoints, first, count, count, agent);
         }
         aim = make(index);
     }
-    return aim;
+    return with_carried_cap(aim, waypoints, first, count, index, agent);
 }
 
 RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemory& memory) {
@@ -176,13 +239,13 @@ RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemor
             first <= waypoints.size() && group.waypoint_count <= waypoints.size() - first
                     ? group.waypoint_count
                     : 0;
-    if (memory.waypoint_index >= count) {
-        return target_aim(agent);
-    }
     // The frame orientation in force is the anchor's for an anchored frame; only the view
     // has it.
     Group resolved = group;
     resolved.frame.orientation = view.orientation;
+    if (memory.waypoint_index >= count) {
+        return with_carried_cap(target_aim(agent), waypoints, first, count, count, agent);
+    }
     Vec3 along{};
     Vec3 origin{};
     const std::size_t k = memory.waypoint_index;
@@ -191,7 +254,7 @@ RouteAim route_peek(const World& world, const AgentView& agent, const AgentMemor
                                 origin);
     add_turn(aim, resolved, waypoints[first + k],
              k + 1 < count ? &waypoints[first + k + 1] : nullptr, agent, along);
-    return aim;
+    return with_carried_cap(aim, waypoints, first, count, k, agent);
 }
 
 double turn_speed(const RouteAim& aim, Vec3 heading, double lane, double brake,

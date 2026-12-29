@@ -378,7 +378,18 @@ An agent with no goal, or with a stale or missing target, prefers exactly its pr
 velocity; none of the steps above is applied. The leg cap is never below the slot's own
 speed relative to the rest velocity. On a route, the run to waypoint 0 starts where the
 frame origin would be with the agent on station (Memory has no leg-start field), and its
-corridor does not bind before waypoint 0. While a waypoint is still ahead the stall ladder
+corridor does not bind before waypoint 0. A waypoint's speed cap outlasts the moment the
+aim moves on: it holds, as the lower of it and the next run's cap, until the member is
+through the plane at the waypoint that halves the turn there (normal: the sum of the unit
+directions of the two runs; where a lane beside one run meets the same lane beside the
+next). As first written the cap went with the aim, which moves on a spacing before the
+waypoint and for a trailing member a slot offset earlier still: four members on a run
+capped at 5 m/s were let go 12 m and 23 m short of it and passed it at 10.5 m/s (now
+4.99 m/s; `tests/test_waypoint_cap.cpp`). The first run has no stable direction (the
+"frame origin" it starts from passes the waypoint before a trailing member does and the
+direction reverses), so at waypoint 0 the plane across the run that follows is used alone:
+exact on a straight route, and at a turn there a member on the inside of the turn loses
+the cap when its aim moves on. Corridors still go with the aim. While a waypoint is still ahead the stall ladder
 measures progress against that waypoint, not against the final target (section 4.9), and
 reaching it starts the record afresh.
 
