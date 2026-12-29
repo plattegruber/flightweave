@@ -329,27 +329,46 @@ Built from the snapshot alone. Later steps override earlier ones.
    An obstacle with a compound proxy blocks only if the segment also comes within the same
    distance of the surface of one of its spheres; a berth counts as inside its keep-out on
    the same terms (section 4.5).
-   An aim inside ρ of an obstacle is not routed round it: the preference is left alone,
-   the agent flies straight at the aim and the selection keeps it clear. Whether that is a
-   fault depends on whether the aim can be held. It cannot if it is nearer to the obstacle
-   than
+   An aim beside an obstacle is led to, not given up. If ρ contained the aim nothing could
+   be routed to it, and until this was changed nothing was: the detour was switched off,
+   the agent flew straight at the aim and the selection alone turned it (a lone agent
+   bound for a point 4 m behind a 10 m obstacle changed between `avoid` and `transit` 39
+   to 49 times on the way in and never reported `Detour`). An aim just outside ρ was worse
+   off: an agent comes round at ρ a few centimetres wide of it, has the aim on its inside,
+   is turned along the tangent again and flies past (a berth 0.05 m outside ρ was never
+   reached and the agent ended `Blocked`). So for an aim at distance *d* from the centre of
+   a one-sphere obstacle, with *d* below ρ + `detour_release` and not below the parked
+   distance
 
        R_obstacle + r + min_surface_gap + margin + tracking_tolerance + hold allowance
 
    (ρ without the detour margin, plus what a holding agent is allowed about its slot,
-   section 4.10; 2 m of surface gap with the defaults). Then the order's reason is
-   `GoalInsideKeepOut` from the first tick and the group reports `needs_new_route`. A berth
-   between that and ρ (2 m to 5.25 m clear with the defaults: a station beside a hull) is
-   flown to and held like any other and nothing is reported; only if the agent stalls short
-   of it do its `Waiting` and `Blocked` orders give `GoalInsideKeepOut` as the reason and the
-   group report `needs_new_route`, until progress resumes. (Flown head-on at a 10 m
-   obstacle with a 1 m agent, `tests/test_keepout_report.cpp`: berths 1.7 to 1.9 m clear
-   are reported from the first tick; at 2.0 and 2.1 m the agent stalls about 1.5 m short
-   and reports from then on; from 2.2 m it arrives, with at most 17 ticks of `Waiting` on
-   the way in up to 2.4 m and none from 2.5 m.) Before, ρ alone decided: a berth
-   3 m clear was held with `ready` and `needs_new_route` both true on every tick and
-   `GoalInsideKeepOut` on its Hold orders. A member that has arrived raises no route flag,
-   and `needs_new_route` is never true together with `ready`.
+   section 4.10; 2 m of surface gap with the defaults), the agent is routed round that
+   obstacle at min(ρ, *d*), and the obstacle blocks only while the straight line to the
+   aim comes within max(parked distance, *d* − `detour_release`) of the centre (a further
+   `detour_release` less before it is latched). From where the line is clear the agent
+   flies straight in, never nearer to the obstacle than its berth is. Flown from behind a
+   10 m obstacle with a 1 m agent, head-on and from 20 m to the side
+   (`tests/test_keepout_report.cpp`): berths 2.3 m to 5.5 m clear are all reached and held,
+   with `Phase::Detour` on the way round.
+
+   An aim nearer than the parked distance cannot be held. The preference is then left
+   alone, the order's reason is `GoalInsideKeepOut` from the first tick and the group
+   reports `needs_new_route`; the same goes for an aim inside ρ of a compound obstacle's
+   spheres, which is not routed to. A berth between the parked distance and ρ (2 m to
+   5.25 m clear with the defaults: a station beside a hull) is flown to and held like any
+   other and nothing is reported; only if the agent stalls short of it do its `Waiting`
+   and `Blocked` orders give `GoalInsideKeepOut` as the reason and the group report
+   `needs_new_route`, until progress resumes. (Flown head-on at a 10 m obstacle with a 1 m
+   agent: berths 1.7 to 1.9 m clear are reported from the first tick; at 2.0 and 2.1 m the
+   agent stalls about 1.5 m short and reports from then on; from 2.2 m it arrives, with at
+   most 17 ticks of `Waiting` on the way in up to 2.4 m and none from 2.5 m. From behind
+   the obstacle it waits close to its berth for up to 31 ticks at 2.3 m to 2.7 m clear,
+   and reports for as long; from 2.9 m it does not.) Before the report was
+   corrected, ρ alone decided: a berth 3 m clear was held with `ready` and
+   `needs_new_route` both true on every tick and `GoalInsideKeepOut` on its Hold orders. A
+   member that has arrived raises no route flag, and `needs_new_route` is never true
+   together with `ready`.
    An agent already inside ρ is steered along unit(**n̂** − *k* **ĉ**) with *k* growing from
    0 at the surface to 0.5 once the detour margin is used up, so grazing the sphere does
    not kick the heading.

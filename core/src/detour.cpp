@@ -124,21 +124,87 @@ bool reaches_body(const World& world, const ContactView& contact, Vec3 point, co
 struct Blocker {
     std::uint32_t index = npos;
     double distance2 = 0.0;
+    double radius = 0.0;  // the radius it is routed round at (routed_radii)
 };
+
+// Whether the contact is tested sphere by sphere (reaches_body) and not as one sphere.
+bool is_compound(const World& world, const ContactView& contact) {
+    const std::size_t first = contact.first_sphere;
+    const std::size_t count = contact.sphere_count;
+    return count != 0 && contact.in != nullptr && first <= world.proxy_spheres.size() &&
+           count <= world.proxy_spheres.size() - first;
+}
+
+// What an agent holding on the aim has to keep from the contact's surface: the required
+// separation, without the detour margin, plus the allowance of a hold about its slot.
+double parked_pad(const World& world, const AgentView& agent, const ContactView& contact,
+                  double hold_allowance) {
+    const Safety& safety = world.config->safety;
+    return agent.radius + safety.min_surface_gap + contact.margin + safety.tracking_tolerance +
+           hold_allowance;
+}
+
+// The radii of `contact` for an agent bound for `aim`.
+//   route  the radius it is routed round at;
+//   inner  the radius the straight line to where it is heading must stay outside, or the
+//          obstacle is routed round;
+//   outer  the same once the obstacle is latched (hysteresis).
+// Ordinarily rho, rho and rho + detour_release. Not when the aim lies beside the obstacle:
+// nearer than rho + detour_release, but where it can be held. Inside rho nothing could be
+// routed to it; just outside, an agent that comes round at rho, a few centimetres wide of
+// it as it always is, has the aim on its inside, is turned along the tangent again and
+// flies past (a berth 0.05 m outside rho was never reached). So the agent is led round at
+// rho or at the aim's own distance, whichever is less (a hair inside that distance, so that
+// the aim is not in its own keep-out), until the straight line to the aim stays clear of
+// the sphere detour_release inside the aim, or of what an agent parked on the aim keeps
+// (parked_pad) if that is more; from there it flies straight in. Only for an obstacle that
+// is one sphere; a compound one keeps rho.
+struct Radii {
+    double route = 0.0;
+    double inner = 0.0;
+    double outer = 0.0;
+};
+Radii routed_radii(const World& world, const AgentView& agent, const ContactView& contact,
+                   const Traits& traits, Vec3 aim, double hold_allowance) {
+    const double rho = detour_radius(world, agent, contact, traits);
+    const double release = world.config->routing.detour_release;
+    Radii radii{rho, rho, rho + release};
+    if (is_compound(world, contact)) {
+        return radii;
+    }
+    const double distance = length(aim - contact.position);
+    const double parked = contact.radius + parked_pad(world, agent, contact, hold_allowance);
+    if (!(distance < rho + release) || distance < parked) {
+        return radii;
+    }
+    const double near = distance * (1.0 - 1e-9);
+    radii.route = near < rho ? near : rho;
+    radii.outer = distance - release;
+    if (radii.outer < parked) {
+        radii.outer = parked;
+    }
+    if (radii.outer > radii.route) {
+        radii.outer = radii.route;
+    }
+    radii.inner = radii.outer - release;
+    return radii;
+}
 
 // The nearest obstacle that blocks the segment from the guided point to `end`, among those
 // that can be routed round. `skip` is left out. The latched obstacle blocks out to its
-// release radius when `hysteresis` is set. `goal` reports (first pass only) an obstacle
-// whose detour radius contains `end`, and whether one is nearer to `end` than an agent
-// parked there has to keep.
+// release radius when `hysteresis` is set. Each obstacle blocks at its routed_radii for
+// `aim`, the point the agent is bound for (`end` on the first pass). `goal` reports (first
+// pass only, `end` == `aim`) an obstacle whose detour radius contains the aim, whether one
+// is nearer to it than an agent parked there has to keep, and whether one contains it and
+// cannot be routed round at a smaller radius.
 struct GoalCheck {
-    double hold_allowance = 0.0;    // in
     std::uint32_t inside = npos;    // the first obstacle whose detour radius contains `end`
     std::uint32_t too_close = npos; // the first that `end` cannot be held beside
+    std::uint32_t unrouted = npos;  // the first that contains `end` at the radius it has
 };
 Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits& traits,
-                        Vec3 end, double range, std::uint32_t skip, Id latched,
-                        bool hysteresis, GoalCheck* goal) {
+                        Vec3 end, Vec3 aim, double hold_allowance, double range,
+                        std::uint32_t skip, Id latched, bool hysteresis, GoalCheck* goal) {
     const Routing& routing = world.config->routing;
     const Vec3 rest = preference_rest_velocity(agent);
     const double tolerance2 = routing.static_speed_tolerance * routing.static_speed_tolerance;
@@ -155,30 +221,38 @@ Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits
         if (!is_latched && !(distance2 < range * range)) {
             continue;
         }
-        // What the agent keeps from the obstacle's surface: rho less the obstacle's radius.
-        const double pad = detour_radius(world, agent, contact, traits) - contact.radius;
-        if (goal != nullptr && reaches_body(world, contact, end, nullptr, pad)) {
-            if (goal->inside == npos) {
-                goal->inside = k;
+        if (goal != nullptr) {
+            // Against rho: what the agent would keep from the obstacle's surface were the
+            // aim somewhere else.
+            const double rho_pad = detour_radius(world, agent, contact, traits) - contact.radius;
+            if (reaches_body(world, contact, end, nullptr, rho_pad)) {
+                if (goal->inside == npos) {
+                    goal->inside = k;
+                }
+                if (goal->too_close == npos &&
+                    reaches_body(world, contact, end, nullptr,
+                                 parked_pad(world, agent, contact, hold_allowance))) {
+                    goal->too_close = k;
+                }
             }
-            // The required separation of a holding agent, without the detour margin.
-            const Safety& safety = world.config->safety;
-            const double parked = agent.radius + safety.min_surface_gap + contact.margin +
-                                  safety.tracking_tolerance + goal->hold_allowance;
-            if (goal->too_close == npos && reaches_body(world, contact, end, nullptr, parked)) {
-                goal->too_close = k;
-            }
+        }
+        // What the straight line keeps from the obstacle's surface on the way to this aim.
+        const Radii radii = routed_radii(world, agent, contact, traits, aim, hold_allowance);
+        if (goal != nullptr && goal->unrouted == npos &&
+            reaches_body(world, contact, end, nullptr, radii.inner - contact.radius)) {
+            goal->unrouted = k;
         }
         if (k == skip) {
             continue;
         }
-        const double release = is_latched && hysteresis ? routing.detour_release : 0.0;
-        if (!reaches_body(world, contact, agent.point, &end, pad + release)) {
+        const double blocking = is_latched && hysteresis ? radii.outer : radii.inner;
+        if (!reaches_body(world, contact, agent.point, &end, blocking - contact.radius)) {
             continue;
         }
         if (best.index == npos || distance2 < best.distance2) {  // ties: lower id stays
             best.index = k;
             best.distance2 = distance2;
+            best.radius = radii.route;
         }
     }
     return best;
@@ -230,17 +304,22 @@ DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec
     const double range = routing.lookahead_time * (cruise > 0.0 ? cruise : 0.0);
 
     // --- The obstacle in force: the nearest one across the straight line to the aim.
+    const double allowance = hold_allowance > 0.0 ? hold_allowance : 0.0;
     GoalCheck goal;
-    goal.hold_allowance = hold_allowance > 0.0 ? hold_allowance : 0.0;
-    const Blocker first = nearest_blocker(world, self, traits, aim, range, npos,
+    const Blocker first = nearest_blocker(world, self, traits, aim, aim, allowance, range, npos,
                                           memory.detour_obstacle, true, &goal);
     if (goal.inside != npos) {
-        // Nothing is routed round an obstacle whose keep-out contains the aim. The
-        // preference and the latch are left as they are; the selection keeps the agent
-        // clear of the obstacle. Whether the aim can be held at all is a separate question.
+        // An aim inside a detour radius. Whether it can be held is one question, whether
+        // the agent can be led to it another.
         result.goal_inside = true;
         result.goal_too_close = goal.too_close != npos;
-        result.obstacle = result.goal_too_close ? goal.too_close : goal.inside;
+        result.goal_obstacle = result.goal_too_close ? goal.too_close : goal.inside;
+    }
+    if (goal.unrouted != npos) {
+        // Nothing is routed round an obstacle whose keep-out contains the aim: one the aim
+        // cannot be held beside, or a compound one (routed_radii). The preference and the
+        // latch are left as they are; the selection keeps the agent clear of the obstacle.
+        result.obstacle = result.goal_obstacle;
         return result;
     }
     if (first.index == npos) {
@@ -263,7 +342,7 @@ DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec
     for (std::uint32_t pass = 0; pass < passes && current.index != npos; ++pass) {
         const ContactView& contact = world.contacts[current.index];
         const Id contact_id = contact.in != nullptr ? contact.in->id : no_id;
-        const double rho = detour_radius(world, self, contact, traits);
+        const double rho = current.radius;
         const Vec3 to_center = contact.position - self.point;
         const double reach = std::sqrt(current.distance2);
         const Vec3 toward = reach > 0.0 ? to_center * (1.0 / reach) : Vec3{};
@@ -311,7 +390,10 @@ DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec
             const double sine = rho / reach;
             edge = std::sqrt(1.0 - sine * sine);
         } else {
-            const double margin = routing.detour_margin * traits.detour_factor;
+            // The room between the radius routed at and the required separation: the
+            // detour margin, or what is left of it round an obstacle the aim lies beside.
+            const double margin = rho - (detour_radius(world, self, contact, traits) -
+                                         routing.detour_margin * traits.detour_factor);
             const double depth = rho - reach;
             if (depth < margin) {
                 const Vec3 side = normalized(cross(normal, toward));
@@ -338,7 +420,8 @@ DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec
         const double run = outside ? std::sqrt(reach * reach - rho * rho) : rho;
         end = self.point + heading * run;
         const std::uint32_t handled = current.index;
-        current = nearest_blocker(world, self, traits, end, range, handled, no_id, false, nullptr);
+        current = nearest_blocker(world, self, traits, end, aim, allowance, range, handled, no_id,
+                                  false, nullptr);
     }
     if (speed > 0.0 && current.index != npos) {
         // Out of passes with something still across the way: a cluster this detour cannot

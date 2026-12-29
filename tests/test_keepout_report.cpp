@@ -8,12 +8,14 @@
 // orders carried Reason::GoalInsideKeepOut, 701 of them Hold orders.
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include "flight_mini.h"
 #include "flightweave/flightweave.h"
 #include "flightweave_host/pilot.h"
 
@@ -149,24 +151,6 @@ TEST_CASE("a berth too close to an obstacle to hold is reported from the first t
     CHECK(f.min_gap >= 1.0);
 }
 
-TEST_CASE("a holdable berth behind its obstacle: the report comes when the agent stalls",
-          "[flight][diagnostics]") {
-    // The berth is 3 m clear of the far side. Nothing is routed round an obstacle whose
-    // detour radius contains the aim, so the agent comes to a stop in front of it.
-    const Flight f = fly(-14.0, {-100, 0, 0}, 90);
-    describe(f);
-    CHECK(f.min_gap >= 1.0);
-    CHECK(f.ready_and_new_route == 0);
-    CHECK(f.keep_out_valid == 0);
-    if (f.ready == 0) {
-        CHECK(f.new_route > 0);
-        CHECK(f.new_route < f.ticks);  // not while it was still flying in
-        CHECK(f.new_route_at_end);
-        CHECK(f.last_reason == Reason::GoalInsideKeepOut);
-        CHECK((f.last_status == Status::Waiting || f.last_status == Status::Blocked));
-    }
-}
-
 TEST_CASE("ready and needs_new_route are never reported together", "[flight][diagnostics]") {
     // Across the switch from "cannot be held" to "held": surface gaps of 1.7 m to 2.6 m.
     for (int k = 0; k < 10; ++k) {
@@ -180,4 +164,141 @@ TEST_CASE("ready and needs_new_route are never reported together", "[flight][dia
         // One or the other by the end: arrived, or told to re-plan.
         CHECK((f.ready > 0) != f.new_route_at_end);
     }
+}
+
+// A berth inside the detour radius of an obstacle but holdable used to switch the detour
+// off altogether: nothing was routed round an obstacle whose detour radius contained the
+// aim. An agent coming from the far side flew straight at the obstacle's centre and was
+// turned by the selection alone, its phase changing between avoid and transit some forty
+// times on the way in. It is now led round the sphere through the berth.
+TEST_CASE("a holdable berth behind its obstacle is flown to round the obstacle",
+          "[flight][diagnostics]") {
+    // 3 m and 4 m clear of the far side, approached head-on through the centre.
+    for (const double centre : {-14.0, -15.0}) {
+        const Flight f = fly(centre, {-100, 0, 0}, 90);
+        describe(f);
+        CHECK(f.distance < 0.5);
+        CHECK(f.ready > 0);
+        CHECK(f.new_route == 0);
+        CHECK(f.keep_out_reason == 0);
+        CHECK(f.min_gap >= 1.25);
+    }
+}
+
+TEST_CASE("a lone agent bound for a point close behind an obstacle flies a detour",
+          "[flight][diagnostics]") {
+    // Obstacle of radius 10 at the origin, destination 4 m clear of its far side, 3.3 m
+    // drone: the detour radius (R + r + 1.25 + 3 * trait) contains the destination.
+    for (const double offset : {0.0, 3.0}) {
+        mini::World w;
+        w.agents.push_back(mini::drone(1, {-100, offset, 0}, {17.3, 0, 0}));
+        Contact rock;
+        rock.id = 5;
+        rock.proxy.radius = 10;
+        w.contacts.push_back(rock);
+        w.start();
+        w.run_until(60.0);
+        int detour = 0, changes = 0, keep_out = 0, not_valid = 0;
+        Phase last = Phase::Inactive;
+        for (const auto& tick : w.orders) {
+            const Guidance& o = tick[0];
+            detour += o.phase == Phase::Detour;
+            changes += o.phase != last;
+            last = o.phase;
+            keep_out += o.reason == Reason::GoalInsideKeepOut;
+            not_valid += o.status != Status::Valid;
+        }
+        const Vec3 end = w.frames.back()[0].position;
+        const mini::Gap gap = w.smallest_gap();
+        INFO("start offset " << offset << ": " << detour << " Detour orders, " << changes
+                             << " phase changes, " << not_valid << " orders not Valid, "
+                             << length(end - Vec3{17.3, 0, 0}) << " m from the destination, "
+                             << "smallest gap " << gap.gap << " m");
+        CHECK(detour > 100);
+        CHECK(changes <= 8);
+        CHECK(keep_out == 0);
+        CHECK(not_valid == 0);
+        CHECK(length(end - Vec3{17.3, 0, 0}) < 0.5);
+        CHECK(w.orders.back()[0].kind == OrderKind::Hold);
+        CHECK(gap.gap >= 1.25);
+    }
+}
+
+TEST_CASE("berths behind an obstacle, from the holdable limit to past the detour radius",
+          "[flight][diagnostics]") {
+    // Surface gaps of 2.3 m to 5.5 m on the far side of the obstacle, flown head-on and
+    // from 20 m to the side; the detour radius ends at 4.25 m. Every one is reached, round
+    // the obstacle, and the agent is never nearer to the obstacle than its berth is (less
+    // the detour margin for the berths outside the detour radius). The berth 4.3 m clear,
+    // 0.05 m outside the detour radius, was never reached: the agent came round a few
+    // centimetres wide of it, was turned along the tangent again and flew past, into
+    // Blocked. Within 0.7 m of the holdable limit (2 m) an agent still waits for up to
+    // 1.5 s close to its berth, and says why while it does.
+    for (const double start_y : {0.0, 20.0}) {
+        for (int k = 0; k <= 16; ++k) {
+            const double gap = 2.3 + 0.2 * k;
+            const Flight f = fly(-(11.0 + gap), {-100, start_y, 0}, 90);
+            UNSCOPED_INFO("berth " << gap << " m clear, start " << start_y << " m to the side");
+            describe(f);
+            CHECK(f.distance < 0.01);
+            CHECK(f.ready > 1000);
+            CHECK(f.ready_and_new_route == 0);
+            CHECK(f.keep_out_valid == 0);
+            CHECK(f.new_route <= (gap < 2.8 ? 40 : 0));
+            CHECK(f.keep_out_reason == f.new_route);
+            CHECK(f.min_gap >= (gap < 4.4 ? gap - 0.01 : 4.4));
+        }
+    }
+}
+
+TEST_CASE("a school with berths 4 m behind an obstacle arrives and asks for nothing",
+          "[flight][diagnostics]") {
+    // Three members from the far side, slots 15 m from the centre of an obstacle of radius
+    // 10. needs_new_route was true on every tick, together with ready, and the orders said
+    // "goal inside keep-out" down to the final Hold.
+    mini::World w;
+    Contact rock;
+    rock.id = 5;
+    rock.proxy.radius = 10;
+    w.contacts.push_back(rock);
+    Group g;
+    g.id = 1;
+    g.mode = GroupMode::School;
+    w.groups.push_back(g);
+    for (int i = 0; i < 3; ++i) {
+        Agent a = mini::drone(10 + static_cast<Id>(i), {-100, -20.0 + 20 * i, 0}, {}, 1.0);
+        a.has_destination = false;
+        a.group = 1;
+        a.has_slot = true;
+        const double t = (i - 1) * 0.9;
+        a.slot = Vec3{std::cos(t), std::sin(t), 0} * 15.0;
+        w.agents.push_back(a);
+    }
+    w.start();
+    int new_route = 0, ready = 0, keep_out = 0, detour = 0, ticks = 0;
+    std::size_t seen = 0;
+    while (w.time() < 80.0) {
+        w.step();
+        if (w.orders.size() == seen) {
+            continue;
+        }
+        seen = w.orders.size();
+        ++ticks;
+        const GroupReport report = w.workspace().group_reports()[0];
+        new_route += report.needs_new_route;
+        ready += report.ready;
+        for (const Guidance& o : w.orders.back()) {
+            keep_out += o.reason == Reason::GoalInsideKeepOut;
+            detour += o.phase == Phase::Detour;
+        }
+    }
+    INFO("of " << ticks << " ticks: needs_new_route " << new_route << ", ready " << ready
+               << ", GoalInsideKeepOut orders " << keep_out << ", Detour orders " << detour
+               << ", smallest gap " << w.smallest_gap().gap << " m");
+    CHECK(ready > 400);
+    CHECK(w.workspace().group_reports()[0].ready);
+    CHECK(new_route == 0);
+    CHECK(keep_out == 0);
+    CHECK(detour > 100);
+    CHECK(w.smallest_gap().gap >= 1.25);
 }

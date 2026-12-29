@@ -44,6 +44,9 @@ struct DetourResult {
     // ... and nearer to it than an agent parked on the aim must keep: it cannot be held.
     bool goal_too_close = false;
     std::uint32_t obstacle = npos;  // index into World::contacts of the obstacle in force
+    // With goal_inside: the obstacle whose detour radius contains the aim (the one it is
+    // too close to, with goal_too_close).
+    std::uint32_t goal_obstacle = npos;
 };
 
 // Applies the detour to `preferred` (m/s, reference frame) for an agent heading for `aim`.
@@ -72,15 +75,25 @@ struct DetourResult {
 //     detour margin is used up, so the preference has no step where an agent grazes rho.
 // The turned direction is tested against the other obstacles in the same way, at most
 // Routing::max_detour_passes in all. Still blocked after that, or the tangent point lies
-// outside the corridor of `corridor` (route.h), sets `blocked`. An aim inside rho of any
-// considered obstacle (of one of its spheres, for a compound proxy) sets `goal_inside` and
-// leaves the preference alone: the agent flies straight at the aim and the selection keeps
-// it clear. That alone is not a fault: a berth 3 m from a hull is inside rho and can be
-// held. `goal_too_close` is set as well when the aim is nearer to that obstacle than
+// outside the corridor of `corridor` (route.h), sets `blocked`.
+//
+// AN AIM BESIDE AN OBSTACLE. An aim inside rho of a considered obstacle (of one of its
+// spheres, for a compound proxy) sets `goal_inside` and names it in `goal_obstacle`. That
+// alone is not a fault: a berth 3 m from a hull is inside rho and can be held.
+// `goal_too_close` is set as well when the aim is nearer to that obstacle than
 //   obstacle radius + agent radius + min_surface_gap + margin + tracking_tolerance
 //   + `hold_allowance`
 // which is what an agent holding on the aim has to keep (arrival.h; pass 0 for an aim that
-// is not a berth). Only then can the aim not be reached at all.
+// is not a berth). Only then can the aim not be reached at all: the preference is left
+// alone, the agent flies straight at the aim and the selection keeps it clear. The same
+// goes for an aim inside rho of a compound obstacle.
+// An aim that can be held and is nearer to a one-sphere obstacle than rho + detour_release
+// is routed to with other radii for that obstacle: the agent is led round at the aim's own
+// distance d from the centre (at rho, if d is more), and the obstacle blocks only while
+// the straight line to where the agent is heading comes within d - detour_release of the
+// centre, or within the parked distance above if that is more (a further detour_release
+// less before it is latched). From where the line is clear the agent flies straight in.
+// With nothing blocking, the latch is cleared.
 // With nothing blocking, the latch is cleared.
 DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec3 preferred,
                           double cruise, const Traits& traits, const RouteAim* corridor,

@@ -281,8 +281,10 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     } else if (detour.goal_inside) {
         out.goal_near_obstacle = true;
     }
-    if ((detour.blocked || detour.goal_inside) && detour.obstacle != npos) {
+    if (detour.blocked && detour.obstacle != npos) {
         out.route_blocker = {Entity::Contact, detour.obstacle};
+    } else if (detour.goal_inside && detour.goal_obstacle != npos) {
+        out.route_blocker = {Entity::Contact, detour.goal_obstacle};
     }
 
     // --- 6. Cap, relative to the rest velocity. Shortened, never turned.

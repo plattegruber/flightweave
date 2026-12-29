@@ -92,7 +92,11 @@ Things the code accepts but no flight has shown:
   cannot both settle, and the group never reports ready. Supply slots.
 - **Compound proxies in a whole flight.** Unit-tested only. On a spinning body they fall back to
   the bounding sphere. Passing sides and detours always go by the bounding sphere, so an agent is
-  steered round a compound body wider than its spheres require.
+  steered round a compound body wider than its spheres require. A berth inside the detour
+  radius of a compound obstacle (within 5.25 m of one of its spheres with the defaults) is
+  not routed to: the agent flies straight at it and only the selection keeps it clear, as
+  it did for every obstacle before berths beside a one-sphere obstacle were routed to
+  ([design.md](design.md), section 4.3).
 - **Waypoint routes and corridors in a whole flight.** Flown by tests only
   (`tests/test_route_flight.cpp`: one agent and small groups, turns of 30 to 150 degrees into
   corridors of 3 to 10 m, runs of 150 m); the acceptance scenes give destinations and no
