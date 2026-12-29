@@ -1,126 +1,269 @@
-// STUB. Module "path". The signatures are final and documented in path.h; every body below
-// marked FLIGHTWEAVE_STUB is a placeholder that returns a neutral value so the library links.
+// Module "path": predicted motions as piecewise constant acceleration. See path.h.
+//
+// Everything here is closed-form kinematics of a point mass:
+//
+//     p(t) = p0 + v0 t + a t^2 / 2,      v(t) = v0 + a t
+//
+// per segment, with + - * / and sqrt only. A path never stores a state it could recompute;
+// state_at() walks the segments from t = 0 every time, so two evaluations at the same time
+// give the same bits wherever they are made (sweep.cpp relies on that for exact symmetry).
 #include "path.h"
 
 namespace flightweave::detail {
+namespace {
+
+// State after `t` seconds of constant acceleration.
+PathState advance(const PathState& from, Vec3 acceleration, double t) {
+    return {from.position + from.velocity * t + acceleration * (0.5 * t * t),
+            from.velocity + acceleration * t};
+}
+
+// Appends the straight run from `velocity` to `target` at `rate` and returns the velocity
+// the path then has. The segment lasts |difference| / rate and its acceleration is the
+// difference divided by that duration, so that v + a T lands on the target to rounding
+// (a unit vector times the rate would be one rounding further away). Nothing is appended
+// when there is no difference or no rate.
+Vec3 append_run(Path& path, Vec3 velocity, Vec3 target, double rate) {
+    const Vec3 difference = target - velocity;
+    const double size = length(difference);
+    if (!(size > 0.0) || !(rate > 0.0)) {
+        return velocity;
+    }
+    const double duration = size / rate;
+    if (!(duration > 0.0) || !is_finite(duration)) {
+        return velocity;
+    }
+    const Vec3 acceleration = difference * (1.0 / duration);
+    if (!append(path, duration, acceleration)) {
+        return velocity;
+    }
+    return velocity + acceleration * duration;
+}
+
+// The common start of contingency and intent: the orders in flight, then the commit.
+// Returns the velocity at the end of the commit.
+Vec3 begin_plan(Path& path, const PlanStart& start, Vec3 acceleration) {
+    path.position = start.position;
+    path.velocity = start.velocity;
+    path.radius = start.radius;
+    Vec3 velocity = start.velocity;
+    if (start.dt > 0.0) {
+        for (const Vec3& earlier : start.in_flight) {
+            if (append(path, start.dt, earlier)) {
+                velocity = velocity + earlier * start.dt;
+            }
+        }
+        if (append(path, start.dt, acceleration)) {
+            velocity = velocity + acceleration * start.dt;
+        }
+    }
+    return velocity;
+}
+
+// Seconds from tick `tick` until the plan's braking begins: (brake_tick - tick) * dt plus the
+// response delay, not below zero. Ticks are unsigned, so the difference is taken on the side
+// that is not negative.
+double time_to_brake(const AgentMemory& memory, Tick tick, double dt) {
+    const double ticks = memory.brake_tick >= tick
+                             ? static_cast<double>(memory.brake_tick - tick)
+                             : -static_cast<double>(tick - memory.brake_tick);
+    const double seconds = ticks * dt + memory.response_delay;
+    return seconds > 0.0 ? seconds : 0.0;
+}
+
+// "Brake now": straight from the realised velocity to the agent's rest velocity.
+Path brake_now_path(const AgentView& agent) {
+    Path path;
+    path.position = agent.position;
+    path.velocity = agent.velocity;
+    path.radius = agent.radius;
+    append_run(path, agent.velocity, agent.rest_velocity, agent.planning.contingency_brake);
+    return path;
+}
+
+Path uncontrolled_path(const AgentView& agent, const Config& config) {
+    return constant_velocity_path(agent.position, agent.velocity, agent.radius,
+                                  config.safety.uncontrolled_uncertainty, 0.0);
+}
+
+}  // namespace
 
 PathState state_at(const Path& path, double t) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(path);
-    static_cast<void>(t);
-    return {};
+    PathState state{path.position, path.velocity};
+    if (!(t > 0.0)) {
+        return state;  // also for NaN: the start is the only state that is always defined
+    }
+    double remaining = t;
+    for (std::uint32_t k = 0; k < path.count && k < path.segments.size(); ++k) {
+        const Segment& segment = path.segments[k];
+        if (remaining <= segment.duration) {
+            return advance(state, segment.acceleration, remaining);
+        }
+        state = advance(state, segment.acceleration, segment.duration);
+        remaining -= segment.duration;
+    }
+    // Past the last segment: constant velocity for ever.
+    state.position = state.position + state.velocity * remaining;
+    return state;
 }
 
 double radius_at(const Path& path, double t) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(path);
-    static_cast<void>(t);
-    return 0.0;
+    const double s = t > 0.0 ? t : 0.0;
+    return path.radius + path.growth * s + path.growth2 * (0.5 * s * s);
 }
 
-Path constant_velocity_path(Vec3 position,
-        Vec3 velocity,
-        double radius,
-        double growth,
-        double growth2) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(position);
-    static_cast<void>(velocity);
-    static_cast<void>(radius);
-    static_cast<void>(growth);
-    static_cast<void>(growth2);
-    return {};
+Path constant_velocity_path(Vec3 position, Vec3 velocity, double radius, double growth,
+                            double growth2) {
+    Path path;
+    path.position = position;
+    path.velocity = velocity;
+    path.radius = radius;
+    path.growth = growth;
+    path.growth2 = growth2;
+    return path;
 }
 
 bool append(Path& path, double duration, Vec3 acceleration) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(path);
-    static_cast<void>(duration);
-    static_cast<void>(acceleration);
-    return false;
+    if (!(duration > 0.0)) {
+        return true;  // zero-length (or meaningless) segments are skipped, not stored
+    }
+    if (!is_finite(duration) || path.count >= path.segments.size()) {
+        return false;
+    }
+    path.segments[path.count] = Segment{duration, acceleration};
+    ++path.count;
+    // Summed in segment order; sweep.cpp forms its cut times by the same sum.
+    path.rest_time += duration;
+    return true;
 }
 
 Vec3 approach_acceleration(Vec3 velocity, Vec3 target, double rate, double dt) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(velocity);
-    static_cast<void>(target);
-    static_cast<void>(rate);
-    static_cast<void>(dt);
-    return {};
+    const Vec3 difference = target - velocity;
+    const double size = length(difference);
+    if (!(size > 0.0) || !(rate > 0.0)) {
+        return {};
+    }
+    // Reaching the target within the period: exactly the acceleration that lands on it.
+    if (dt > 0.0 && rate * dt >= size) {
+        return difference * (1.0 / dt);
+    }
+    return difference * (rate / size);
 }
 
 PathState commit_start(const PlanStart& start) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(start);
-    return {};
+    PathState state{start.position, start.velocity};
+    if (start.dt > 0.0) {
+        for (const Vec3& earlier : start.in_flight) {
+            state = advance(state, earlier, start.dt);
+        }
+    }
+    return state;
 }
 
-Path contingency_path(const PlanStart& start,
-        Vec3 acceleration,
-        double hold_time,
-        Vec3 rest_velocity,
-        double brake) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(start);
-    static_cast<void>(acceleration);
-    static_cast<void>(hold_time);
-    static_cast<void>(rest_velocity);
-    static_cast<void>(brake);
-    return {};
+Path contingency_path(const PlanStart& start, Vec3 acceleration, double hold_time,
+                      Vec3 rest_velocity, double brake) {
+    Path path;
+    const Vec3 reached = begin_plan(path, start, acceleration);
+    append(path, hold_time, Vec3{});
+    append_run(path, reached, rest_velocity, brake);
+    return path;
 }
 
-Path intent_path(const PlanStart& start,
-        Vec3 acceleration,
-        Vec3 intent_velocity,
-        double ramp_acceleration) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(start);
-    static_cast<void>(acceleration);
-    static_cast<void>(intent_velocity);
-    static_cast<void>(ramp_acceleration);
-    return {};
+Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity,
+                 double ramp_acceleration) {
+    Path path;
+    const Vec3 reached = begin_plan(path, start, acceleration);
+    append_run(path, reached, intent_velocity, ramp_acceleration);
+    return path;
 }
 
-Path hold_path(const AgentView& agent,
-        double allowance,
-        double hold_time,
-        Vec3 rest_velocity,
-        double brake) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(allowance);
-    static_cast<void>(hold_time);
-    static_cast<void>(rest_velocity);
-    static_cast<void>(brake);
-    return {};
+Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 rest_velocity,
+               double brake) {
+    Path path;
+    // The body origin when the guided point sits on the target.
+    path.position = agent.target.position - agent.arm;
+    path.velocity = agent.target.velocity;
+    path.radius = agent.radius + (allowance > 0.0 ? allowance : 0.0);
+    append(path, hold_time, Vec3{});
+    append_run(path, agent.target.velocity, rest_velocity, brake);
+    return path;
 }
 
-Path remainder_path(const AgentView& agent,
-        const AgentMemory& memory,
-        Tick tick,
-        double dt,
-        const Config& config) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(memory);
-    static_cast<void>(tick);
-    static_cast<void>(dt);
-    static_cast<void>(config);
-    return {};
+Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
+                    const Config& config) {
+    if (!agent.guided) {
+        return uncontrolled_path(agent, config);
+    }
+    if (!memory.has_plan) {
+        return brake_now_path(agent);
+    }
+    const bool stop = memory.order == OrderKind::Stop;
+    if (memory.order == OrderKind::Hold) {
+        return hold_path(agent, memory.hold_allowance, time_to_brake(memory, tick, dt),
+                         memory.rest_velocity, memory.fallback_brake);
+    }
+
+    Path path;
+    path.position = agent.position;
+    path.velocity = agent.velocity;
+    path.radius = agent.radius;
+
+    // A Stop plan brakes as soon as its schedule is through; any other plan holds the
+    // velocity reached until the brake time.
+    const double brake_time = stop ? infinity : time_to_brake(memory, tick, dt);
+
+    // Schedule entry k covers [plan_tick + k, plan_tick + k + 1). Ticks are whole, so an entry
+    // is either finished or still entirely ahead. An entry is cut short at the brake time: an
+    // order cannot outlive its own expiry (only an inconsistent Memory gets there).
+    const Tick elapsed = tick >= memory.plan_tick ? tick - memory.plan_tick : 0;
+    const std::size_t count =
+        memory.schedule_count < memory.schedule.size() ? memory.schedule_count
+                                                       : memory.schedule.size();
+    Vec3 velocity = agent.velocity;
+    double used = 0.0;
+    if (dt > 0.0) {
+        for (std::size_t k = 0; k < count; ++k) {
+            if (static_cast<Tick>(k) < elapsed) {
+                continue;
+            }
+            const double room = brake_time - used;
+            const double duration = dt < room ? dt : room;
+            if (!(duration > 0.0)) {
+                break;
+            }
+            if (append(path, duration, memory.schedule[k])) {
+                velocity = velocity + memory.schedule[k] * duration;
+                used += duration;
+            }
+        }
+    }
+    if (!stop) {
+        append(path, brake_time - used, Vec3{});
+    }
+    append_run(path, velocity, memory.rest_velocity, memory.fallback_brake);
+    return path;
 }
 
-Path remainder_intent(const AgentView& agent,
-        const AgentMemory& memory,
-        Tick tick,
-        double dt,
-        const Config& config) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(agent);
-    static_cast<void>(memory);
-    static_cast<void>(tick);
-    static_cast<void>(dt);
-    static_cast<void>(config);
-    return {};
+Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
+                      const Config& config) {
+    if (!agent.guided || !memory.has_plan) {
+        return remainder_path(agent, memory, tick, dt, config);
+    }
+    if (memory.order == OrderKind::Hold) {
+        // A holding agent means to stay: the ball riding its slot (design 4.7, table of
+        // what is assumed about another body).
+        return constant_velocity_path(agent.target.position - agent.arm, agent.target.velocity,
+                                      agent.radius +
+                                          (memory.hold_allowance > 0.0 ? memory.hold_allowance
+                                                                       : 0.0),
+                                      0.0, 0.0);
+    }
+    Path path;
+    path.position = agent.position;
+    path.velocity = agent.velocity;
+    path.radius = agent.radius;
+    append_run(path, agent.velocity, memory.intent_velocity, agent.planning.acceleration);
+    return path;
 }
 
 }  // namespace flightweave::detail
