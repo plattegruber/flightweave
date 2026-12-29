@@ -25,6 +25,8 @@ struct WorldState {
     double time = 0;                 // s
     std::vector<BodyState> bodies;   // parallel to Scenario::agents
     std::vector<flightweave::Feedback> feedback;  // parallel; may be empty (no feedback)
+    // Clock::frame_revision: how often the host has moved the reference origin (rebase).
+    std::uint32_t frame_revision = 0;
 };
 
 struct SnapshotOptions {
@@ -79,6 +81,14 @@ public:
     virtual bool restore(std::span<const std::byte> state) = 0;
     // Hash of that state, for replay comparison.
     virtual std::uint64_t state_hash() const = 0;
+    // The host moved the reference origin by `translation` (new position = old position -
+    // translation) and will stamp `revision` on the snapshots that follow. A coordinator
+    // that remembers positions moves them along; false if it cannot.
+    virtual bool rebase(Vec3 translation, std::uint32_t revision) {
+        static_cast<void>(translation);
+        static_cast<void>(revision);
+        return true;
+    }
 };
 
 // flightweave::step, with the storage it needs. Memory is a quarter of a megabyte, so both
@@ -94,6 +104,7 @@ public:
     std::vector<std::byte> save() const override;
     bool restore(std::span<const std::byte> state) override;
     std::uint64_t state_hash() const override;
+    bool rebase(Vec3 translation, std::uint32_t revision) override;
 
     bool workspace_bound() const { return workspace_.bound(); }
     // Optional detail for diagnosis; neither changes any outcome. With debug on, the

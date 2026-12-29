@@ -113,7 +113,7 @@ void build_snapshot(const Scenario& scenario, const WorldState& state, flightwea
     snapshot.clock.tick = tick;
     snapshot.clock.dt = dt;
     snapshot.clock.seed = scenario.seed;
-    snapshot.clock.frame_revision = 0;
+    snapshot.clock.frame_revision = state.frame_revision;
     snapshot.clock.snapshot_age = 0.0;
     snapshot.agents = buffers.agents;
     snapshot.groups = buffers.groups;
@@ -183,6 +183,14 @@ std::vector<std::byte> CoreCoordinator::save() const {
 bool CoreCoordinator::restore(std::span<const std::byte> state) {
     if (state.size() != sizeof(flightweave::Memory)) return false;
     std::memcpy(previous_.get(), state.data(), sizeof(flightweave::Memory));
+    return true;
+}
+
+bool CoreCoordinator::rebase(Vec3 translation, std::uint32_t revision) {
+    flightweave::FrameShift shift;
+    shift.translation = translation;
+    shift.new_revision = revision;
+    flightweave::rebase(*previous_, shift);
     return true;
 }
 

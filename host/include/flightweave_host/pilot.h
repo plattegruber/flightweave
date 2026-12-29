@@ -65,6 +65,9 @@ public:
     virtual PilotOutput advance(const PilotInput& input, BodyState& body) = 0;
     // A copy with all internal state, for save and restore.
     virtual std::unique_ptr<Pilot> clone() const = 0;
+    // The reference origin moved: every position the pilot remembers becomes
+    // position - translation (the convention of flightweave::FrameShift).
+    virtual void rebase(Vec3 translation) { static_cast<void>(translation); }
 };
 
 // The function that says what an order means. flightweave::reference is the definition;
@@ -117,6 +120,9 @@ public:
                             ReferencePilotOptions options = {});
     PilotOutput advance(const PilotInput& input, BodyState& body) override;
     std::unique_ptr<Pilot> clone() const override;
+    void rebase(Vec3 translation) override {
+        reference_position_ = reference_position_ - translation;
+    }
 
 private:
     ReferenceFn reference_;

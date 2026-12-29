@@ -368,6 +368,19 @@ std::string format_summary(const Summary& s, bool per_agent) {
     out << "tracking error  " << num(s.max_tracking_error, 4) << " m at most (agent "
         << id_text(s.max_tracking_error_id) << ")\n";
     out << "slot changes    " << s.slot_changes << "\n";
+    if (s.replay.checked) {
+        out << "replay          saved at " << num(s.replay.saved_at) << " s and restored, "
+            << s.replay.ticks_compared << " ticks compared: ";
+        if (s.replay.diverged) {
+            out << "FIRST DIVERGENT TICK " << s.replay.first_divergent_tick;
+            if (s.replay.first_divergent_agent != no_id) {
+                out << " (command of agent " << s.replay.first_divergent_agent << ")";
+            }
+            out << "\n";
+        } else {
+            out << "identical, no divergent tick\n";
+        }
+    }
     out << "status counts  ";
     for (std::size_t i = 0; i < status_count; ++i) {
         if (s.status_counts[i] == 0) continue;
@@ -442,6 +455,17 @@ std::string summary_json(const Summary& s) {
         << ", \"time_s\": " << json_num(s.peak_speed_time) << "},\n";
     out << "  \"max_tracking_error_m\": " << json_num(s.max_tracking_error) << ",\n";
     out << "  \"slot_changes\": " << s.slot_changes << ",\n";
+    if (s.replay.checked) {
+        out << "  \"replay\": {\"saved_at_s\": " << s.replay.saved_at << ", \"ticks_compared\": "
+            << s.replay.ticks_compared << ", \"diverged\": " << (s.replay.diverged ? "true" : "false")
+            << ", \"first_divergent_tick\": ";
+        if (s.replay.diverged) {
+            out << s.replay.first_divergent_tick;
+        } else {
+            out << "null";
+        }
+        out << "},\n";
+    }
     out << "  \"status_counts\": {";
     for (std::size_t i = 0; i < status_count; ++i) {
         out << (i == 0 ? "" : ", ")

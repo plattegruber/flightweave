@@ -105,6 +105,17 @@ struct Summary {
     std::uint64_t host_assist_ticks = 0;
     std::uint32_t slot_changes = 0;  // release B; always 0 here
 
+    // A05, filled by whoever made the comparison (evaluate() does not): the run was saved,
+    // restored and flown again, and compared tick by tick with the run it was saved from.
+    struct Replay {
+        bool checked = false;
+        double saved_at = 0;            // s
+        std::size_t ticks_compared = 0;  // physics ticks present in both runs
+        bool diverged = false;
+        std::uint64_t first_divergent_tick = 0;  // physics tick; valid if diverged
+        Id first_divergent_agent = no_id;        // if it was a command that differed first
+    } replay;
+
     std::vector<AgentOutcome> agents;
     std::vector<Failure> failures;   // empty: the run passed
     std::vector<std::string> notes;  // not failures: rejected ticks, conflict statuses, ...

@@ -26,6 +26,8 @@ namespace fwhost {
 // --- The record of a run ---------------------------------------------------------------
 
 struct AgentSample {
+    // In the coordinates the run began in: if the host moved its reference origin on the way
+    // (Simulator::rebase), the moves are taken out again, so one recording is one frame.
     Vec3 position{};
     Vec3 velocity{};
     // Reported by the pilot for the step that ENDED at this tick (zero at the first tick).
@@ -62,6 +64,9 @@ struct OrderRecord {
     double time_to_violation = flightweave::infinity;
     bool finite = true;  // every numeric field of the order was finite
     bool fresh = false;  // issued at this coordination tick (false: an older order still in force)
+    // order_hash() of the order in force: the canonical command of this agent, to compare
+    // two runs id by id.
+    std::uint64_t hash = 0;
 };
 
 struct CoordinationRecord {
@@ -96,6 +101,17 @@ struct Divergence {
 };
 Divergence first_divergence(const Recording& a, const Recording& b);
 
+// The same for the commands, id by id: the first coordination tick present in both
+// recordings at which some agent's order differs (OrderRecord::hash), and the lowest such id.
+struct CommandDivergence {
+    bool diverged = false;
+    std::uint64_t physics_tick = 0;
+    flightweave::Tick tick = 0;
+    Id agent = no_id;
+    std::size_t compared = 0;  // coordination ticks present in both
+};
+CommandDivergence first_command_divergence(const Recording& a, const Recording& b);
+
 // --- The simulator ---------------------------------------------------------------------
 
 using PilotFactory = std::function<std::unique_ptr<Pilot>(const AgentSpec&)>;
@@ -116,6 +132,10 @@ struct SimOptions {
     double settle_extra = 0.0;
     // false: keep only the latest frame (long benchmark runs).
     bool record = true;
+    // Fault injection (A05): called with every snapshot after it has been built and before
+    // it is handed to the coordinator, to damage it. The spans of buffers.snapshot must
+    // still point at what is to be submitted when it returns.
+    std::function<void(flightweave::Tick, SnapshotBuffers&)> tamper;
 };
 
 // Everything needed to carry on from one instant: bodies, pilots, orders, the coordinator's
@@ -133,6 +153,9 @@ struct Checkpoint {
     std::vector<std::int64_t> inside_since;
     std::int64_t settled_tick = -1;
     std::vector<std::byte> coordinator;
+    Scenario scenario;  // as it stands in the host's present coordinates
+    Vec3 origin_shift{};
+    std::uint32_t frame_revision = 0;
     Frame frame;
     CoordinationRecord last_coordination;
     bool has_coordination = false;
@@ -173,6 +196,16 @@ public:
     Checkpoint save() const;
     bool restore(const Checkpoint& checkpoint);
 
+    // A05. Moves the reference origin by `translation`: from now on every position the host
+    // holds or supplies is the old one minus `translation` (bodies, berths, obstacles, the
+    // intruder's track, the orders in force, the pilots' references), the coordinator's
+    // memory is rebased with it (flightweave::rebase) and the snapshots carry the next
+    // Clock::frame_revision. Velocities do not change. Only between two physics ticks, as
+    // everything here; false if the coordinator cannot follow.
+    // The recording stays in the coordinates the run began in.
+    bool rebase(Vec3 translation);
+    Vec3 origin_shift() const { return origin_shift_; }
+
 private:
     void coordinate();
     void push_frame(const std::vector<PilotOutput>* outputs);
@@ -202,6 +235,8 @@ private:
     std::vector<std::int64_t> inside_since_;
     std::int64_t settled_tick_ = -1;
     std::vector<std::size_t> by_id_;  // agent indices in ascending id
+    Vec3 origin_shift_{};             // sum of all rebase() translations
+    std::uint32_t frame_revision_ = 0;
 
     SnapshotBuffers buffers_;
     WorldState world_;
@@ -224,5 +259,7 @@ RenderLoopStats run_render_loop(Simulator& simulator, int render_hz,
 
 // Host-side canonical hash of one order (every field that steers a pilot or is reported).
 std::uint64_t order_hash(const flightweave::Guidance& order);
+// No NaN anywhere in the order, and no infinity where the order must be a number.
+bool order_is_finite(const flightweave::Guidance& order);
 
 }  // namespace fwhost

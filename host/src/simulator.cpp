@@ -64,10 +64,13 @@ OrderRecord make_record(const Guidance& g, bool fresh) {
     r.time_to_violation = g.time_to_violation;
     r.finite = finite_order(g);
     r.fresh = fresh;
+    r.hash = order_hash(g);
     return r;
 }
 
 }  // namespace
+
+bool order_is_finite(const Guidance& order) { return finite_order(order); }
 
 std::uint64_t order_hash(const Guidance& g) {
     Fnv h;
@@ -114,6 +117,38 @@ const CoordinationRecord* coordination_at(const Recording& recording, std::uint6
                                });
     if (it == list.begin()) return nullptr;
     return &*(it - 1);
+}
+
+CommandDivergence first_command_divergence(const Recording& a, const Recording& b) {
+    CommandDivergence result;
+    std::size_t j = 0;
+    for (const CoordinationRecord& mine : a.coordination) {
+        while (j < b.coordination.size() && b.coordination[j].physics_tick < mine.physics_tick) ++j;
+        if (j == b.coordination.size()) break;
+        const CoordinationRecord& other = b.coordination[j];
+        if (other.physics_tick != mine.physics_tick) continue;
+        ++result.compared;
+        Id first = no_id;
+        for (std::size_t i = 0; i < a.ids.size(); ++i) {
+            // By id: the two recordings need not list their agents in the same order.
+            std::size_t k = b.ids.size();
+            for (std::size_t m = 0; m < b.ids.size(); ++m) {
+                if (b.ids[m] == a.ids[i]) k = m;
+            }
+            const bool same = k < other.orders.size() && i < mine.orders.size() &&
+                              mine.orders[i].present == other.orders[k].present &&
+                              mine.orders[i].hash == other.orders[k].hash;
+            if (!same && (first == no_id || a.ids[i] < first)) first = a.ids[i];
+        }
+        if (first != no_id || mine.committed != other.committed) {
+            result.diverged = true;
+            result.physics_tick = mine.physics_tick;
+            result.tick = mine.tick;
+            result.agent = first;
+            return result;
+        }
+    }
+    return result;
 }
 
 Divergence first_divergence(const Recording& a, const Recording& b) {
@@ -233,7 +268,7 @@ void Simulator::push_frame(const std::vector<PilotOutput>* outputs) {
     frame.agents.resize(bodies_.size());
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         AgentSample& sample = frame.agents[i];
-        sample.position = bodies_[i].position;
+        sample.position = bodies_[i].position + origin_shift_;
         sample.velocity = bodies_[i].velocity;
         sample.reference_velocity = bodies_[i].velocity;
         if (outputs != nullptr) {
@@ -245,7 +280,7 @@ void Simulator::push_frame(const std::vector<PilotOutput>* outputs) {
     }
     const IntruderState intruder = intruder_at(scenario_, frame.time);
     frame.intruder_present = intruder.present;
-    frame.intruder_position = intruder.position;
+    frame.intruder_position = intruder.position + origin_shift_;
     frame.state_hash = compute_hash();
     if (!options_.record) recording_.frames.clear();
     recording_.frames.push_back(std::move(frame));
@@ -285,6 +320,7 @@ void Simulator::update_finish() {
 void Simulator::coordinate() {
     const std::size_t n = bodies_.size();
     world_.time = time();
+    world_.frame_revision = frame_revision_;
     world_.bodies = bodies_;
     world_.feedback.clear();
     if (options_.feedback) {
@@ -311,6 +347,7 @@ void Simulator::coordinate() {
     }
     build_snapshot(scenario_, world_, static_cast<flightweave::Tick>(coordination_count_),
                    coordination_dt(), options_.snapshot, buffers_);
+    if (options_.tamper) options_.tamper(buffers_.snapshot.clock.tick, buffers_);
     const TickOutput out = coordinator_->step(buffers_.snapshot);
 
     CoordinationRecord record;
@@ -397,6 +434,26 @@ void Simulator::run_until(double seconds) {
     }
 }
 
+bool Simulator::rebase(Vec3 translation) {
+    if (!valid() || !flightweave::is_finite(translation)) return false;
+    const std::uint32_t revision = frame_revision_ + 1;
+    if (!coordinator_->rebase(translation, revision)) return false;
+    frame_revision_ = revision;
+    origin_shift_ = origin_shift_ + translation;
+    scenario_ = with_origin_shift(std::move(scenario_), -translation);
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        bodies_[i].position = bodies_[i].position - translation;
+        // The only position an order carries: the point a Hold keeps.
+        orders_[i].target_position = orders_[i].target_position - translation;
+        pilots_[i]->rebase(translation);
+    }
+    // The state hash covers positions, so it is a new one from here on; the frame of this
+    // tick is restamped so that the recording has one hash per tick, that of the state the
+    // run continues from.
+    if (!recording_.frames.empty()) recording_.frames.back().state_hash = compute_hash();
+    return true;
+}
+
 Checkpoint Simulator::save() const {
     Checkpoint c;
     c.physics_tick = tick_;
@@ -411,6 +468,9 @@ Checkpoint Simulator::save() const {
     c.inside_since = inside_since_;
     c.settled_tick = settled_tick_;
     c.coordinator = coordinator_->save();
+    c.scenario = scenario_;
+    c.origin_shift = origin_shift_;
+    c.frame_revision = frame_revision_;
     if (!recording_.frames.empty()) c.frame = recording_.frames.back();
     if (!recording_.coordination.empty()) {
         c.last_coordination = recording_.coordination.back();
@@ -439,6 +499,9 @@ bool Simulator::restore(const Checkpoint& c) {
     saturated_since_coordination_ = c.saturated_since_coordination;
     inside_since_ = c.inside_since;
     settled_tick_ = c.settled_tick;
+    if (c.scenario.agents.size() == n) scenario_ = c.scenario;
+    origin_shift_ = c.origin_shift;
+    frame_revision_ = c.frame_revision;
     recording_.frames.clear();
     recording_.coordination.clear();
     if (c.has_coordination) recording_.coordination.push_back(c.last_coordination);
