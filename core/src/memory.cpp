@@ -53,6 +53,10 @@ void add_word(detail::Hasher& hasher, T value) {
     hasher.add(static_cast<std::uint64_t>(value));
 }
 
+// Every field of AgentMemory, in declaration order. A field added to memory.h belongs here,
+// in operator== and in the one-field-at-a-time list of tests/test_foundation.cpp ("hash(Memory)
+// is stable, sensitive, and agrees with operator=="), which is what notices a field that is
+// compared but not hashed.
 void add_agent(detail::Hasher& h, const AgentMemory& a) {
     add_word(h, a.id);
     add_word(h, a.group);

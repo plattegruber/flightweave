@@ -608,6 +608,7 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     CHECK(changed([](Memory& m) { m.agents[1].detour_normal = {0, -1, 0}; }));
     CHECK(changed([](Memory& m) { m.agents[2].best_remaining = 12.0; }));
     CHECK(changed([](Memory& m) { m.agents[2].progress_tick = 5; }));
+    CHECK(changed([](Memory& m) { m.agents[2].last_remaining = 12.5f; }));
     CHECK(changed([](Memory& m) { m.agents[2].stall_stage = 2; }));
     CHECK(changed([](Memory& m) { m.agents[2].has_flipped = true; }));
     CHECK(changed([](Memory& m) { m.agents[2].flip_tick = 6; }));
@@ -621,6 +622,10 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     CHECK(changed([](Memory& m) { m.agents[2].tracking_error = 0.1; }));
     CHECK(changed([](Memory& m) { m.agents[2].derated = true; }));
     CHECK(changed([](Memory& m) { m.agents[2].derated_tick = 8; }));
+    // The steady-order run of memory_version 2, which decides when an order is judged.
+    CHECK(changed([](Memory& m) { m.agents[2].settling = true; }));
+    CHECK(changed([](Memory& m) { m.agents[2].settled_order = {0, 1, 0}; }));
+    CHECK(changed([](Memory& m) { m.agents[2].settled_tick = 9; }));
     CHECK(changed([](Memory& m) { m.agents[2].phase = Phase::Transit; }));
     CHECK(changed([](Memory& m) { m.agents[2].status = Status::Valid; }));
     CHECK(changed([](Memory& m) { m.agents[2].reason = Reason::Detour; }));
