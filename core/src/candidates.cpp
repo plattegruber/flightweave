@@ -318,11 +318,18 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
     set_ordinary(c, preference, out[candidate::coast], Vec3{}, c.start_velocity);
 
     // brake: straight to the rest velocity, now. A Stop order: no hold, expires at once.
+    // Its commit is the expiry branch itself, at the contingency brake, and like `keep` it
+    // is not shortened to the planning share of the acceleration: the Stop order tells the
+    // pilot to brake at fallback_brake from second 0, and with acceleration_fraction below
+    // contingency_brake_fraction a shortened commit was a slower brake than the order's
+    // (8.75e-4 m apart after one tick at 0.5 and 0.85). The contingency brake is a share of
+    // the braking the body has against its motion in any attitude (planning_limits.h), and
+    // braking towards the rest velocity cannot take the speed over its cap.
     {
         Candidate& brake = out[candidate::brake];
         const Vec3 requested = approach_acceleration(c.start_velocity, rest_velocity,
                                                      me.planning.contingency_brake, world.dt);
-        set_ordinary(c, preference, brake, attainable(c, requested), rest_velocity);
+        set_ordinary(c, preference, brake, requested, rest_velocity);
         brake.hold_time = 0;
         brake.brake_tick = world.tick;
     }

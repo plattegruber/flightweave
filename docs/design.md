@@ -225,6 +225,14 @@ share of the braking (`acceleration_fraction` · `max_braking` · *s*, which a c
 the motion may use) and the fallback brake, so neither a commit nor the expiry branch is
 cut back by a pilot that enforces the cap.
 
+The `brake` candidate (a Stop order) commits at the contingency brake itself and is not
+shortened to the planning share of the acceleration, as the remainder of a kept plan is
+not. `acceleration_fraction` and `contingency_brake_fraction` are independent, and with
+the first below the second a shortened commit was a slower brake than the one the Stop
+order prescribes from second 0: with 0.5 and 0.85 the body was 8.75e-4 m from the planned
+position after every Stop tick (`tests/test_stop_brake_rate.cpp`). With the defaults (0.90
+and 0.85) nothing was shortened and nothing changes.
+
 ### 4.2 Targets and the rest velocity (`resolve.h`)
 
 A grouped agent's target is its slot in the group frame (origin **p_F**, velocity **v_F**,

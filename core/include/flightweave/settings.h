@@ -27,7 +27,8 @@ struct Safety {
     // (0, 1]. ... orders no more than this share of the attainable acceleration ...
     double acceleration_fraction = 0.90;
     // (0, 1]. ... certifies every contingency at this share of Ability::max_braking, which
-    // is also Guidance::fallback_brake ...
+    // is also Guidance::fallback_brake (it may be above acceleration_fraction: the expiry
+    // brake and a Stop order are not held to that share) ...
     double contingency_brake_fraction = 0.85;
     // (0, contingency_brake_fraction]. ... and plans arrivals at this share of it.
     double arrival_brake_fraction = 0.60;

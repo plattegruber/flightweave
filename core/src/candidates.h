@@ -52,7 +52,8 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //               has drifted away from is an announcement that is never flown.)
 //   coast       zero; intent = present velocity
 //   brake       approach_acceleration(velocity, rest_velocity, contingency_brake); intent =
-//               rest_velocity; hold_time 0 (it becomes a Stop order)
+//               rest_velocity; hold_time 0 (it becomes a Stop order). Not shortened to the
+//               planning share: its commit is the expiry brake the Stop order prescribes
 //   keep        the remainder of the last certified plan, whatever `rest_velocity` is: its
 //               contingency IS remainder_path (path.h), with the rest velocity, brake and
 //               brake_tick of memory. Before that brake tick its acceleration is zero (a
@@ -77,8 +78,8 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //   corner      acceleration * intent_time, the same for the corners (+-e1 +-e2 +-e3) / sqrt(3)
 //               in binary order of the signs
 //
-// Every acceleration goes through limit_speed and then sustained_acceleration (in that order,
-// planning_limits.h), every intent velocity
+// Every acceleration but those of keep and brake goes through limit_speed and then
+// sustained_acceleration (in that order, planning_limits.h), every intent velocity
 // is shortened to the cruise speed relative to the rest velocity. Except for keep and brake,
 // brake_tick is tick + 1 + order_grace_ticks and hold_time is order_grace_ticks * dt +
 // response delay. base_cost is
