@@ -1,7 +1,8 @@
-// flightweave_school: the 30-drone school (Acceptance A01, A02) and the A03 encounters on
-// the reference host, headless.
+// flightweave_school: the 30-drone school (Acceptance A01) and the acceptance cases A02 to
+// A05 on the reference host, headless.
 //
 //   flightweave_school [scenario.json] [options]
+//   flightweave_school [scenario.json] --case a02|a03|a04|a05 [--out <dir>]
 //
 // It prints a summary per run and exits 0 only if every acceptance assertion of every run
 // it made holds (1: an assertion failed; 2: bad usage or unreadable scenario).
@@ -18,6 +19,7 @@
 
 #include "flightweave/flightweave.h"
 #include "flightweave_host/acceptance.h"
+#include "flightweave_host/cases.h"
 #include "flightweave_host/clearance.h"
 #include "flightweave_host/coordinator.h"
 #include "flightweave_host/intercept.h"
@@ -56,6 +58,8 @@ struct Options {
     bool has_replay = false;
     double replay_at = 0;
     bool shuffle = false;
+    std::string acceptance_case;
+    std::string case_output;
 };
 
 void usage() {
@@ -63,6 +67,10 @@ void usage() {
         "usage: flightweave_school [scenario.json] [options]\n"
         "  scenario.json        scenario in the school.json layout\n"
         "                       (default: " FLIGHTWEAVE_SCHOOL_FIXTURE ")\n"
+        "  --case <name>        a whole acceptance case with all its runs and assertions:\n"
+        "                       a02 (weaker member), a03 (encounters), a04 (membership and moving\n"
+        "                       home), a05 (replay and bad inputs); a02 and a05 fly the scenario\n"
+        "  --out <dir>          with --case: write the traces of its main runs into <dir>\n"
         "  --builtin <name>     an A03 scene instead of a file: head-on, ballistic, vertical,\n"
         "                       vertical-ballistic, unavoidable\n"
         "  --crossing           A01: run the baseline, then the run with the crossing intruder\n"
@@ -153,6 +161,10 @@ bool parse_arguments(int argc, char** argv, Options& o, std::string& error) {
                 return false;
             }
             o.has_deadline = true;
+        } else if (arg == "--case") {
+            if (!value(o.acceptance_case)) return false;
+        } else if (arg == "--out") {
+            if (!value(o.case_output)) return false;
         } else if (arg == "--trace") {
             if (!value(o.trace_path)) return false;
         } else if (arg == "--agent") {
@@ -440,6 +452,34 @@ int main(int argc, char** argv) {
         std::cerr << "error: " << error << "\n";
         usage();
         return 2;
+    }
+
+    if (!o.acceptance_case.empty()) {
+        CaseOptions options;
+        options.output_dir = o.case_output;
+        CaseReport report;
+        if (o.acceptance_case == "a03") {
+            report = run_a03(options);
+        } else if (o.acceptance_case == "a04") {
+            report = run_a04(options);
+        } else if (o.acceptance_case == "a02" || o.acceptance_case == "a05") {
+            const LoadResult loaded = load_scenario(o.scenario_path);
+            if (!loaded.ok) {
+                std::cerr << "error: " << o.scenario_path << ": " << loaded.error << "\n";
+                return 2;
+            }
+            report = o.acceptance_case == "a02" ? run_a02(loaded.scenario, options)
+                                                : run_a05(loaded.scenario, options);
+        } else {
+            std::cerr << "error: unknown --case " << o.acceptance_case << "\n";
+            return 2;
+        }
+        std::cout << report.text;
+        for (const Failure& failure : report.failures) {
+            std::cout << "FAILED          [" << failure.check << "] " << failure.detail << "\n";
+        }
+        std::cout << "overall         " << (report.passed() ? "PASS" : "FAIL") << "\n";
+        return report.passed() ? 0 : 1;
     }
 
     Scenario scenario;

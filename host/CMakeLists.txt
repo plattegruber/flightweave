@@ -3,6 +3,7 @@
 # standard library, and it sees flightweave only through the public headers.
 add_library(flightweave_host STATIC
   src/acceptance.cpp
+  src/cases.cpp
   src/clearance.cpp
   src/coordinator.cpp
   src/intercept.cpp

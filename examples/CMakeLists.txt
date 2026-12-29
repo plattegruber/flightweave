@@ -41,25 +41,17 @@ if(TARGET flightweave_host)
   set_tests_properties(acceptance.a01_school_baseline acceptance.a01_school_crossing
     PROPERTIES LABELS acceptance TIMEOUT 600)
 
-  # The other cases are registered on request until each has been accepted on its own:
-  # configure with -DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON.
-  option(FLIGHTWEAVE_REGISTER_ACCEPTANCE
-    "Register the A02, A03 and A05 flightweave_school runs with ctest (label: acceptance)" OFF)
-  if(FLIGHTWEAVE_REGISTER_ACCEPTANCE)
-    add_test(NAME acceptance.a02_weak_member
-      COMMAND flightweave_school --weak 107:0.5 --deadline 150)
-    add_test(NAME acceptance.a03_head_on COMMAND flightweave_school --builtin head-on)
-    add_test(NAME acceptance.a03_ballistic COMMAND flightweave_school --builtin ballistic)
-    add_test(NAME acceptance.a03_vertical COMMAND flightweave_school --builtin vertical)
-    add_test(NAME acceptance.a03_unavoidable COMMAND flightweave_school --builtin unavoidable)
-    add_test(NAME acceptance.a05_replay
-      COMMAND flightweave_school --replay 12 --render-hz 144)
-    set_tests_properties(
-      acceptance.a02_weak_member acceptance.a03_head_on
-      acceptance.a03_ballistic acceptance.a03_vertical acceptance.a03_unavoidable
-      acceptance.a05_replay
-      PROPERTIES LABELS acceptance TIMEOUT 600)
-  endif()
+  # A02 to A05: one test per case. Each is a battery of flights with its own assertions
+  # (host/include/flightweave_host/cases.h); the runner prints every run's summary and every
+  # assertion, and exits non-zero if any failed. a02 and a05 fly fixtures/school.json.
+  add_test(NAME acceptance.a02_weak_member COMMAND flightweave_school --case a02)
+  add_test(NAME acceptance.a03_encounters COMMAND flightweave_school --case a03)
+  add_test(NAME acceptance.a04_membership_moving_home COMMAND flightweave_school --case a04)
+  add_test(NAME acceptance.a05_replay_bad_inputs COMMAND flightweave_school --case a05)
+  set_tests_properties(
+    acceptance.a02_weak_member acceptance.a03_encounters
+    acceptance.a04_membership_moving_home acceptance.a05_replay_bad_inputs
+    PROPERTIES LABELS acceptance TIMEOUT 900)
 endif()
 
 # The JetSelect-driven repeat of A01 (rigid bodies, real nozzle forces). Needs jetselect.
