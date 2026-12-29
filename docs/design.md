@@ -371,7 +371,31 @@ under `sweep_tolerance` (5 mm). The bound is one-sided: a sweep may call a clear
 conflict, never the reverse. What a result promises: the gap is never above the true
 minimum; when it is below the gap asked for it is within the tolerance of the true minimum;
 when the pair is clear it is only a lower bound. Selection therefore sweeps intents against
-the comfort gap wherever it uses the value. Growing radii are refined like curvature. Over
+the comfort gap wherever it uses the value.
+
+**Growing radii.** A radius sum *R*(t) that grows across a piece is minimised together
+with the chord: with *R* convex (`acceleration_bound` ≥ 0) it lies under its secant, so the
+gap on the piece is at least |**r0** + *u*(**r1** − **r0**)| − (*R*(t0) + *u*(*R*(t1) − *R*(t0)))
+minus the chord error, whose minimum over *u* has a closed form, and the bound is within
+2 × chord error + `acceleration_bound` · *h*²/8 of the truth. Where *R* grows at least as
+fast as the two centres can approach anywhere on the piece, the gap does not increase
+across it and its minimum is the value at the end, exactly, in one evaluation; the instant
+at which it is first below the gap asked for is found by bisection. So a linear growth
+costs no refinement however fast it is, a quadratic one only before *t* = relative speed /
+`acceleration_bound`, and the cost of a sweep does not depend on the uncertainty a host
+declares. As first integrated the bound was (smallest chord distance) − (largest radius of
+the piece) and the whole variation of the radius was charged to the error: a piece was
+halved until growth × *h* was under 5 mm, a cost proportional to growth / tolerance that
+only the depth limit of 40 halvings ended. One agent and one `Traffic` contact with
+`velocity_uncertainty` 1e12, which validation accepts, did not return from `step()`;
+thirty agents and one contact with `acceleration_bound` 20 did not finish a tick in 100 s,
+and with `velocity_uncertainty` 30 the slowest tick took 0.61 s. Those ticks now take
+0.2 ms, 5 ms and 4 ms (tests `[growth]`, which also check the new bound against sampling
+for growths up to 1e12). Results differ from the old bound by less than the tolerance
+wherever a radius grows; of the acceptance flights only the three ballistic scenes of A03
+have such a body (an uncontrolled agent, 0.25 m/s), and their state hashes changed
+(section 15). A shrinking radius sum, which nothing in the library produces, is swept with
+the old bound. Over
 an infinite interval, tails with relative speed below 1e-9 m/s are at relative rest (two
 brake-outs to one rest velocity end equal only to rounding), and a radius sum that grows
 for ever reports a lost gap, so uncertain movers are always given a finite horizon.
@@ -1905,11 +1929,11 @@ neighbour 107 has to go round, is the last of them).
 | Scene | min swept gap | at | arrived (both, or the one controlled) | state hash |
 |---|---|---|---|---|
 | Head-on along X | 4.521 m | 9.23 s | 27.767 s | `3e208fd0c8df45db` |
-| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `221da3e229a70db2` |
+| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `fd3c94936bc85bed` |
 | Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `ace6f19a9cbd2b68` |
 | Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `f7e4f87af0cbee8d` |
-| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `b23aacd9fc21a07b` |
-| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `5dea02e0f9d8c6e6` |
+| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `ace4f603d4efadaa` |
+| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `7f33bcf25327c325` |
 
 An agent alone flies the leg in 27.767 s, so the encounter costs 0.13 s at most. Every scene
 is flown twice and once with the input arrays shuffled every tick: state hashes at every

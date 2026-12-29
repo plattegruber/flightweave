@@ -41,11 +41,11 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example, benchmark, Unreal boundary tests), no compiler
-warning with either. With the default options it is 354 tests, six of them acceptance flights:
+warning with either. With the default options it is 357 tests, six of them acceptance flights:
 
 ```
-g++ 13.3.0      100% tests passed, 0 tests failed out of 373   (acceptance: 8 tests)
-clang++ 18.1.3  100% tests passed, 0 tests failed out of 373   (acceptance: 8 tests)
+g++ 13.3.0      100% tests passed, 0 tests failed out of 376   (acceptance: 8 tests)
+clang++ 18.1.3  100% tests passed, 0 tests failed out of 376   (acceptance: 8 tests)
 ```
 
 All commands below are run from the repository root; the binaries are in `build/examples/`. The
@@ -364,11 +364,11 @@ brief gives no limits for this case; the school's are used (14 m/s, 2 m/s²).
 | Scene | Smallest swept gap | Arrival (alone: 27.767 s) | State hash |
 |---|---|---|---|
 | Head-on, both cooperating | 4.521 m | 27.767 s both | `3e208fd0c8df45db` |
-| Second body ballistic, not participating | 4.681 m | 27.900 s | `221da3e229a70db2` |
+| Second body ballistic, not participating | 4.681 m | 27.900 s | `fd3c94936bc85bed` |
 | Vertical (axes permuted), both cooperating | 4.531 m | 27.867 s and 27.767 s | `ace6f19a9cbd2b68` |
 | Third permutation, both cooperating | 4.534 m | 27.867 s and 27.767 s | `f7e4f87af0cbee8d` |
-| Vertical, ballistic | 4.681 m | 27.900 s | `b23aacd9fc21a07b` |
-| Third permutation, ballistic | 4.681 m | 27.900 s | `5dea02e0f9d8c6e6` |
+| Vertical, ballistic | 4.681 m | 27.900 s | `ace4f603d4efadaa` |
+| Third permutation, ballistic | 4.681 m | 27.900 s | `7f33bcf25327c325` |
 
 In each: blocked 0.000 s, waiting 0.000 s, no host assistance, and
 

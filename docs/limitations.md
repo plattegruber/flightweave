@@ -127,6 +127,13 @@ counters and a profile, measured with care on a slightly earlier core.
   and of 7.5. Nothing has been optimised yet.
 - **Cost grows with the square of the agent count** even when nobody interacts, because every
   other body is swept for every agent every tick. There is no spatial index.
+- **A large declared uncertainty costs clearance, not time.** `velocity_uncertainty` and
+  `acceleration_bound` are accepted up to 1e12 and no longer change what a sweep costs (they once
+  did: a tick with `velocity_uncertainty` 1e12 did not return). What they do is grow the contact's
+  keep-out over the time it is predicted for: with `acceleration_bound` 20 its radius would be
+  16 km after 40 s. Thirty agents flying 200 m from such a contact all report
+  `UnavoidableConflict` on every tick, where with `acceleration_bound` 0 all are `Valid`. That is
+  the answer to the number that was declared. Declare what the mover can do.
 - **At 20 Hz one tick is 50 ms.** 256 agents take most of that in the sparse scene, and more than
   that on many ticks of the crowded one.
 - **No heap allocation**, on the first tick or any later one, in every case measured.

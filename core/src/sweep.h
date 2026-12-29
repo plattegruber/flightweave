@@ -44,8 +44,10 @@ struct Clearance {
 // acceleration is zero the closest approach is exact (linear_approach). On a piece of length
 // h with relative acceleration |a_rel| the centre distance is bounded below by the chord
 // distance minus |a_rel| h^2 / 8; a piece whose bound does not show `required_gap` is halved
-// until it does or until |a_rel| h^2 / 8 <= tolerance, at which point the bound is reported
-// as it stands. Radius growth is taken at the end of each piece (its largest value there).
+// until it does or until its slack, 2 |a_rel| h^2 / 8 + growth2 h^2 / 8, is inside the
+// tolerance, at which point the bound is reported as it stands. A radius sum that grows
+// across a piece is minimised together with the chord (sweep.cpp), so the cost of a sweep
+// does not depend on how fast it grows: linear growth costs no refinement at all.
 // The unaccelerated tails are one exact evaluation out to t_end.
 //
 // `required_gap` only decides when to stop refining and what `clear` means; the reported gap

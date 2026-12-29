@@ -92,7 +92,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 ctest --test-dir build --parallel 4
 ```
 
-354 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+357 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out). The tests use Catch2: an installed copy, or a download at
 configure time. `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
 

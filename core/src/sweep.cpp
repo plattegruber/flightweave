@@ -16,12 +16,34 @@
 // at the chord's closest parameter is within e of it. A reported bound is therefore at
 // most 2 e below the true minimum of its piece.
 //
-// Keep-out radii may grow with time (radius + growth t + growth2 t^2 / 2). The bound uses
-// the largest radius sum of the piece, which costs at most (largest - smallest) of slack.
+// GROWING RADII. Keep-out radii may grow with time: R(t) = radius + growth t + growth2
+// t^2 / 2. With growth2 >= 0, R is convex and lies under its secant across the piece, and
+// the curve lies within e of the chord taken at the same fraction u of the piece (a
+// quadratic minus its secant), so on the piece
+//
+//     gap(t) >= |r0 + (r1 - r0) u| - (R(t0) + (R(t1) - R(t0)) u) - e
+//
+// whose minimum over u in [0, 1] has a closed form (growing_closest): the chord and the
+// growth are minimised together. At that u the true gap is at most the bound plus
+// 2 e + growth2 h^2 / 8 (the secant is that far above R at most), which is the slack. A
+// linear growth, however fast, costs no slack at all.
+//
+// Where the radius sum grows at least as fast as the centres can approach each other
+// anywhere on the piece (R'(t0) >= the larger relative speed of its two ends), the gap does
+// not increase across the piece: its minimum is the value at the end, one exact evaluation,
+// whatever growth2 is. A quadratic growth is in that state from t = (relative speed) /
+// growth2 on, so only the time before that is refined, at growth2 h^2 / 8 a piece.
+//
+// (As first written the bound was (smallest chord distance) - (largest radius sum of the
+// piece), with the whole variation of the radius sum as slack. A piece was then halved until
+// growth * h was inside the tolerance: a cost proportional to growth / tolerance, which
+// Contact::velocity_uncertainty = 1e12, a value validation accepts, turned into 2^40 leaves.
+// That bound is still what a shrinking radius sum (growth2 < 0, which nothing in the
+// library produces) is swept with.)
 //
 // REFINEMENT. A piece is a leaf when
 //     its bound shows the required gap, or
-//     its total slack 2 e + (radius variation) is within the tolerance, or
+//     its total slack 2 e + growth2 h^2 / 8 is within the tolerance, or
 //     a violation has already been found earlier in time and the bound cannot lower the
 //       smallest gap found so far (it then changes nothing in the result),
 // otherwise it is halved, earlier half first. Consequences:
@@ -132,6 +154,79 @@ RadiusRange radius_range(double r, double g, double g2, double t0, double t1) {
     return range;
 }
 
+// Smallest value of |p0 + (p1 - p0) u| - rise * u over u in [0, 1], and where: a chord of
+// the relative position against a radius sum that changes by `rise` across it, linearly. The
+// function is convex (a norm of an affine function, minus a linear one), so the clamped
+// stationary point is the minimum; the two ends are compared as well, so that rounding in
+// the stationary point can only ever cost accuracy inside the piece, never at an end.
+struct GrowingClosest {
+    double value = 0;      // m
+    double parameter = 0;  // u
+};
+GrowingClosest growing_closest(Vec3 p0, Vec3 p1, double rise) {
+    const Vec3 d = p1 - p0;
+    const double dd = length_squared(d);
+    const auto value = [&](double u) {
+        // At the far end p1 itself: p0 + 1 * (p1 - p0) need not round back to it.
+        const Vec3 at = u == 1.0 ? p1 : (u == 0.0 ? p0 : p0 + d * u);
+        return length(at) - rise * u;
+    };
+    GrowingClosest best{value(0.0), 0.0};
+    const double at_end = value(1.0);
+    if (at_end < best.value) {
+        best = {at_end, 1.0};
+    }
+    if (!(dd > 0.0)) {
+        return best;
+    }
+    const double span = std::sqrt(dd);
+    if (!(rise < span) || !(rise > -span)) {
+        return best;  // the radius outruns the motion: monotone across the piece
+    }
+    // With u* the foot of the origin on the chord's line and q its distance from it,
+    // |p0 + d u| = sqrt(q^2 + dd (u - u*)^2); the derivative equals `rise` at
+    // u = u* + rise q / (span sqrt(dd - rise^2)).
+    const double foot = -dot(p0, d) / dd;
+    const double q = length(cross(p0, d)) / span;
+    const double u = foot + rise * q / (span * std::sqrt(dd - rise * rise));
+    if (u > 0.0 && u < 1.0) {
+        const double inside = value(u);
+        if (inside < best.value) {
+            best = {inside, u};
+        }
+    }
+    return best;
+}
+
+// The first u in [0, upto] at which |p0 + (p1 - p0) u| - rise * u is down to `reach`: where
+// the bound of a piece with a changing radius sum stops showing the required gap. Only
+// called when the value at `upto` is below `reach`. The smaller root of
+//     |p0 + d u|^2 = (reach + rise u)^2
+// in the form that does not cancel; anything rounding makes of it falls back to 0, the
+// start of the piece, which is never later than the truth.
+double growing_entry(Vec3 p0, Vec3 p1, double rise, double reach, double upto) {
+    const Vec3 d = p1 - p0;
+    const double c = length_squared(p0) - reach * reach;
+    if (!(c > 0.0) || !(reach > 0.0)) {
+        return 0.0;  // inside from the start (or nothing sensible to solve)
+    }
+    const double a = length_squared(d) - rise * rise;
+    const double b = dot(p0, d) - reach * rise;
+    const double discriminant = b * b - a * c;
+    if (!(discriminant >= 0.0)) {
+        return 0.0;
+    }
+    const double denominator = -b + std::sqrt(discriminant);
+    if (!(denominator > 0.0)) {
+        return 0.0;
+    }
+    const double u = c / denominator;
+    if (!(u > 0.0) || !(u <= upto) || !(reach + rise * u >= 0.0)) {
+        return 0.0;
+    }
+    return u;
+}
+
 struct Sweeper {
     Track a;
     Track b;
@@ -152,10 +247,47 @@ struct Sweeper {
           required(required_gap),
           tolerance(tol > min_tolerance ? tol : min_tolerance) {}
 
+    double radius_value(double t) const { return radius + growth * t + growth2 * (0.5 * t * t); }
+
     PathState relative(double t) const {
         const PathState sa = a.at(t);
         const PathState sb = b.at(t);
         return {sa.position - sb.position, sa.velocity - sb.velocity};
+    }
+
+    // Whether the radius sum grows at least as fast as the centres can approach, everywhere
+    // on a piece that starts at t0 with relative states r0 and r1 at its ends. With
+    // growth2 >= 0 the growth rate is smallest at t0; the relative speed of a piece of
+    // constant relative acceleration is largest at one of its ends (it is convex in time).
+    bool outrun(double t0, const PathState& r0, const PathState& r1) const {
+        const double rate = growth + growth2 * t0;
+        const double v0 = length_squared(r0.velocity);
+        const double v1 = length_squared(r1.velocity);
+        return rate > 0.0 && rate * rate >= (v0 > v1 ? v0 : v1);
+    }
+
+    // On a piece [t0, t1] across which the gap does not increase and at whose end it is
+    // below the required gap: a time at which it still shows the required gap, within a
+    // rounding of the first time it does not (t0 if it never shows it). Never later than
+    // the first loss.
+    double first_below(double t0, const PathState& r0, double t1) const {
+        if (!(length(r0.position) - radius_value(t0) >= required)) {
+            return t0;
+        }
+        double lo = t0;
+        double hi = t1;
+        for (int k = 0; k < 64; ++k) {
+            const double middle = lo + 0.5 * (hi - lo);
+            if (!(middle > lo) || !(middle < hi)) {
+                break;
+            }
+            if (length(relative(middle).position) - radius_value(middle) >= required) {
+                lo = middle;
+            } else {
+                hi = middle;
+            }
+        }
+        return lo;
     }
 
     // Rate at which the centres approach, never negative.
@@ -266,8 +398,48 @@ struct Sweeper {
             local = closest.parameter * h;
         }
         const RadiusRange range = radius_range(radius, growth, growth2, t0, t1);
-        const double bound = distance - range.high;
-        slack += range.high - range.low;
+        double bound = distance - range.high;
+        // Where the leaf stops being clear, if it does not show the required gap: exact on a
+        // straight piece with a constant radius sum, otherwise its start unless something
+        // better is known (a refined leaf is short).
+        bool exact_entry = curvature == 0.0 && range.high == range.low;
+        double entry_from = t0;
+        bool have_entry = false;
+        const bool growing = growth != 0.0 || growth2 != 0.0;
+        if (growing && growth2 >= 0.0 && outrun(t0, r0, r1)) {
+            // The radius sum grows at least as fast as the centres can close anywhere on
+            // the piece, so the gap does not increase across it: its smallest value is the
+            // one at the end, exactly, and it is first below the required gap at one
+            // instant, found by bisection on the gap itself.
+            const double r_end = radius_value(t1);
+            bound = length(r1.position) - r_end;
+            slack = 0.0;
+            local = h;
+            exact_entry = false;
+            if (!(bound >= required) && result.clear) {
+                entry_from = first_below(t0, r0, t1);
+                have_entry = true;
+            }
+        } else if (growing && growth2 >= 0.0) {
+            // A radius sum that changes across the piece (see GROWING RADII above): the
+            // chord and the secant of the radius sum are minimised together.
+            const double bump = curvature == 0.0 ? 0.0 : curvature * h * h * 0.125;
+            const double r_begin = radius_value(t0);
+            const double rise = radius_value(t1) - r_begin;
+            const GrowingClosest closest = growing_closest(r0.position, r1.position, rise);
+            bound = closest.value - r_begin - bump;
+            slack = 2.0 * bump + growth2 * h * h * 0.125;
+            local = closest.parameter * h;
+            exact_entry = false;
+            if (!(bound >= required) && result.clear) {
+                entry_from = t0 + h * growing_entry(r0.position, r1.position, rise,
+                                                    required + r_begin + bump,
+                                                    closest.parameter);
+                have_entry = true;
+            }
+        } else {
+            slack += range.high - range.low;
+        }
 
         const double middle = t0 + 0.5 * h;
         const bool shows_required = bound >= required;
@@ -276,12 +448,13 @@ struct Sweeper {
                           !(middle < t1);
         if (shows_required || irrelevant || fine) {
             const double time = t0 + local;
-            // Where the leaf stops being clear: exact on a straight piece with a constant
-            // radius sum, otherwise its start (a refined leaf is short).
             double from = t0;
-            if (!shows_required && result.clear && curvature == 0.0 &&
-                range.high == range.low) {
-                from = t0 + entry_time(r0, local, required + range.high);
+            if (!shows_required && result.clear) {
+                if (exact_entry) {
+                    from = t0 + entry_time(r0, local, required + range.high);
+                } else if (have_entry) {
+                    from = entry_from;
+                }
             }
             leaf(bound, from, time, bound < result.gap ? relative(time) : PathState{});
             return;
