@@ -769,7 +769,11 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
         const double asked = body.required_gap + certify;
         const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end, asked,
                                        shortcut, pair_checks);
-        if (c.clear) {
+        // A pair that rests at the certified gap and moves apart loses nothing, but the sweep's
+        // own error said it did, for every manoeuvre that begins there: two agents that had
+        // stopped for one another within half a millimetre of that gap could then never move
+        // again. The projection has no such error (sweep.h).
+        if (c.clear || projected_gap(contingency, other, end) >= asked) {
             continue;
         }
         run.invariant_failed = true;

@@ -1176,6 +1176,47 @@ TEST_CASE("evaluate: a plan certified at the limit is still certified when it is
     CHECK(lost == 0);
 }
 
+TEST_CASE("evaluate: a pair at rest at the certified gap can still move apart",
+          "[selection][evaluate][certify][integration]") {
+    // Two agents have stopped for one another 0.2 mm outside the gap a new contingency is
+    // certified against (1.5 m and two sweep tolerances). The sweep reports the first tick of
+    // any manoeuvre up to half a millimetre short, so every order but "stay" used to fail
+    // check I, the one straight apart included: neither could ever leave again.
+    Scene s;
+    const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{}, Vec3{-400, 0, 0});
+    s.add_agent(2, Vec3{6.6 + 1.5102, 0, 0}, Vec3{}, Vec3{400, 0, 0});
+    s.resolve(true);
+    const Preference preference = s.preference_of(a);
+    std::array<Candidate, max_candidates> c;
+    generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+    std::uint32_t evictions = 0;
+    const std::uint32_t count =
+            collect_bodies(s.world, a, preference, s.memory[a], s.scratch, evictions, false);
+    REQUIRE(count == 1);
+    REQUIRE(s.scratch[0].invariant);
+    REQUIRE(s.scratch[0].required_gap == Approx(1.5).epsilon(1e-12));
+    const auto tier_of = [&](Vec3 acceleration) {
+        PlanStart start;
+        start.position = s.agents[a].position;
+        start.velocity = s.agents[a].velocity;
+        start.dt = s.dt;
+        start.radius = s.agents[a].radius;
+        Candidate pushed = c[candidate::coast];
+        pushed.acceleration = acceleration;
+        const Path contingency =
+                contingency_path(start, pushed.acceleration, pushed.hold_time,
+                                 pushed.rest_velocity, s.agents[a].planning.contingency_brake);
+        const Path intent = intent_path(start, pushed.acceleration, pushed.intent_velocity,
+                                        s.agents[a].planning.acceleration);
+        std::uint32_t checks = 0;
+        return evaluate(s.world, a, pushed, contingency, intent,
+                        std::span<const ActiveBody>(s.scratch.data(), count), checks)
+                .tier;
+    };
+    CHECK(tier_of(Vec3{-1.5, 0, 0}) != tier::invariant_lost);  // apart
+    CHECK(tier_of(Vec3{1.5, 0, 0}) == tier::invariant_lost);   // together: still refused
+}
+
 TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][integration]") {
     // The preference here flies straight at the obstacle for ever (no detour module in this
     // test), so everything that keeps the agent out is selection.

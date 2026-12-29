@@ -72,6 +72,16 @@ struct Clearance {
 Clearance sweep(const Path& a, const Path& b, double t_begin, double t_end,
                 double required_gap, double tolerance);
 
+// A second lower bound on the surface gap over [0, t_end] (finite), exact where sweep() is
+// weakest: for a pair that is close and moves apart. With r(t) the relative position and
+// u = unit(r(0)), |r(t)| >= r(t) . u, and that projection is a parabola on every piece, so
+//     gap(t) >= |r(0)| + min over t of (r(t) - r(0)) . u - (radii)
+// has a closed form without any slack from curvature. If the pair never moves back along u it
+// is the present gap itself. sweep() reports such a pair at up to |a_rel| h^2 / 8 less (half a
+// millimetre for one tick at 2 m/s^2) and stops refining there. For constant radii only:
+// -infinity if either grows, or if the centres coincide.
+double projected_gap(const Path& a, const Path& b, double t_end);
+
 // The smallest sweep() result over all sphere pairs, each sphere (SphereAt, model.h) riding
 // its body's path at a fixed offset with its own radius and the path's growth. No bounding
 // sphere is consulted. An empty span stands for the single sphere the path itself describes.

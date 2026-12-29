@@ -563,6 +563,42 @@ LinearApproach linear_approach(Vec3 relative_position, Vec3 relative_velocity, d
     return {t, length(relative_position + relative_velocity * t)};
 }
 
+double projected_gap(const Path& a, const Path& b, double t_end) {
+    const Vec3 r0 = a.position - b.position;
+    const double distance = length(r0);
+    if (!(distance > 0.0) || !(t_end >= 0.0) || !is_finite(t_end) || a.growth != 0.0 ||
+        b.growth != 0.0 || a.growth2 != 0.0 || b.growth2 != 0.0) {
+        return -infinity;
+    }
+    const Vec3 u = r0 * (1.0 / distance);
+    Track ta(a);
+    Track tb(b);
+    double least = 0.0;  // m, of (r(t) - r0) . u
+    double t = 0.0;
+    while (t < t_end) {
+        ta.seek(t);
+        tb.seek(t);
+        double next = ta.end < tb.end ? ta.end : tb.end;
+        if (!(next < t_end)) {
+            next = t_end;
+        }
+        const PathState sa = ta.at(t);
+        const PathState sb = tb.at(t);
+        const double along = dot((sa.position - sb.position) - r0, u);
+        const double rate = dot(sa.velocity - sb.velocity, u);
+        const double bend = dot(ta.acceleration - tb.acceleration, u);
+        const double h = next - t;
+        const double at_end = along + h * (rate + 0.5 * bend * h);
+        least = at_end < least ? at_end : least;
+        if (rate < 0.0 && bend > 0.0 && -rate < bend * h) {
+            const double at_turn = along - 0.5 * rate * rate / bend;
+            least = at_turn < least ? at_turn : least;
+        }
+        t = next;
+    }
+    return distance + least - (a.radius + b.radius);
+}
+
 Clearance sweep(const Path& a, const Path& b, double t_begin, double t_end,
                 double required_gap, double tolerance) {
     Sweeper sweeper(a, b, required_gap, tolerance);

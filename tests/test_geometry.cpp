@@ -832,6 +832,55 @@ TEST_CASE("geometry: sweep is conservative and tight against dense sampling",
     REQUIRE(clears > 400);
 }
 
+TEST_CASE("geometry: projected_gap is a lower bound, and exact for a pair that parts",
+          "[geometry][sweep]") {
+    Rng rng(4711);
+    int useful = 0;
+    for (int run = 0; run < 2000; ++run) {
+        const Path a = random_path(rng, 20.0, false);
+        const Path b = random_path(rng, 20.0, false);
+        const double t_end = rng.range(0.0, 12.0);
+        const double bound = projected_gap(a, b, t_end);
+        double least = infinity;
+        for (int k = 0; k <= 1000; ++k) {
+            least = std::fmin(least, gap_at(a, b, t_end * k / 1000.0));
+        }
+        REQUIRE(bound <= least + 1e-9);
+        REQUIRE(projected_gap(b, a, t_end) == Approx(bound).margin(1e-9));
+        useful += bound > least - 0.01;
+    }
+    CHECK(useful > 100);  // not a bound that is never near
+
+    // Side by side at rest, one leaves at 2 m/s^2 for a tick and brakes back to rest. The gap
+    // never falls below the present one; sweep() cannot say so to better than its tolerance.
+    Path stay;
+    stay.radius = 3.3;
+    Path leave = stay;
+    leave.position = {8.1102, 0, 0};
+    REQUIRE(append(leave, 0.1, {2.0, 0, 0}));
+    REQUIRE(append(leave, 0.1, {-2.0, 0, 0}));
+    CHECK(projected_gap(leave, stay, 5.0) == Approx(1.5102).epsilon(1e-12));
+    // The other way it closes by 2 cm, and the bound says that as well.
+    Path close = stay;
+    close.position = leave.position;
+    REQUIRE(append(close, 0.1, {-2.0, 0, 0}));
+    REQUIRE(append(close, 0.1, {2.0, 0, 0}));
+    CHECK(projected_gap(close, stay, 5.0) == Approx(1.5102 - 0.02).epsilon(1e-9));
+    // A turn inside a piece: 1 m/s towards, braked and driven back at 2 m/s^2, 0.25 m deep.
+    Path turn = stay;
+    turn.position = leave.position;
+    turn.velocity = {-1, 0, 0};
+    REQUIRE(append(turn, 2.0, {2.0, 0, 0}));
+    CHECK(projected_gap(turn, stay, 2.0) == Approx(1.5102 - 0.25).epsilon(1e-9));
+
+    // What it does not cover it does not vouch for.
+    Path grows = stay;
+    grows.growth = 0.1;
+    CHECK(projected_gap(leave, grows, 5.0) == -infinity);
+    CHECK(projected_gap(stay, stay, 5.0) == -infinity);
+    CHECK(projected_gap(leave, stay, infinity) == -infinity);
+}
+
 TEST_CASE("geometry: sweep to infinity agrees with a long finite sweep",
           "[geometry][sweep][property]") {
     Rng rng(99);
