@@ -69,11 +69,22 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   find_package(Catch2 3 QUIET)
   if(NOT Catch2_FOUND)
     include(FetchContent)
+    set(FLIGHTWEAVE_CATCH2_URL
+      https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+      CACHE STRING "URL of the Catch2 v3.16.1 source archive")
+    # Keywords newer than the declared minimum (3.24, 3.25) only where CMake knows them; an
+    # older one reads them as part of URL_HASH and stops. As in tests/CMakeLists.txt.
+    set(catch2_options "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+      list(APPEND catch2_options DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    endif()
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+      list(APPEND catch2_options SYSTEM)
+    endif()
     FetchContent_Declare(Catch2
-      URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+      URL ${FLIGHTWEAVE_CATCH2_URL}
       URL_HASH SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d
-      DOWNLOAD_EXTRACT_TIMESTAMP ON
-      SYSTEM)
+      ${catch2_options})
     if(MSVC)
       set(saved_flags "${CMAKE_CXX_FLAGS}")
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHsc")
@@ -81,6 +92,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     FetchContent_MakeAvailable(Catch2)
     if(MSVC)
       set(CMAKE_CXX_FLAGS "${saved_flags}")
+    endif()
+    if(CMAKE_VERSION VERSION_LESS 3.25)
+      get_target_property(catch2_includes Catch2 INTERFACE_INCLUDE_DIRECTORIES)
+      set_target_properties(Catch2 PROPERTIES
+        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${catch2_includes}")
     endif()
     list(APPEND CMAKE_MODULE_PATH ${Catch2_SOURCE_DIR}/extras)
   endif()

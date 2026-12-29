@@ -36,6 +36,25 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --parallel 4
 
+  # The declared minimum, cmake_minimum_required(VERSION 3.21), with no Catch2 installed, so the
+  # download path of tests/CMakeLists.txt is configured by the oldest CMake the project names.
+  minimum-cmake:
+    name: CMake 3.21, Catch2 downloaded, GCC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake 3.21
+        run: python3 -m venv cm && cm/bin/pip install cmake==3.21.4
+      - name: Configure
+        env:
+          CXX: g++
+        run: cm/bin/cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=ON
+      - name: Build
+        run: cm/bin/cmake --build build --config Release --parallel
+      - name: Test
+        run: cm/bin/ctest --test-dir build -C Release --output-on-failure --parallel 4
+
   # The same build with the JetSelect-driven example and the benchmark switched on: jetselect
   # is fetched at the revision pinned in CMakeLists.txt (FLIGHTWEAVE_JETSELECT_REVISION) and
   # built next to the library, which itself never links it. ctest then also flies A01 on

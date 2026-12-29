@@ -93,8 +93,9 @@ ctest --test-dir build --parallel 4
 ```
 
 379 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
-`-LE acceptance` leaves them out). The tests use Catch2: an installed copy, or a download at
-configure time. `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
+`-LE acceptance` leaves them out). CMake 3.21 or newer. The tests use Catch2: an installed copy,
+or a download of v3.16.1 at configure time (`-DFLIGHTWEAVE_CATCH2_URL=file:///path/to/v3.16.1.tar.gz`
+takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
 
 | Option | Adds |
 |---|---|

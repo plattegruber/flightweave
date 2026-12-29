@@ -2,16 +2,34 @@
 find_package(Catch2 3 QUIET)
 if(NOT Catch2_FOUND)
   include(FetchContent)
+  # Where the pinned archive comes from; a file:// URL of the same archive builds offline.
+  set(FLIGHTWEAVE_CATCH2_URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+    CACHE STRING "URL of the Catch2 v3.16.1 source archive")
+  # DOWNLOAD_EXTRACT_TIMESTAMP came with CMake 3.24 and SYSTEM with 3.25. An older CMake
+  # reads an unknown keyword as one more value of URL_HASH and stops, so each is given only
+  # where it is known (the declared minimum is 3.21).
+  set(catch2_options "")
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+    list(APPEND catch2_options DOWNLOAD_EXTRACT_TIMESTAMP ON)
+  endif()
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+    list(APPEND catch2_options SYSTEM)
+  endif()
   FetchContent_Declare(Catch2
-    URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+    URL ${FLIGHTWEAVE_CATCH2_URL}
     URL_HASH SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d
-    DOWNLOAD_EXTRACT_TIMESTAMP ON
-    SYSTEM)
+    ${catch2_options})
   # The test framework needs exceptions; the library under test is still built without.
   if(MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHsc")
   endif()
   FetchContent_MakeAvailable(Catch2)
+  if(CMAKE_VERSION VERSION_LESS 3.25)
+    # What SYSTEM does: Catch2's headers are not held to this project's warning flags.
+    get_target_property(catch2_includes Catch2 INTERFACE_INCLUDE_DIRECTORIES)
+    set_target_properties(Catch2 PROPERTIES
+      INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${catch2_includes}")
+  endif()
   list(APPEND CMAKE_MODULE_PATH ${Catch2_SOURCE_DIR}/extras)
 elseif(MSVC)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHsc")
