@@ -38,8 +38,12 @@ constexpr double cull_tolerances = 5.0;
 // under the true gap, and by how much depends on where its pieces fall, which differs when
 // the same path is swept again a tick later from its new starting point. With this margin a
 // path that was certified once still shows the required gap when it is swept again as
-// `keep`, so the induction survives the sweep's own error and rounding; without it an agent
-// resting exactly at the limit would report a lost invariant at random.
+// `keep`, so the induction survives the sweep's own error and rounding; without it nothing
+// rules out that a plan certified at the limit reports a lost invariant a tick later. That
+// is what the sweep's contract allows, not something that was seen to happen: with the
+// margin at zero the scan in tests/test_selection.cpp ([certify]) loses none of 67760
+// remainders, and the A01 crossing flies with the same smallest gap. The tests there pin
+// the margin's size and its sign.
 constexpr double certify_tolerances = 2.0;
 constexpr double certify_epsilon = 1e-9;  // m, covers rounding in a re-based path
 // Bounds on what candidates can do are widened by this factor so that a candidate sitting

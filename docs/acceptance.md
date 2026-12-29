@@ -41,11 +41,11 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example, benchmark, Unreal boundary tests), no compiler
-warning with either. With the default options it is 407 tests, six of them acceptance flights:
+warning with either. With the default options it is 409 tests, six of them acceptance flights:
 
 ```
-g++ 13.3.0      100% tests passed, 0 tests failed out of 427   (acceptance: 8 tests)
-clang++ 18.1.3  100% tests passed, 0 tests failed out of 427   (acceptance: 8 tests)
+g++ 13.3.0      100% tests passed, 0 tests failed out of 429   (acceptance: 8 tests)
+clang++ 18.1.3  100% tests passed, 0 tests failed out of 429   (acceptance: 8 tests)
 ```
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with

@@ -571,7 +571,15 @@ Each candidate is predicted against every other body. Three checks:
   with *the same rest velocity*, and against every obstacle at rest in that frame, for all
   time. A new contingency must show the required gap plus two sweep tolerances; `keep`
   must show the required gap only. The difference is the sweep's own one-sided error, so a
-  plan certified once still passes when it is swept again a tick later.
+  plan certified once still passes when it is swept again a tick later. The margin is owed
+  to the sweep's contract (a later sweep of the same path, cut into other pieces, may
+  report up to two tolerances less); no flight is known in which a plan certified without
+  it was then lost. Tests `[certify]` pin its size and sign at the boundary (a body at rest
+  5 mm inside the margin is refused as a new plan and accepted as a kept one; one 5 mm
+  short of the required gap is refused as both) and sweep the remainders of 284 plans
+  certified within millimetres of the limit, 39,760 times, without losing one. Before
+  them the margin could be set to zero, or subtracted, with every test passing; subtracted,
+  the A01 crossing flew at 2.804 m instead of 3.048 m.
 - **F (clean stop).** Its contingency against traffic, uncontrolled agents, moving
   obstacles and cooperating agents with a *different* rest velocity, until
   `traffic_dwell` after both have come to rest (at most `max_horizon`). The gap asked is

@@ -1012,6 +1012,170 @@ TEST_CASE("select: a latched passing side is kept against the cheaper way round"
     CHECK_FALSE(same_decision(free, against));
 }
 
+TEST_CASE("evaluate: a new contingency is certified with two sweep tolerances to spare",
+          "[selection][evaluate][certify][integration]") {
+    // An agent at rest beside an obstacle at rest: its contingency is to stay where it is,
+    // and the sweep of two bodies that stand still reports their gap exactly. The required
+    // gap is 1.25 m (1 m and the agent's tracking tolerance) and the sweep tolerance 5 mm.
+    // `excess` is what the pair has beyond the required gap.
+    const auto tiers = [](double excess, std::uint8_t& fresh, std::uint8_t& kept) {
+        Scene s;
+        const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{}, Vec3{0, 400, 0});
+        s.add_contact(1, ContactKind::Obstacle, Vec3{3.3 + 10.0 + 1.25 + excess, 0, 0}, Vec3{},
+                      10);
+        s.resolve(true);
+        const Preference preference = s.preference_of(a);
+        std::array<Candidate, max_candidates> c;
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+        std::uint32_t evictions = 0;
+        const std::uint32_t count = collect_bodies(s.world, a, preference, s.memory[a],
+                                                   s.scratch, evictions, false);
+        REQUIRE(count == 1);
+        REQUIRE(s.scratch[0].invariant);
+        REQUIRE(s.scratch[0].required_gap == Approx(1.25).epsilon(1e-12));
+        REQUIRE(s.config.safety.sweep_tolerance == 0.005);
+        PlanStart start;
+        start.position = s.agents[a].position;
+        start.velocity = s.agents[a].velocity;
+        start.dt = s.dt;
+        start.radius = s.agents[a].radius;
+        Candidate stand = c[candidate::coast];
+        REQUIRE(stand.acceleration == Vec3{});
+        const Path contingency =
+                contingency_path(start, stand.acceleration, stand.hold_time, stand.rest_velocity,
+                                 s.agents[a].planning.contingency_brake);
+        const Path intent = intent_path(start, stand.acceleration, stand.intent_velocity,
+                                        s.agents[a].planning.acceleration);
+        const std::span<const ActiveBody> bodies(s.scratch.data(), count);
+        std::uint32_t checks = 0;
+        const Evaluation as_new = evaluate(s.world, a, stand, contingency, intent, bodies, checks);
+        // The same path, offered as the remainder of the plan already certified.
+        stand.index = candidate::keep;
+        const Evaluation as_kept =
+                evaluate(s.world, a, stand, contingency, intent, bodies, checks);
+        fresh = as_new.tier;
+        kept = as_kept.tier;
+        if (as_new.tier == tier::invariant_lost) {
+            CHECK(as_new.failed == Check::Invariant);
+            CHECK(as_new.limiter == BodyRef{Entity::Contact, 0});
+        }
+    };
+    std::uint8_t fresh = 0;
+    std::uint8_t kept = 0;
+
+    // Short of the required gap: nothing passes. (A margin taken off instead of added on
+    // would certify this one.)
+    tiers(-0.005, fresh, kept);
+    CHECK(fresh == tier::invariant_lost);
+    CHECK(kept == tier::invariant_lost);
+    // The required gap and half the margin: enough to keep a plan, not to certify a new one.
+    tiers(0.005, fresh, kept);
+    CHECK(fresh == tier::invariant_lost);
+    CHECK(kept != tier::invariant_lost);
+    // Just under the whole margin of two tolerances, and just over it.
+    tiers(0.0099, fresh, kept);
+    CHECK(fresh == tier::invariant_lost);
+    CHECK(kept != tier::invariant_lost);
+    tiers(0.0101, fresh, kept);
+    CHECK(fresh != tier::invariant_lost);
+    CHECK(kept != tier::invariant_lost);
+}
+
+TEST_CASE("evaluate: a plan certified at the limit is still certified when it is swept again",
+          "[selection][evaluate][certify][integration]") {
+    // What the margin is for. An agent at 10 m/s brakes out past an obstacle abeam of its
+    // track, and the obstacle is put at 600 distances 50 micrometres apart round the one at
+    // which the brake-out keeps exactly the required gap. Wherever that plan is certified as
+    // a new one it is committed and flown, and each tick its remainder is swept again from
+    // where the agent then is, in other pieces, as `keep`. It must show the required gap
+    // every time: a sweep reports up to two tolerances less than the true gap, and by how
+    // much depends on where its pieces fall.
+    //
+    // What this does and does not show. It fails if a plan short of the required gap is
+    // certified (the margin taken off instead of added: 80 such plans, 3784 remainders lost)
+    // and if a plan with margin and sweep error in hand is refused. It does NOT fail with
+    // the margin at zero: in this scene the sweep of the fresh plan is the one that reports
+    // least (1.8 mm under the true gap), so 484 plans are then certified and none of their
+    // 67760 remainders is lost. The margin is owed to the sweep's contract, which allows the
+    // later sweep to report up to two tolerances less; its size and sign are pinned by the
+    // test above.
+    int certified = 0;
+    int refused = 0;
+    int resweeps = 0;
+    int lost = 0;
+    for (int k = 0; k < 600; ++k) {
+        Scene s;
+        const double excess = -0.004 + 0.00005 * k;  // m beyond the required gap, abeam
+        const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{0, 400, 0});
+        s.add_contact(1, ContactKind::Obstacle, Vec3{3.3 + 10.0 + 1.25 + excess, 15, 0}, Vec3{},
+                      10);
+        s.resolve(true);
+        Preference preference = s.preference_of(a);
+        std::array<Candidate, max_candidates> c;
+        generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+        std::uint32_t evictions = 0;
+        std::uint32_t count = collect_bodies(s.world, a, preference, s.memory[a], s.scratch,
+                                             evictions, false);
+        REQUIRE(count == 1);
+        REQUIRE(s.scratch[0].invariant);
+        PlanStart start;
+        start.position = s.agents[a].position;
+        start.velocity = s.agents[a].velocity;
+        start.dt = s.dt;
+        start.radius = s.agents[a].radius;
+        const Candidate& brake = c[candidate::brake];
+        const Path contingency =
+                contingency_path(start, brake.acceleration, brake.hold_time, brake.rest_velocity,
+                                 s.agents[a].planning.contingency_brake);
+        const Path intent = intent_path(start, brake.acceleration, brake.intent_velocity,
+                                        s.agents[a].planning.acceleration);
+        std::uint32_t checks = 0;
+        const Evaluation fresh =
+                evaluate(s.world, a, brake, contingency, intent,
+                         std::span<const ActiveBody>(s.scratch.data(), count), checks);
+        if (fresh.tier == tier::invariant_lost) {
+            ++refused;
+            // Never refused with the margin and the sweep's own two tolerances in hand.
+            CHECK(excess < 0.0201);
+            continue;
+        }
+        ++certified;
+        // Never certified short of the required gap.
+        CHECK(excess >= 0.0);
+
+        Decision d;
+        d.chosen = brake;
+        d.evaluation = fresh;
+        Path flown = contingency;
+        for (int t = 0; t < 140; ++t) {
+            s.commit(a, d);
+            const PathState next = state_at(flown, s.dt);
+            s.agent_inputs[a].position = next.position;
+            s.agent_inputs[a].velocity = next.velocity;
+            ++s.tick;
+            s.resolve(true);
+            preference = s.preference_of(a);
+            generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+            REQUIRE(c[candidate::keep].index == candidate::keep);
+            count = collect_bodies(s.world, a, preference, s.memory[a], s.scratch, evictions,
+                                   false);
+            const Evaluation kept =
+                    evaluate(s.world, a, c[candidate::keep], s.contingency[a], s.intent[a],
+                             std::span<const ActiveBody>(s.scratch.data(), count), checks);
+            ++resweeps;
+            lost += kept.tier == tier::invariant_lost;
+            d.chosen = c[candidate::keep];
+            d.evaluation = kept;
+            flown = s.contingency[a];
+        }
+    }
+    INFO(certified << " plans certified, " << refused << " refused, " << resweeps
+                   << " sweeps of a remainder, " << lost << " with the invariant lost");
+    CHECK(certified >= 100);
+    CHECK(refused >= 100);
+    CHECK(lost == 0);
+}
+
 TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][integration]") {
     // The preference here flies straight at the obstacle for ever (no detour module in this
     // test), so everything that keeps the agent out is selection.
