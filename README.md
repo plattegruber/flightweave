@@ -19,7 +19,7 @@ what works and what is in progress.
 | A02 weak member, A03 encounters, A05 replay and bad inputs | Runner cases exist and exit 0; not yet reviewed or in ctest |
 | A04 membership and moving home | In progress |
 | Benchmark at 30, 84 and 256 agents | Measured, no allocation in `step()`. Median per step, sparse / crowded: 0.42 / 0.54 ms at 30, 3.1 / 5.0 ms at 84, 28 / 47 ms at 256; the provisional 2 ms p95 at 84 agents is missed (3.9 ms and 14.6 ms), and in the crowded scene from 86 agents up a few late members do not reach their berths. See [docs/benchmark.md](docs/benchmark.md) |
-| Unreal boundary, CI, MSVC | Engine-free boundary compiled and tested with GCC and Clang; the engine-facing sketch has not been compiled here against Unreal. CI (GCC, Clang, MSVC) is set up; its first runs are in progress. See [unreal/README.md](unreal/README.md) |
+| Unreal boundary, CI, MSVC | CI passes on GCC, Clang, AppleClang and MSVC (library, tests, examples), plus Clang sanitizers, the JetSelect example and the engine-free Unreal boundary. The engine-facing Unreal sketch has not been compiled here against Unreal; an integrator reports the core module building and linking under Unreal 5.9 with MSVC. See [unreal/README.md](unreal/README.md) |
 | User documentation (API tour, tuning, limitations) | In progress |
 | Release B (rendezvous, assignment) and C (assembly adapter) | Not started |
 
