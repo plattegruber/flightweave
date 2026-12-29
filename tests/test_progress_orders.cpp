@@ -548,6 +548,83 @@ TEST_CASE("sidestep: uses the latched side against the limiter", "[progress]") {
     CHECK(fallback.x == Approx(0.0).margin(1e-12));
 }
 
+TEST_CASE("stand-off: one of two stalled agents backs out, for a while and once",
+          "[progress][stand-off]") {
+    Scene s;
+    AgentMemory& senior = s.memory[0];  // 101
+    AgentMemory& junior = s.memory[1];  // 102
+    const auto stalled = [](AgentMemory& m, Id limiter) {
+        m.stall_stage = 3;
+        m.limiter_kind = Entity::Agent;
+        m.limiter_id = limiter;
+        m.progress_tick = 100;
+    };
+    stalled(senior, 102);
+    stalled(junior, 101);
+    const auto at = [&](double seconds) {
+        s.world.tick = 100 + static_cast<Tick>(seconds / dt + 0.5);
+        for (std::uint32_t k = 0; k < 2; ++k) {
+            update_stand_off(s.world, k, s.memory[k]);
+        }
+    };
+    const Progress& progress = s.config.progress;
+    const double early = 0.5 * (progress.flip_after + progress.blocked_after);
+    const double lasts = 2.0 * progress.flip_cooldown;
+
+    at(early - dt);
+    CHECK_FALSE(backing_out(s.world, senior));
+    CHECK_FALSE(backing_out(s.world, junior));
+    CHECK(stand_off_away(s.world, 1, junior) == Vec3{});
+
+    // The junior first, straight away from the other.
+    at(early);
+    CHECK_FALSE(backing_out(s.world, senior));
+    REQUIRE(backing_out(s.world, junior));
+    CHECK(junior.stand_off_id == 101);
+    CHECK(stand_off_away(s.world, 1, junior) == Vec3{1, 0, 0});
+
+    // It ends by itself, and is not begun again for the same agent, not in another stall.
+    at(early + lasts - dt);
+    CHECK(backing_out(s.world, junior));
+    at(early + lasts);
+    CHECK_FALSE(backing_out(s.world, junior));
+    junior.progress_tick = s.world.tick;
+    s.world.tick += 2000;
+    update_stand_off(s.world, 1, junior);
+    CHECK_FALSE(backing_out(s.world, junior));
+
+    // The senior did its part when the junior's did not help.
+    CHECK(senior.stand_off_id == 102);
+
+    // On station the record is forgotten.
+    junior.holding = true;
+    update_stand_off(s.world, 1, junior);
+    CHECK(junior.stand_off_id == no_id);
+}
+
+TEST_CASE("stand-off: only between two stalled agents in one frame", "[progress][stand-off]") {
+    const auto begins = [](auto&& change) {
+        Scene s;
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.memory[k].stall_stage = 4;
+            s.memory[k].limiter_kind = Entity::Agent;
+            s.memory[k].limiter_id = k == 0 ? 102 : 101;
+            s.memory[k].progress_tick = 1;
+        }
+        s.world.tick = 5000;
+        change(s);
+        update_stand_off(s.world, 1, s.memory[1]);
+        return backing_out(s.world, s.memory[1]);
+    };
+    CHECK(begins([](Scene&) {}));
+    CHECK_FALSE(begins([](Scene& s) { s.memory[0].stall_stage = 2; }));
+    CHECK_FALSE(begins([](Scene& s) { s.memory[0].holding = true; }));  // a parked one stays
+    CHECK_FALSE(begins([](Scene& s) { s.memory[1].stall_stage = 2; }));
+    CHECK_FALSE(begins([](Scene& s) { s.memory[1].limiter_kind = Entity::Contact; }));
+    CHECK_FALSE(begins([](Scene& s) { s.memory[1].limiter_id = 900; }));  // not there
+    CHECK_FALSE(begins([](Scene& s) { s.agents[0].rest_velocity = {1, 0, 0}; }));
+}
+
 TEST_CASE("arrival: holding follows the choice; arrived drops off station", "[progress]") {
     Scene s;
     AgentView& a = s.agents[0];  // 500 m from its target: outside whatever arrival says

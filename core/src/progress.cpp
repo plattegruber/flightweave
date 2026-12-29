@@ -9,6 +9,25 @@ namespace flightweave::detail {
 
 namespace {
 
+// How long an agent backs out of a stand-off, in units of Progress::flip_cooldown.
+constexpr double stand_off_cooldowns = 2.0;
+
+// Index of the agent with this id, npos if it is not in the snapshot. Agents are in
+// ascending id.
+std::uint32_t find_agent_view(const World& world, Id id) {
+    std::uint32_t low = 0;
+    std::uint32_t high = static_cast<std::uint32_t>(world.agents.size());
+    while (low < high) {
+        const std::uint32_t middle = low + (high - low) / 2;
+        if (world.agents[middle].in->id < id) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low < world.agents.size() && world.agents[low].in->id == id ? low : npos;
+}
+
 // Seconds between two ticks, zero if `since` is not in the past.
 double seconds_since(Tick tick, Tick since, double dt) {
     return tick > since ? static_cast<double>(tick - since) * dt : 0.0;
@@ -265,6 +284,58 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
     }
     memory.stall_stage = stage;
     return stage;
+}
+
+bool backing_out(const World& world, const AgentMemory& memory) {
+    return memory.stand_off_id != no_id &&
+           seconds_since(world.tick, memory.stand_off_tick, world.dt) <
+                   stand_off_cooldowns * world.config->progress.flip_cooldown;
+}
+
+void update_stand_off(const World& world, std::uint32_t agent, AgentMemory& memory) {
+    const AgentView& self = world.agents[agent];
+    if (!can_stall(self, memory)) {
+        memory.stand_off_id = no_id;
+        memory.stand_off_tick = 0;
+        return;
+    }
+    if (memory.stall_stage < 3 || memory.limiter_kind != Entity::Agent ||
+        (memory.stand_off_id != no_id && (memory.stand_off_id == memory.limiter_id ||
+                                          memory.stand_off_tick >= memory.progress_tick))) {
+        return;
+    }
+    const std::uint32_t other = find_agent_view(world, memory.limiter_id);
+    if (other == npos || other == agent) {
+        return;
+    }
+    const AgentView& them = world.agents[other];
+    const AgentMemory& theirs = world.memory[other];
+    if (theirs.stall_stage < 3 || !can_stall(them, theirs) ||
+        !(them.rest_velocity == self.rest_velocity)) {
+        return;
+    }
+    const bool junior = them.in->priority != self.in->priority
+                                ? them.in->priority > self.in->priority
+                                : them.in->id < self.in->id;
+    const Progress& progress = world.config->progress;
+    const double after = junior ? 0.5 * (progress.flip_after + progress.blocked_after)
+                                : progress.blocked_after;
+    if (seconds_since(world.tick, memory.progress_tick, world.dt) < after) {
+        return;
+    }
+    memory.stand_off_id = memory.limiter_id;
+    memory.stand_off_tick = world.tick;
+}
+
+Vec3 stand_off_away(const World& world, std::uint32_t agent, const AgentMemory& memory) {
+    if (!backing_out(world, memory)) {
+        return {};
+    }
+    const std::uint32_t other = find_agent_view(world, memory.stand_off_id);
+    if (other == npos) {
+        return {};
+    }
+    return normalized(world.agents[agent].position - world.agents[other].position);
 }
 
 Vec3 stall_sidestep(const World& world, std::uint32_t agent, const AgentMemory& memory,

@@ -1217,6 +1217,40 @@ TEST_CASE("evaluate: a pair at rest at the certified gap can still move apart",
     CHECK(tier_of(Vec3{1.5, 0, 0}) == tier::invariant_lost);   // together: still refused
 }
 
+TEST_CASE("select: a squeezing agent keeps no comfort gap to agents, and still does to obstacles",
+          "[selection][select][integration]") {
+    // Beside a lane-mate inside the comfort gap, or bound to pass an obstacle inside it, with
+    // a preference that leans across.
+    const auto choice = [](bool agent, bool squeeze) {
+        Scene s;
+        const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{4, 400, 0});
+        if (agent) {
+            s.add_agent(2, Vec3{6.6 + 2.8, 0, 0}, Vec3{0, 10, 0}, Vec3{6.6 + 2.8, 400, 0});
+        } else {
+            s.add_contact(1, ContactKind::Obstacle, Vec3{3.3 + 10.0 + 2.0, 40, 0}, Vec3{}, 10);
+        }
+        s.resolve(true);
+        Preference preference = s.preference_of(a);
+        preference.velocity = {0.3, 10.0, 0};
+        preference.squeeze = squeeze;
+        const Decision d = select(s.world, a, preference, s.memory[a], s.scratch, true);
+        CHECK(d.evaluation.tier == tier::clear);
+        return d;
+    };
+    // Leaning across costs comfort against the agent, and nothing to one that squeezes. The
+    // required gap is checked all the same: it comes no nearer than that.
+    const Decision free = choice(true, false);
+    const Decision squeezed = choice(true, true);
+    CHECK(free.preferred.cost > 0.1);
+    CHECK(squeezed.preferred.cost < 1e-9);
+    CHECK(squeezed.preferred.closest_gap == free.preferred.closest_gap);
+    CHECK(squeezed.preferred.closest_gap >= squeezed.preferred.required_gap);
+    // Against the obstacle nothing changes.
+    const Decision wall = choice(false, false);
+    CHECK(wall.preferred.cost > 0.01);
+    CHECK(same_decision(wall, choice(false, true)));
+}
+
 TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][integration]") {
     // The preference here flies straight at the obstacle for ever (no detour module in this
     // test), so everything that keeps the agent out is selection.

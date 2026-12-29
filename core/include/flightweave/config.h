@@ -49,6 +49,6 @@ inline constexpr std::size_t max_problems = 32;
 // 3: AgentMemory gained last_remaining (in what was padding: the size is unchanged).
 // 4: AgentMemory gained berth_blocked, berth_direction and berth_extra, the route round
 //    taken berths (in what was padding: the size is unchanged).
-inline constexpr std::uint32_t memory_version = 4;
+inline constexpr std::uint32_t memory_version = 5;
 
 }  // namespace flightweave

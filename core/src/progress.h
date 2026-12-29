@@ -54,6 +54,29 @@ namespace flightweave::detail {
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
                           Tick tick, double dt, const RouteAim* aim = nullptr);
 
+// STAND-OFF. Two stalled agents can shut each other in: one stopped short of its berth because
+// another waits beside it, and that one cannot leave because of the first. Neither sidestep nor
+// flip ends that, both keep the agent where the trouble is. So one of them backs out: for twice
+// Progress::flip_cooldown it flies straight away from the other at the sidestep speed, and its
+// berth does not count as about to be taken meanwhile (berth.cpp), which opens the way past it.
+//
+// update_stand_off, once per tick per guided agent, after update_stall of ALL agents (it reads
+// the other's stage and writes only the agent's own memory, so the order does not matter).
+// Begins when this agent and the agent that limits it are both at stage 3 or above, have the
+// same rest velocity, and this one has been without progress for half way between flip_after
+// and blocked_after (the junior: lower priority, then higher id) or for blocked_after (the
+// other, if that did not help). Once per stall, and not twice running for the same agent: what
+// one retreat did not solve is left to the host, and the agent stays Blocked. Forgotten when
+// the agent holds or has no goal. It changes the preference only, never a check.
+void update_stand_off(const World& world, std::uint32_t agent, AgentMemory& memory);
+
+// Whether the agent with this memory is backing out on this tick.
+bool backing_out(const World& world, const AgentMemory& memory);
+
+// Unit vector straight away from the agent it backs out from. Zero if it is not backing out,
+// if that agent has left the snapshot, or if the two centres coincide.
+Vec3 stand_off_away(const World& world, std::uint32_t agent, const AgentMemory& memory);
+
 // The sidestep of stage 2 and above: sidestep_fraction * cruise along the latched side
 // against memory.limiter, made perpendicular to the direction of the aim (the unit of that
 // perpendicular part; the agent's lateral axis if the side lies along the aim). If no side is

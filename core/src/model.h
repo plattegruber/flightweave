@@ -202,6 +202,9 @@ struct Preference {
     // The aim can be held but lies inside an obstacle's detour radius, so nothing is routed
     // round that obstacle. Not a fault while the agent gets there; the cause if it stalls.
     bool goal_near_obstacle = false;
+    // Stalled (stage 3 and above), or on its way through a gap another agent made: the comfort
+    // terms against other agents are left out of the cost (select.h). The checks are not touched.
+    bool squeeze = false;
     BodyRef route_blocker{};        // contact responsible for any of the flags
     // Parts, for AgentDebug.
     Vec3 goal_velocity{};

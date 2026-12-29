@@ -107,6 +107,10 @@ struct AgentMemory {
     Tick flip_tick = 0;
     Entity limiter_kind = Entity::None;  // what limited the last choice
     Id limiter_id = no_id;
+    // The last stand-off this agent backed out of since it last held: the stalled agent it
+    // made room for, and when it began to (progress.h, update_stand_off).
+    Id stand_off_id = no_id;
+    Tick stand_off_tick = 0;
 
     // --- Arrival.
     bool holding = false;  // on station under a Hold order

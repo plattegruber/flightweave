@@ -665,6 +665,7 @@ struct Running {
     bool intent_failed = false;
     double limiter_key = infinity;  // smallest (gap - required) among limiting bodies
     double comfort = 0;             // sum of the comfort terms, before the weight
+    bool squeeze = false;           // no comfort terms against other agents (Preference)
 };
 
 void note_limiter(Running& run, const ActiveBody& body, const Clearance& c) {
@@ -938,7 +939,8 @@ bool run_intent(const World& world, const Shape& mine, const Candidate& candidat
         if (!(margin > 0)) {
             margin = body.comfort_gap - body.required_gap;
         }
-        if (margin > 0) {
+        const bool charged = !(run.squeeze && body.body.kind == Entity::Agent);
+        if (margin > 0 && charged) {
             const double now = present_gap(world, mine, intent, theirs, other);
             // A sweep may report up to two tolerances less than the true minimum.
             double least = c.gap + 2.0 * tolerance;
@@ -1054,6 +1056,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
                                            brake);
         }
         Running run;
+        run.squeeze = preference.squeeze;
         ++stats.evaluated;
         bool complete = run_contingency(world, mine, c, contingency, bodies, cover_contingency,
                                         cull, best, run, stats.pair_checks, limiters);

@@ -249,6 +249,8 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         cruise < self.planning.speed_cap * out.traits.speed_factor) {
         out.reason = Reason::SpeedCap;
     }
+    // Comfort is a wish. Among agents that shut each other in it closes the last way out.
+    out.squeeze = memory.stall_stage >= 3 || berth.through_gap;
     if (berth.active) {
         out.phase = Phase::Detour;
         out.reason = Reason::Detour;
@@ -267,6 +269,13 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     // --- 3. Stall sidestep (zero until the ladder has reached it).
     out.sidestep = stall_sidestep(world, agent, memory, direction, cruise);
     velocity = velocity + out.sidestep;
+
+    // --- 3b. Making room in a stand-off (progress.h): straight away from the other one.
+    if (const Vec3 away = stand_off_away(world, agent, memory); length_squared(away) > 0.0) {
+        velocity = rest + away * (config.progress.sidestep_fraction * cruise);
+        out.feedforward = {};
+        out.sidestep = {};
+    }
 
     // --- 4. Corridor. An agent that is outside it is not "held inside a corridor": it is
     // steered back all the same, and says that the route is not being flown as given, so

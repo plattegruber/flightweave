@@ -14,7 +14,7 @@
 // selection (select.h) checks every body regardless; no check, tier or gap depends on it.
 //
 // It reads the snapshot's states, the targets as resolved for this tick and the `holding`
-// flags the tick began with, never another agent's choice of the same tick, so the result
+// flags and stand-offs as they were before any agent chose, never another agent's choice of the same tick, so the result
 // does not depend on the order agents are processed in. Fixed storage, no heap.
 #pragma once
 
@@ -36,6 +36,9 @@ struct BerthRoute {
     // 1 + the index of the frame axis the berth is approached along (+x -x +y -y +z -z), 0 if
     // it is none of them or there is no route. Fed back as `kept` on the next tick.
     std::uint8_t direction = 0;
+    // The route leads through the berth of an agent that has backed out for this one
+    // (progress.h, STAND-OFF): `aim` is that berth, and `direction` belongs to the way on.
+    bool through_gap = false;
     std::uint32_t blocker = npos;  // agent whose taken berth closes the line (the first along it)
 };
 

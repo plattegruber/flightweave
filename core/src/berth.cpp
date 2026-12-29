@@ -6,6 +6,7 @@
 
 #include "arrival.h"
 #include "detour.h"
+#include "progress.h"
 #include "select.h"
 
 namespace flightweave::detail {
@@ -68,6 +69,9 @@ bool berth_owner(const World& world, std::uint32_t self, std::uint32_t k, Vec3 r
     if (world.memory[k].holding) {
         to_go = 0.0;
         return true;
+    }
+    if (backing_out(world, world.memory[k])) {
+        return false;  // it is making room: its berth is not about to be taken
     }
     if (other.group != npos && world.groups[other.group].in != nullptr &&
         world.groups[other.group].in->waypoint_count > 0) {
@@ -174,106 +178,13 @@ bool berth_short_cut_clear(const BerthSet& set, Vec3 a, Vec3 b, bool lanes) {
     return true;
 }
 
-}  // namespace
-
-BerthRoute berth_route(const World& world, std::uint32_t agent, Vec3 berth, bool latched,
-                       std::uint8_t kept) {
+// The route of `agent` to `berth` from the point `from` (berth.h, THE ROUTE and THE AIM), round
+// the berths of `set`. Not active if there is none.
+BerthRoute berth_lay_route(const World& world, std::uint32_t agent, const BerthSet& set,
+                           Vec3 from, Vec3 berth, std::uint8_t kept) {
     BerthRoute route;
     const AgentView& self = world.agents[agent];
-    const Config& config = *world.config;
-    if (!self.guided || !has_goal(self)) {
-        return route;
-    }
-    const Vec3 rest = self.target.rest_velocity;
-    const double still = config.routing.static_speed_tolerance;
-    if (length_squared(self.target.velocity - rest) > still * still) {
-        return route;  // a berth that moves in its own rest frame (a turning formation)
-    }
-    const Vec3 from = self.point;
-    const double reach = length(berth - from);
-    if (!(reach > 0.0)) {
-        return route;
-    }
-    const double release = config.routing.detour_release;
-    const double margin = config.routing.detour_margin;
-
-    // --- Is the straight line closed? One pass, nothing stored: most agents stop here.
-    // Each berth is tested against the part of the line that is still to be flown when its
-    // owner gets there: all of it for a holder, none of it for an owner with further to go.
-    const double slack = latched ? 2.0 * release : 0.0;
-    double first = infinity;
-    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
-        const AgentView& other = world.agents[k];
-        const Vec3 center = other.target.position;
-        const double base = self.radius + other.radius + hold_allowance_at(world, other) +
-                            required_gap(world, agent, {Entity::Agent, k});
-        // Out of reach of the segment whatever its radius turns out to be: skip the rest.
-        const double widest = reach + base + 2.0 * release;
-        double to_go = 0.0;
-        if (length_squared(center - from) > widest * widest ||
-            !berth_owner(world, agent, k, rest, to_go)) {
-            continue;
-        }
-        const double lead = reach - to_go + slack;
-        if (!(lead > 0.0)) {
-            continue;
-        }
-        const double apart = length(center - berth);
-        if (apart < base) {
-            continue;
-        }
-        const double closing = latched ? (base + 2.0 * release < apart - release
-                                                  ? base + 2.0 * release
-                                                  : apart - release)
-                                       : (base + release < apart - 2.0 * release
-                                                  ? base + release
-                                                  : apart - 2.0 * release);
-        const Vec3 start = lead < reach ? berth + (from - berth) * (lead / reach) : from;
-        if (!berth_closes(start, berth, center, closing, true)) {
-            continue;
-        }
-        route.blocked = true;
-        const double along = dot(center - from, berth - from);
-        if (along < first) {
-            first = along;
-            route.blocker = k;
-        }
-    }
-    if (!route.blocked) {
-        return route;
-    }
-
-    // --- The taken berths, all of them: a route is tested against every one.
-    BerthSet set;
-    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
-        double to_go = 0.0;
-        if (!berth_owner(world, agent, k, rest, to_go)) {
-            continue;
-        }
-        const AgentView& other = world.agents[k];
-        TakenBerth taken;
-        taken.center = other.target.position;
-        const double base = self.radius + other.radius + hold_allowance_at(world, other) +
-                            required_gap(world, agent, {Entity::Agent, k});
-        const double apart = length(taken.center - berth);
-        if (apart < base) {
-            continue;
-        }
-        taken.closing = base + release < apart - 2.0 * release ? base + release
-                                                                : apart - 2.0 * release;
-        taken.ray = base + 2.0 * release < apart - release ? base + 2.0 * release
-                                                            : apart - release;
-        taken.plane = base + margin;
-        taken.wide = 0.5 * (taken.closing + taken.plane);
-        taken.body = self.radius + other.radius;
-        taken.held = world.memory[k].holding;
-        taken.lane = world.memory[k].holding ? taken.center : other.point;
-        taken.taken = to_go < reach;
-        taken.near = taken.taken && apart <= reach + 2.0 * taken.plane;
-        taken.owner = k;
-        set.berths[set.count] = taken;
-        ++set.count;
-    }
+    const double release = world.config->routing.detour_release;
 
     // --- Directions on offer.
     std::array<Vec3, berth_directions> directions{};
@@ -482,6 +393,150 @@ BerthRoute berth_route(const World& world, std::uint32_t agent, Vec3 berth, bool
         }
     }
     return route;
+}
+
+// No straight way out from where the agent is: through a berth whose owner has backed out to
+// let it by (progress.h, STAND-OFF), nearest first (ties: ascending id), and on from there.
+BerthRoute berth_route_through_gap(const World& world, std::uint32_t agent, const BerthSet& set,
+                                   Vec3 from, Vec3 berth, std::uint8_t kept) {
+    BerthRoute best;
+    double best_apart = infinity;
+    const AgentView& self = world.agents[agent];
+    const double release = world.config->routing.detour_release;
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        const AgentView& other = world.agents[k];
+        if (k == agent || !other.guided || !has_goal(other) ||
+            !backing_out(world, world.memory[k]) || world.memory[k].stand_off_id != self.in->id ||
+            !(other.rest_velocity == self.rest_velocity)) {
+            continue;
+        }
+        const Vec3 gap = other.target.position;
+        const double apart = length(gap - from);
+        if (!(apart > release) || !(apart < best_apart) ||
+            !berth_segment_free(set, from, gap)) {
+            continue;
+        }
+        BerthRoute onward = berth_lay_route(world, agent, set, gap, berth, kept);
+        if (!onward.active) {
+            continue;
+        }
+        onward.aim = gap;
+        onward.through_gap = true;
+        onward.remaining += apart;
+        best = onward;
+        best_apart = apart;
+    }
+    return best;
+}
+
+}  // namespace
+
+BerthRoute berth_route(const World& world, std::uint32_t agent, Vec3 berth, bool latched,
+                       std::uint8_t kept) {
+    BerthRoute route;
+    const AgentView& self = world.agents[agent];
+    const Config& config = *world.config;
+    if (!self.guided || !has_goal(self)) {
+        return route;
+    }
+    const Vec3 rest = self.target.rest_velocity;
+    const double still = config.routing.static_speed_tolerance;
+    if (length_squared(self.target.velocity - rest) > still * still) {
+        return route;  // a berth that moves in its own rest frame (a turning formation)
+    }
+    const Vec3 from = self.point;
+    const double reach = length(berth - from);
+    if (!(reach > 0.0)) {
+        return route;
+    }
+    const double release = config.routing.detour_release;
+    const double margin = config.routing.detour_margin;
+
+    // --- Is the straight line closed? One pass, nothing stored: most agents stop here.
+    // Each berth is tested against the part of the line that is still to be flown when its
+    // owner gets there: all of it for a holder, none of it for an owner with further to go.
+    const double slack = latched ? 2.0 * release : 0.0;
+    double first = infinity;
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        const AgentView& other = world.agents[k];
+        const Vec3 center = other.target.position;
+        const double base = self.radius + other.radius + hold_allowance_at(world, other) +
+                            required_gap(world, agent, {Entity::Agent, k});
+        // Out of reach of the segment whatever its radius turns out to be: skip the rest.
+        const double widest = reach + base + 2.0 * release;
+        double to_go = 0.0;
+        if (length_squared(center - from) > widest * widest ||
+            !berth_owner(world, agent, k, rest, to_go)) {
+            continue;
+        }
+        const double lead = reach - to_go + slack;
+        if (!(lead > 0.0)) {
+            continue;
+        }
+        const double apart = length(center - berth);
+        if (apart < base) {
+            continue;
+        }
+        const double closing = latched ? (base + 2.0 * release < apart - release
+                                                  ? base + 2.0 * release
+                                                  : apart - release)
+                                       : (base + release < apart - 2.0 * release
+                                                  ? base + release
+                                                  : apart - 2.0 * release);
+        const Vec3 start = lead < reach ? berth + (from - berth) * (lead / reach) : from;
+        if (!berth_closes(start, berth, center, closing, true)) {
+            continue;
+        }
+        route.blocked = true;
+        const double along = dot(center - from, berth - from);
+        if (along < first) {
+            first = along;
+            route.blocker = k;
+        }
+    }
+    if (!route.blocked) {
+        return route;
+    }
+
+    // --- The taken berths, all of them: a route is tested against every one.
+    BerthSet set;
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        double to_go = 0.0;
+        if (!berth_owner(world, agent, k, rest, to_go)) {
+            continue;
+        }
+        const AgentView& other = world.agents[k];
+        TakenBerth taken;
+        taken.center = other.target.position;
+        const double base = self.radius + other.radius + hold_allowance_at(world, other) +
+                            required_gap(world, agent, {Entity::Agent, k});
+        const double apart = length(taken.center - berth);
+        if (apart < base) {
+            continue;
+        }
+        taken.closing = base + release < apart - 2.0 * release ? base + release
+                                                                : apart - 2.0 * release;
+        taken.ray = base + 2.0 * release < apart - release ? base + 2.0 * release
+                                                            : apart - release;
+        taken.plane = base + margin;
+        taken.wide = 0.5 * (taken.closing + taken.plane);
+        taken.body = self.radius + other.radius;
+        taken.held = world.memory[k].holding;
+        taken.lane = world.memory[k].holding ? taken.center : other.point;
+        taken.taken = to_go < reach;
+        taken.near = taken.taken && apart <= reach + 2.0 * taken.plane;
+        taken.owner = k;
+        set.berths[set.count] = taken;
+        ++set.count;
+    }
+
+    BerthRoute way = berth_lay_route(world, agent, set, from, berth, kept);
+    if (!way.active) {
+        way = berth_route_through_gap(world, agent, set, from, berth, kept);
+    }
+    way.blocked = true;
+    way.blocker = route.blocker;
+    return way;
 }
 
 }  // namespace flightweave::detail

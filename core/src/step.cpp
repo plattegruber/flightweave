@@ -222,6 +222,10 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         const detail::RouteAim aim = detail::route_peek(model, agent, mine);
         detail::update_stall(agent, mine, config, tick, dt, &aim);
     }
+    // Reads the stall stages of the others, so only when all are known.
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        detail::update_stand_off(model, static_cast<std::uint32_t>(k), memory[k]);
+    }
 
     // --- 6. Preferences, from snapshot states only.
     for (std::size_t k = 0; k < agent_count; ++k) {
