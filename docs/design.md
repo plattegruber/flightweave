@@ -648,7 +648,12 @@ standing 1.25 m beside the track for certain. The culls honour the raised gap (i
 choice is the same with culling on or off (tests `[crossing]`).
 
 Within tiers 0 to 2 candidates are ordered by: not passing a body on the wrong side inside
-the comfort gap; then cost; then index. Costs within 1e-9 relative are equal.
+the comfort gap; then cost; then index. Costs within 1e-9 relative are equal. The mark is
+set in one place (check N, from the miss vector at closest approach), and for a long time no
+test showed it being set: with that line disabled every test passed while the A01 crossing
+and the A03 vertical encounter flew differently. Tests `[sides]` "evaluate: a pass on the
+wrong side of a latched body is marked" and "select: a latched passing side is kept against
+the cheaper way round" now fail without it.
 
     cost = w_dev |u − v_pref|²/c² + w_eff |acc − acc_pref|²/a² + w_chg |u − u_last|²/c²
          + w_comfort Σ_j 2 share_j max(0, m_j² − m0_j²) / (1 + t_j/2)

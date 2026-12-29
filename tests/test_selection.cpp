@@ -919,6 +919,99 @@ TEST_CASE("select: a blocked preference gives way to a cleared alternative",
     CHECK(find_side(s.memory[a], Entity::Contact, 1)->side.x < -0.99);
 }
 
+TEST_CASE("evaluate: a pass on the wrong side of a latched body is marked",
+          "[selection][evaluate][sides][integration]") {
+    // The agent flies +y and coasts past an obstacle 11 m to its +x side: 2.7 m of surface
+    // gap, more than the required 1.25 m and less than the comfort gap, so the pass is clear
+    // and the only thing that can be wrong with it is its side. At closest approach the
+    // agent is displaced from the obstacle along -x.
+    Scene s;
+    const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{0, 400, 0});
+    s.add_contact(1, ContactKind::Obstacle, Vec3{11, 60, 0}, Vec3{}, 5);
+    s.resolve(true);
+    const Preference preference = s.preference_of(a);
+    std::array<Candidate, max_candidates> c;
+    generate_candidates(s.world, a, preference, Vec3{}, {}, c);
+    std::uint32_t evictions = 0;
+    const std::uint32_t count =
+            collect_bodies(s.world, a, preference, s.memory[a], s.scratch, evictions, false);
+    REQUIRE(count == 1);
+    REQUIRE(s.scratch[0].body == BodyRef{Entity::Contact, 0});
+    PlanStart start;
+    start.position = s.agents[a].position;
+    start.velocity = s.agents[a].velocity;
+    start.dt = s.dt;
+    start.radius = s.agents[a].radius;
+    const Candidate& coast = c[candidate::coast];
+    const Path contingency = contingency_path(start, coast.acceleration, coast.hold_time,
+                                              coast.rest_velocity,
+                                              s.agents[a].planning.contingency_brake);
+    const Path intent = intent_path(start, coast.acceleration, coast.intent_velocity,
+                                    s.agents[a].planning.acceleration);
+    const auto with_side = [&](bool has_side, Vec3 side) {
+        s.scratch[0].has_side = has_side;
+        s.scratch[0].side = side;
+        std::uint32_t checks = 0;
+        return evaluate(s.world, a, coast, contingency, intent,
+                        std::span<const ActiveBody>(s.scratch.data(), count), checks);
+    };
+
+    const Evaluation right = with_side(true, Vec3{-1, 0, 0});
+    const Evaluation wrong = with_side(true, Vec3{1, 0, 0});
+    const Evaluation none = with_side(false, Vec3{1, 0, 0});
+    // The pass itself is the same pass each time.
+    for (const Evaluation* e : {&right, &wrong, &none}) {
+        CHECK(e->tier == tier::clear);
+        CHECK(e->limiter == BodyRef{Entity::Contact, 0});
+        CHECK(e->closest_gap > 1.25);
+        CHECK(e->closest_gap < s.scratch[0].comfort_gap);
+        CHECK(e->cost == right.cost);
+    }
+    CHECK_FALSE(right.wrong_side);
+    CHECK(wrong.wrong_side);
+    CHECK_FALSE(none.wrong_side);  // a side that is not latched binds nothing
+    // Across the side (the body dead abeam along the side's normal) is not against it.
+    CHECK_FALSE(with_side(true, Vec3{0, 0, 1}).wrong_side);
+    // And the mark outranks cost within a tier: the same pass on the right side wins.
+    CHECK(better(right, candidate::coast, wrong, candidate::coast));
+    CHECK_FALSE(better(wrong, candidate::coast, right, candidate::coast));
+}
+
+TEST_CASE("select: a latched passing side is kept against the cheaper way round",
+          "[selection][select][sides][integration]") {
+    // The scene of "a blocked preference gives way to a cleared alternative": the obstacle
+    // is 1 m to +x of the agent's line, and with no side latched the agent goes round by -x.
+    const auto decide = [](bool latched, Vec3 side) {
+        Scene s;
+        const std::uint32_t a = s.add_agent(1, Vec3{}, Vec3{0, 10, 0}, Vec3{0, 400, 0});
+        s.add_contact(1, ContactKind::Obstacle, Vec3{1, 70, 0}, Vec3{}, 10);
+        if (latched) {
+            bool evicted = false;
+            latch_side(s.memory[a], Entity::Contact, 1, side, s.tick, evicted);
+        }
+        s.resolve(true);
+        const Preference preference = s.preference_of(a);
+        return select(s.world, a, preference, s.memory[a], s.scratch, true);
+    };
+    const Decision free = decide(false, Vec3{});
+    const Decision same = decide(true, Vec3{-1, 0, 0});
+    const Decision against = decide(true, Vec3{1, 0, 0});
+
+    // Straight on leans to -x of the obstacle: that is the wrong side only for the third.
+    CHECK_FALSE(free.preferred.wrong_side);
+    CHECK_FALSE(same.preferred.wrong_side);
+    CHECK(against.preferred.wrong_side);
+
+    CHECK(free.chosen.intent_velocity.x < 0);
+    CHECK(same.chosen.intent_velocity.x < 0);
+    CHECK(same_decision(free, same));
+    // Latched to +x it goes round by +x, the longer way, and not on the wrong side.
+    CHECK(against.chosen.intent_velocity.x > 0);
+    CHECK_FALSE(against.evaluation.wrong_side);
+    CHECK(against.evaluation.tier <= tier::no_clean_stop);
+    CHECK_FALSE(same_decision(free, against));
+}
+
 TEST_CASE("select: an obstacle dead ahead is never hit", "[selection][select][integration]") {
     // The preference here flies straight at the obstacle for ever (no detour module in this
     // test), so everything that keeps the agent out is selection.
