@@ -598,13 +598,33 @@ of equal tier and can never override a check.
 
 ### 4.9 Progress and deadlock (`progress.h`)
 
-Each agent remembers its best distance to go. Without `progress_epsilon` of improvement
+Each agent remembers the least it has had left to fly. That is not the distance to its
+target but the way there from where it can first be at rest relative to it: with **r** the
+vector to the target, **w** its velocity relative to the target's and *b* the arrival
+brake, *s* = |**w**|²/2*b* and
+
+    path to go = s + |r − s · unit(w)|
+
+which is the distance itself on a normal approach (straight at the target and able to stop
+there), *d* + 2*s* flying straight away, 2*s* − *d* when it must overshoot, and never less
+than the distance. The frozen design measured the bare distance, and that calls an agent
+stalled for doing the right thing whenever its target is behind it: one sent back to the
+group it came from at 10 m/s (A04) gets further away for 5.6 s while it brakes, one whose
+frame steps its velocity falls behind before it catches up, and one that comes through its
+finish too fast to stop (the A03 pair after the unavoidable conflict) passes within
+centimetres of it and then cannot beat that record until it is back. All three climbed the
+ladder to a sidestep, a flipped side and in the end `Blocked` with `host_assist` while
+flying a clean turn (measured with the old measure and the same host: 13.0 s `Waiting` each
+and 2.45 s and 1.30 s `Blocked` for the two agents of the A03 scene left to run; in A04
+9.6 s `Waiting` for agent 203 and 8.0 s each for 204 to 206, 33.6 agent-seconds in all). Within
+`progress_epsilon` of the target the record kept is still the path to go, for the same
+reason. Without `progress_epsilon` of improvement
 for: 2 s → `Waiting`; 4 s → a sidestep of 0.3 × cruise round whatever limits it is added to
 the preference; 8 s → the passing or detour side is flipped, once, no sooner than 5 s after
 a previous flip; 15 s → `Blocked`, `host_assist`, and the group reports `corridor_blocked`
 or `needs_new_route`. An agent within `progress_epsilon` of its target is never stalled
 (the last half metre of the arrival curve takes seconds); one that is holding, has no goal
-or no valid target is not stalled either and forgets its best distance. The flip is retried
+or no valid target is not stalled either and forgets its record. The flip is retried
 each tick until something can be flipped, once per stall; when the limiter is the detour
 obstacle the detour normal and any latched side flip together. Pairwise deadlock was
 expected not to occur (decisions are sequential and one party always sees the other's
@@ -620,6 +640,11 @@ the comfort gap that makes moving on cost more than waiting. Without that the be
 crowded scenes had `Waiting` and `Blocked` orders that named no limiter, and a ladder with
 nothing to step round or flip against (section 15, triage). What the ladder cannot do is in
 risk 21.
+
+A `Waiting` order says what it waits for with the same precedence as a `Blocked` one: a
+goal inside a keep-out (`GoalInsideKeepOut`) or a route that cannot be flown
+(`RouteBlocked`) is the reason from the first stalled second, then `SideFlipped`, then
+`Stalled`. Before, those two causes were named only once the agent was `Blocked`, 15 s in.
 
 ### 4.10 Arrival and holding (`arrival.h`)
 
@@ -720,8 +745,12 @@ investigate, not a tolerated event: it means an assumption was broken.
   implement one.
 - **Origin shift.** Only differences of input positions are used, so a shifted run differs
   by rounding (about 1e-11 m at 1e5 m). A discrete choice sitting exactly on a tie can
-  amplify that; the proposed tolerance is 1e-6 m on relative paths for shifts up to 1e5 m,
-  and the test reports the first divergent tick instead of assuming none.
+  amplify that; the tolerance is 1e-6 m on relative paths for shifts up to 1e5 m
+  (`a05_shift_tolerance` in `host/cases.h`). Measured on the A01 baseline with the origin
+  moved by (1e5, −2e5, 3e4) m: 2.5e-8 m at most when the whole run is flown in the moved
+  frame, 2.8e-8 m when the origin is moved at 12 s with `rebase()`, over 3,294 ticks and 30
+  agents. No discrete choice flipped in either; nothing guarantees that for another scene,
+  and the test compares the paths, it does not assume them.
 - **Memory.** A plain value: `Memory{}` is reset; copying is save and restore; `operator==`
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
@@ -1074,6 +1103,9 @@ is no pose jump.
 **A05.** Save and replay is a copy of `Memory`. Shuffles, render rates and origin shift are
 covered in section 6; each bad input maps to a row of the table in section 2.
 
+The paragraphs above are the predictions the design was frozen with. What was flown, with
+the measured numbers and where they differ, is in section 15 ("Acceptance A02 to A05").
+
 ---
 
 ## 11. How the review concerns were resolved
@@ -1104,12 +1136,15 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 
 ## 12. Known risks
 
-1. **A01 passes on one scene, one seed, one host.** Section 15 has the runs. The other
-   acceptance runs of the runner (A02 weak member, the A03 built-ins, A05 replay and
-   shuffle) exit 0 on the same build, but nobody has read their traces the way A01's were
-   read, and A04 has not been run. The fixes that made A01 pass were found on this scene;
-   they are general (none reads an id, a position or a scene constant), but they have only
-   been flown here.
+1. **Every acceptance case passes on one scene each, one seed, one host.** Section 15 has
+   the runs. A02 to A05 are now batteries with their own assertions (`host/cases.h`), run
+   by ctest, and their traces were read as A01's were; A04 is a mission of this host's own
+   making, because the brief gives it no numbers. The fixes that made them pass (the
+   intents of A01, the progress measure of 4.9) were found on these scenes; they are
+   general (none reads an id, a position or a scene constant), but they have only been
+   flown here. What the cases do not show is listed with them in section 15: the A02
+   intruder never makes the weak member itself give way, A04 has no rotating frame, no
+   `Traffic`-kind anchor and no agent as leader, and the unavoidable pair is one geometry.
 2. **Cost when crowded.** One reference sweep per body per agent per tick is 7,500 sweeps
    for 84 agents before any candidate is evaluated. The provisional 2 ms p95 is at risk in
    crowded scenes; the levers are a cheaper far-field cull, fewer direction candidates, and
@@ -1328,9 +1363,12 @@ told otherwise), `FLIGHTWEAVE_BUILD_UNREAL_TESTS` (the engine-free boundary of `
 `tools/` are picked up when they exist. `host/` is the reference host (scenario loader,
 acceleration-limited simulator, reference pilot, independent clearance checker, acceptance
 evaluation); `examples/school.cpp` builds `flightweave_school`, and
-its A01 runs (baseline, and crossing with `--shift auto`) are registered with ctest under
-the label `acceptance`; `FLIGHTWEAVE_REGISTER_ACCEPTANCE` adds the A02, A03 and A05 runs
-(off by default: they exit 0, but have not been reviewed as A01 has; risk 1).
+its A01 runs (baseline, and crossing with `--shift auto`) and one run per case for A02 to
+A05 (`--case a02` ... `a05`: `host/cases.h`, with `host/mission.h` for A04) are registered
+with ctest under the label `acceptance`. A03 and A04 are also flown inside the unit test
+program (`tests/test_flight_cases.cpp`), together with tests that the mission checker
+fails a recording with a pose jump, an overlap, a missing order, an unreported membership
+change or a home held at zero velocity.
 `bench/` builds `flightweave_benchmark` when `FLIGHTWEAVE_BUILD_BENCHMARKS` is on
 ([benchmark.md](benchmark.md)); its smallest case is registered with ctest under the label
 `benchmark` and asserts no rejected tick and no allocation inside `step()`, not a timing.
@@ -1660,6 +1698,137 @@ flights, the figures moved.
 
 Not done through JetSelect: A02 to A05; a Hold on a moving frame; disturbances, thrust lag,
 sensor noise or command latency; `estimate_stop()` as stopping-distance feedback.
+
+**Acceptance A02 to A05.** Flown on the reference host with GCC 13 (Release); every number
+is from the realised 60 Hz trajectories, clearance from the independent chord sweep. Each
+case is `flightweave_school --case <name>` and a ctest of the label `acceptance`.
+
+*Core changes these flights forced.* (1) The progress measure of 4.9: path to go instead of
+distance. Found in A04 (agent 203, recalled while flying away at 10 m/s, was `Waiting` from
+2.05 s after the recall for 9.6 s; 204 to 206 for 8.0 s each from 2.35 s after the target's
+velocity step) and in the A03 unavoidable scene left to run (both agents `Waiting` 13.0 s
+and `Blocked` 2.45 s and 1.30 s on the way back to finishes they had overshot; the case's
+assertion on that fails with the old measure). After
+the change: no `Waiting` and no `Blocked` tick in either, and the A01 hashes are unchanged
+(`0f2ac60d42fd12a9` baseline, `71a8370601975698` crossing) because A01 never stalls.
+(2) A `Waiting` order names a goal inside a keep-out or a blocked route as its reason at
+once (4.9). Nothing else in the core changed.
+
+*A02, agent 107 at 0.5 m/s², 150 s deadline.* Four flights: A01 and A02, each without and
+with the crossing (nominal schedule; swept through the A02 baseline it comes to −1.048 m of
+agent 106 at 33.6 s, so the school has to avoid it), and a fifth with the intruder's
+schedule moved by 32.667 s to be abeam of agent 107.
+
+| Agent 107 | full ability (A01) | limited (A02) |
+|---|---|---|
+| Selected cruise speed, largest | 13.300 m/s | 7.746 m/s |
+| Realised peak / mean moving speed | 13.226 / 9.760 m/s | 7.745 / 5.420 m/s |
+| Realised peak acceleration | 1.800 m/s² | 0.450 m/s² |
+| Last at 98 % of its peak speed | 35.6 s, 87.2 m from its berth | 61.2 s, 104.4 m from its berth |
+| Arrival (hold complete) | 53.967 s | 97.900 s |
+| Latest arrival of the other 29 | 54.883 s | 56.183 s |
+| Furthest behind the school's median distance to go | 0 m | 222.7 m |
+| Path length | 506.4 m | 517.9 m |
+| Its smallest swept gap | 3.264 m (agent 113) | 3.188 m (agent 101, t = 5.1 s) |
+
+School minimum swept gap 3.106 m (agents 106 and 112, 23.75 s) and 4.242 m to the obstacle
+in every A02 flight; 4.746 m to the intruder (agent 111) in the crossing; all 58,740 orders
+of each flight `Valid`; no tier 3 or 4 decision; no agent that had arrived moved more than
+0.054 m from its berth afterwards; state hashes `3b6820c3d1bfee20` (baseline) and
+`940b56bbd3a25b55` (crossing). The prediction of section 10 was 93 s; it took 97.9 s. Baseline
+and crossing give agent 107 the same path to the millimetre: by the time it reaches the
+intruder's track the intruder is long gone. With the schedule moved to meet it the intruder
+passes 4.709 m from agent 107, which is where its track lies from that agent's path, and
+the agent does not have to deviate. **The fixture's crossing therefore tests the school
+with a weak member in it, not the weak member's own avoidance of the vessel**; the track
+was not moved to make it one. The other 29 arrive 1.3 s later than in A01 (101, the berth
+neighbour 107 has to go round, is the last of them).
+
+*A03.* Limits as assumed in section 10 (14 m/s, 2 m/s², radius 3.3 m).
+
+| Scene | min swept gap | at | arrived (both, or the one controlled) | state hash |
+|---|---|---|---|---|
+| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `3e208fd0c8df45db` |
+| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `221da3e229a70db2` |
+| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `ace6f19a9cbd2b68` |
+| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `f7e4f87af0cbee8d` |
+| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `b23aacd9fc21a07b` |
+| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `5dea02e0f9d8c6e6` |
+
+An agent alone flies the leg in 27.767 s, so the encounter costs 0.13 s at most. Every scene
+is flown twice and once with the input arrays shuffled every tick: state hashes at every
+physics tick and each agent's commands at every coordination tick are identical. How the
+symmetry breaks, as measured: agent 1 is ordered sideways first, at 1.25 s (tick 25,
+lateral acceleration (0, 0.775, −0.458) m/s²), agent 2 at 1.80 s; the centres pass 11.12 m
+apart; the two paths are not point-symmetric (largest |p1 + p2| 2.1 m). With the two ids
+exchanged, agent 1, now starting on the other side, again moves first with the same
+lateral acceleration: the choice belongs to the id (decision order, and a lateral axis
+that is a function of seed and id), not to the place. What follows is not the mirror image
+(13.9 m apart at the most), and the permuted scenes are not mirror images of the first
+either, as section 10 expected; the ballistic ones are exact permutations of each other
+(same gap, same times). Unavoidable, ±5 m: both agents report `UnavoidableConflict` /
+`InvariantLost` on coordination tick 0 with a `Velocity` order of 1.800 m/s² (the cap),
+sideways, time to violation 0.100 s, `host_assist`; the surfaces overlap by 5.922 m at
+0.62 s, reported and excluded from the collision-free metric, as the brief says. Left to run for 60 s the conflict is reported on 46
+agent-ticks and never again, nobody is `Waiting` or `Blocked`, and both hold their
+finishes from 18.1 s and 18.4 s.
+
+*A04.* The brief gives no numbers, so the mission is this host's (`a04_mission()`): a
+leader vessel (contact 900, 8 m radius, 6 m/s along X) with six escorts on stations 30 m out
+on each axis; a target vessel (contact 901, 6 m radius) under way 216 m off at (5, 1, 0) m/s;
+at 5 s escorts 203 to 206 are assigned to stations 28 m round the target; at 20 s agents
+202 and 203 are exchanged in one tick (202 leaves the leader for the target, 203, in
+mid-flight at 10 m/s, the reverse); at 45 s the target's velocity steps to (7.5, −1, 0.8) m/s;
+at 65 s the four with the target are recalled to the leader, by then 390 m further on; and
+a School of six (301 to 306) flies from rest 600 m along −X on a line through the leader's
+formation. 120 s, 12 agents, 2,400 coordination ticks, none rejected.
+
+| | measured |
+|---|---|
+| Orders | 28,800 for 12 agents × 2,400 ticks: one each, ids ascending, the group the snapshot gave |
+| Membership | 10 changes, each reported as one `Moved` at its tick; the exchange at tick 400 as two; agents the change did not touch keep their `Hold` |
+| Min swept gap | 3.204 m (303 and 305, same group); 4.766 m between groups (201 and 204); 5.515 m escort to second swarm (202 and 302, 27.9 s); 4.687 m to a vessel (301 and 900) |
+| The crossing is real | flown apart, escorts and second swarm come to −3.819 m (201 and 305, 29.7 s) |
+| Cross-group visibility | an agent of another group named as limiter on 485 agent-ticks, both ways |
+| No pose jump | largest step 0.2544 m at a peak of 15.262 m/s; peak acceleration 1.800 m/s² |
+| Target velocity step (3.3 m/s) | three agents on station pushed 6.84 m off at most, all back after 11.4 s; pilots saturated for 45 agent physics ticks, `LimitedAuthority` on 15 agent-ticks |
+| Arrival | 12 of 12 on their final stations, the last (an escort recalled at 65 s) at 99.4 s |
+| Moving home | all six on station at the end (errors below 1e-4 m), at 6.000 m/s in the reference frame, `Hold` anchored to contact 900 with target and rest velocity the leader's |
+| Status | 28,785 `Valid`, 15 `LimitedAuthority`; no `Waiting`, `Blocked` or conflict |
+| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `07eb5923740ff880`) |
+
+Notes. `Ability::max_speed` is a cap relative to the rest velocity (`snapshot.h`): the
+15.26 m/s in the reference frame is agent 202 on its way to a target that is itself under
+way, and relative to its own group's frame no agent exceeds 13.237 m/s (cap 13.3; the
+mission evaluation asserts the Ability's 14).
+A vessel cannot step its velocity by 3.3 m/s; the step is the harshest form of "change the
+target velocity", and the cost above (stations lost for 11 s, with the pilots truthfully
+reporting saturation) is what it does. The vessels are `Obstacle`-kind contacts, whose
+motion the library may take as certain. Not flown: a `Traffic`-kind or agent leader, a
+rotating frame, slotless escorts, a track without a body.
+
+*A05*, on the A01 baseline (3,294 physics ticks, 1,098 coordination ticks, hash
+`0f2ac60d42fd12a9`).
+
+| Check | Result |
+|---|---|
+| Save at 12 s, restore into a second host | 2,574 physics ticks and 859 coordination ticks compared: state hashes and each agent's command identical; final hash equal to the reference run's. A failure prints the first divergent tick (and agent); the summary has a `replay` line |
+| Arrays shuffled every tick | identical over all ticks |
+| Render loop at 24, 60, 144 Hz | identical over all ticks |
+| Origin moved by (1e5, −2e5, 3e4) m | 2.517e-8 m (whole run) and 2.831e-8 m (`rebase()` at 12 s) between relative paths; tolerance 1e-6 m; both runs pass A01's assertions |
+| Rejected, Memory hash unchanged, no orders | duplicate ids; dt zero, negative, NaN, changed; NaN position, infinite velocity, NaN in a contact, NaN in the frame; a frame revision never rebased to |
+| Rejected with `required` filled, `next == previous`, output untouched | workspace bound for 8 of 30 agents; workspace unbound; 29 output slots for 30 agents |
+| Committed, 30 finite orders | an empty group added (every order equal to the undamaged snapshot's); unknown group (that agent `MissingTarget`, `Coast`); track invalid (all 30 `MissingTarget`, none told to hold); coincident centres (both `UnavoidableConflict`, `host_assist`); no agents at all (0 orders) |
+| After ten rejected snapshots at 12 s | the flight ends with the reference hash, all 3,294 ticks identical |
+| Three NaN snapshots in a row in flight | three ticks rejected, the orders in force carry the school; arrives, 3.276 m |
+| Track invalid for 2 s in flight | 1,200 `MissingTarget` agent-ticks, every agent 24.9 m or more nearer its berth afterwards, 3.157 m, 30 of 30 arrive by 54.883 s |
+| A single drone | arrives and holds |
+
+Coincident centres get a `Coast` with zero acceleration: bounded and finite, but no
+direction separates two bodies at one point, so the order does not try; the host is asked.
+"No silently dropped neighbour" is shown as capacity never truncating (the tick is rejected
+with what would suffice) and every committed tick ordering every agent; the core has no
+neighbour cap to drop from (risk 2 is its price).
 
 **Triage of what the three integrations reported about the core.** Each item was
 reproduced on the merged code before it was judged.

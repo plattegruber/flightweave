@@ -15,18 +15,24 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `acceptance.h` | Pass/fail evaluation and the per-run `Summary` (text and JSON) |
 | `trace.h` | CSV traces, optionally of one agent |
 | `intercept.h` | Would the intruder have hit the baseline, and the time shift that makes it |
+| `mission.h` | Several groups on moving frames with a membership that changes in flight (A04): the mission, its flight, its own evaluation on the same chord sweep, traces |
+| `cases.h` | The acceptance cases A02 to A05, each a battery of flights with its assertions and a report to read |
 
 ## Commands
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build
-    ctest --test-dir build --output-on-failure          # unit tests, host included, and the A01 runs
+    ctest --test-dir build --output-on-failure          # unit tests, host included, and the acceptance runs
     ctest --test-dir build -L acceptance                # the acceptance runs only (-LE: all but them)
 
     build/examples/flightweave_school --crossing --shift auto      # A01: baseline, crossing, shifted crossing if needed
-    build/examples/flightweave_school --weak 107:0.5 --deadline 150 --per-agent   # A02
-    build/examples/flightweave_school --builtin head-on            # A03 (also ballistic, vertical, unavoidable)
-    build/examples/flightweave_school --replay 12 --render-hz 144  # A05: save at 12 s, restore, compare hashes
+    build/examples/flightweave_school --case a02 --out out/a02     # A02: weaker member, against the same runs at full ability
+    build/examples/flightweave_school --case a03 --out out/a03     # A03: head-on, ballistic, both permutations, unavoidable
+    build/examples/flightweave_school --case a04 --out out/a04     # A04: membership and moving home
+    build/examples/flightweave_school --case a05                   # A05: replay, shuffle, render rates, origin shift, bad inputs
+    build/examples/flightweave_school --weak 107:0.5 --deadline 150 --per-agent   # one A02 run on its own
+    build/examples/flightweave_school --builtin head-on            # one A03 scene (also ballistic, vertical, unavoidable)
+    build/examples/flightweave_school --replay 12 --render-hz 144  # save at 12 s, restore, compare hashes
     build/examples/flightweave_school --trace run.csv --agent 107  # one agent's trace; outcomes unchanged
     build/examples/flightweave_school --debug run.dbg.csv          # the library's AgentDebug records, one row
                                                                    # per agent per coordination tick
@@ -34,9 +40,20 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 
 `flightweave_school` exits 0 only when every acceptance assertion of every run it made
 holds. `--standin` swaps the library for the stand-in coordinator; that checks the host and
-is never an acceptance run. The A01 runs are registered with ctest under the label
-`acceptance` (`acceptance.a01_school_baseline`, `acceptance.a01_school_crossing`); the A02,
-A03 and A05 runs join them when configured with `-DFLIGHTWEAVE_REGISTER_ACCEPTANCE=ON`.
+is never an acceptance run. The acceptance runs are registered with ctest under the label
+`acceptance`: `acceptance.a01_school_baseline`, `acceptance.a01_school_crossing`, and one
+test per case for the rest (`acceptance.a02_weak_member`, `acceptance.a03_encounters`,
+`acceptance.a04_membership_moving_home`, `acceptance.a05_replay_bad_inputs`). A case prints
+the summary of every run it makes and one line per assertion (`ok` or `FAIL`), and with
+`--out <dir>` writes the traces of its main runs there; the A04 mission is written twice,
+in the reference frame and in the frame that moves with the leader.
+
+A recording is kept in the coordinates the run began in. `Simulator::rebase` moves the
+reference origin in flight (bodies, berths, obstacles, orders in force, the pilots'
+references and the library's Memory together, with the next `Clock::frame_revision`); the
+moves are taken out of what is recorded, so the checker and the comparison of relative
+paths need no knowledge of them. `SimOptions::tamper` damages snapshots on their way to
+the library, for the bad-input runs.
 
 Every summary ends with a note on the wall time of `flightweave::step` per coordination
 tick (median, p95, p99, max) when the library is the coordinator. `--debug` writes what the
