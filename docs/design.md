@@ -772,7 +772,16 @@ reason. Without `progress_epsilon` of improvement
 for: 2 s → `Waiting`; 4 s → a sidestep of 0.3 × cruise round whatever limits it is added to
 the preference; 8 s → the passing or detour side is flipped, once, no sooner than 5 s after
 a previous flip; 15 s → `Blocked`, `host_assist`, and the group reports `corridor_blocked`
-or `needs_new_route`. An agent within `progress_epsilon` of its target is never stalled
+or `needs_new_route`. A `Blocked` agent whose detour also reports the route blocked has
+nothing left to try: its preference becomes its rest velocity, without the sidestep, and it
+is braked to within a fiftieth of the coast deadband (1 mm/s) and then left to coast. Before
+that the sidestep stayed in the preference for good, and an agent in front of a wall of
+obstacles shuttled across its face (measured: 66.6 m flown for 0.47 m of net displacement
+in the 68 s after the report, up to 2.3 m/s, an order with thrust on every tick; now 0.09 m
+and 0.014 m/s after five seconds). Stage and detour are worked out afresh every tick, so it
+flies on when the obstacle is moved or the host supplies a route (test `[progress]`
+"blocked: ..."). A `Blocked` agent whose route is not blocked (one held up by other agents)
+keeps its sidestep. An agent within `progress_epsilon` of its target is never stalled
 (the last half metre of the arrival curve takes seconds); one that is holding, has no goal
 or no valid target is not stalled either and forgets its record. The flip is retried
 each tick until something can be flipped, once per stall; when the limiter is the detour

@@ -58,7 +58,8 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
 // against memory.limiter, made perpendicular to the direction of the aim (the unit of that
 // perpendicular part; the agent's lateral axis if the side lies along the aim). If no side is
 // latched and the limiter is the detour obstacle, the side the detour plane implies is used.
-// Zero below stage 2 or without a limiter or side.
+// Zero below stage 2 or without a limiter or side. At stage 4 with the route blocked the
+// preference drops it again and asks for rest (preferred_velocity, after the detour).
 Vec3 stall_sidestep(const World& world, std::uint32_t agent, const AgentMemory& memory,
                     Vec3 aim_direction, double cruise);
 

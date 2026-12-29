@@ -72,6 +72,10 @@ void carry_lateral_axis(AgentMemory& memory, Vec3 heading, std::uint64_t seed, I
     }
 }
 
+// Share of Selection::coast_deadband within which an agent that is Blocked in front of a
+// blocked route is left to coast (preferred_velocity, after the detour).
+constexpr double stranded_deadband_share = 0.02;
+
 // Coast latch with hysteresis: a velocity error inside the deadband is left alone, and stays
 // left alone until it exceeds twice the deadband. Never while a feedforward is being tracked:
 // dropping it would let the error grow and the latch chatter.
@@ -281,6 +285,18 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     } else if (detour.goal_inside) {
         out.goal_near_obstacle = true;
     }
+    // Blocked (stall stage 4), and the way on is blocked: the ladder has tried its sidestep and its flip, the
+    // host has been asked for help, and there is nothing left for this agent to try. It
+    // comes to rest and stays there. Flown on, the sidestep carried it to and fro across the
+    // face of what blocks it for as long as that stood there. The stage and the detour are
+    // both worked out afresh every tick from where the agent is, so it starts again as soon
+    // as the way is open (the route is no longer blocked) or it makes progress.
+    const bool stranded = memory.stall_stage >= 4 && detour.blocked;
+    if (stranded) {
+        velocity = rest;
+        out.sidestep = {};
+        out.feedforward = {};
+    }
     if (detour.blocked && detour.obstacle != npos) {
         out.route_blocker = {Entity::Contact, detour.obstacle};
     } else if (detour.goal_inside && detour.goal_obstacle != npos) {
@@ -313,7 +329,12 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
             memory.lateral_axis = hashed_unit_vector(world.seed, id, no_id, channel::lateral_axis);
         }
     }
-    update_coasting(memory, out, self.velocity, config.selection.coast_deadband);
+    // The deadband suits a velocity that is tracked in passing. For an agent that is to stand
+    // until its host has helped it, coasting at up to the deadband (5 cm/s) is a drift of
+    // three metres a minute: it is braked to a fiftieth of that before it is left alone.
+    update_coasting(memory, out, self.velocity,
+                    stranded ? stranded_deadband_share * config.selection.coast_deadband
+                             : config.selection.coast_deadband);
     return out;
 }
 

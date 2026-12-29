@@ -45,8 +45,11 @@ double cruise_speed(const World& world, std::uint32_t agent, const Traits& trait
 //     velocity = the agent's present velocity, feedforward zero (coast under protection);
 //     nothing else is applied to it.
 // With a goal, style, stall, corridor, detour and cap are then applied as listed above.
+// Stall stage 4 (Blocked) with the detour reporting the route blocked: velocity = the rest
+// velocity, no sidestep, no feedforward. The agent stands until the way is open.
 // memory.coasting is the coast deadband latch: set while |velocity error| <= coast_deadband,
-// kept up to twice that, and never set while a feedforward is being tracked.
+// kept up to twice that, and never set while a feedforward is being tracked. For the agent
+// that stands Blocked the deadband is a fiftieth of coast_deadband.
 Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemory& memory);
 
 }  // namespace flightweave::detail

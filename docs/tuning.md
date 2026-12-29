@@ -145,7 +145,7 @@ An agent that has not come `progress.progress_epsilon` (0.5 m) nearer its target
 | 2 s | reports `Waiting` |
 | 4 s | adds a sidestep of 0.3 × cruise round whatever limits it |
 | 8 s | flips its passing or detour side, once, and no sooner than 5 s after a previous flip |
-| 15 s | reports `Blocked`, sets `host_assist`; its group reports `corridor_blocked` or `needs_new_route` |
+| 15 s | reports `Blocked`, sets `host_assist`; its group reports `corridor_blocked` or `needs_new_route`. If its route is blocked as well (`RouteBlocked`) it comes to rest there until the way is open |
 
 Progress is measured as path left to fly, not bare distance, so an agent that must first brake
 and turn back to a target behind it is not called stalled. Gridlock among several agents is
