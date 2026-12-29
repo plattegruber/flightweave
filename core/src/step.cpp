@@ -1,23 +1,23 @@
-// STUB. Module "step": the entry point, which only orchestrates the other modules. The
-// signature is final; the body marked FLIGHTWEAVE_STUB rejects every tick until the pipeline
-// below is wired up.
+// Module "step": the entry point, which only orchestrates the other modules.
 //
-// THE PIPELINE (docs/design.md, "One tick"). Steps 1 and 2 have no effects; after step 2 the
-// tick is certain to commit. "Ascending id" loops may not read anything another agent wrote
-// in the same step, so their order cannot matter; only step 7 is sequential by design.
+// THE PIPELINE (docs/design.md, "One tick"). Steps 1 and 2 have no effects beyond scratch
+// arrays that no report lives in; after step 2 the tick is certain to commit. "Ascending id"
+// loops may not read anything another agent wrote in the same step, so their order cannot
+// matter; only step 7 is sequential by design.
 //
-//   1. Reject early        previous and next the same object; workspace unbound; counts
-//                          beyond capacity (checks.h: check_capacity, check_storage).
-//   2. Validate            WorkspaceAccess::layout; order_by_id; check_clock, check_config,
-//                          check_ids, check_agent / group / contact / waypoint /
-//                          proxy_sphere. Any problem: next = previous, return the first.
+//   1. Reject early        previous and next the same object (the one problem validation
+//                          cannot see); it is named first, ahead of anything else.
+//   2. Validate            WorkspaceAccess::layout for required_limits(); check_snapshot
+//                          (clock, config, memory, capacity and storage, ids, entities),
+//                          which also leaves the id order in the arena. Any problem:
+//                          next = previous, return the first.
 //   3. Resolve             resolve_contacts, resolve_agents, resolve_groups, link_groups.
 //   4. Membership          reconcile_agents into next.agents, reconcile_groups into
 //                          next.groups; events.
 //   5. Per agent, ascending id:
-//                          update_authority, resolve_target, planning_limits, the rest
-//                          velocity already certified (memory's if it has a plan, else the
-//                          target's, else the present velocity), remainder_path and
+//                          update_authority, resolve_target, the rest velocity already
+//                          certified (memory's if it has a plan, else the target's, else the
+//                          present velocity), planning_limits, remainder_path and
 //                          remainder_intent into World::contingency / intent; update_stall.
 //   6. Per guided agent, ascending id:
 //                          preferred_velocity (snapshot states and own latches only).
@@ -32,46 +32,273 @@
 //                          tick, dt, seed, frame_revision, counts).
 #include "flightweave/step.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
 #include "arena.h"
-#include "arrival.h"
-#include "candidates.h"
 #include "canonical.h"
 #include "checks.h"
-#include "detour.h"
 #include "diagnostics.h"
-#include "flock.h"
-#include "hashing.h"
-#include "planning_limits.h"
 #include "membership.h"
 #include "model.h"
 #include "orders.h"
 #include "path.h"
+#include "planning_limits.h"
 #include "preferred.h"
 #include "progress.h"
 #include "resolve.h"
-#include "route.h"
 #include "select.h"
-#include "sides.h"
-#include "sweep.h"
 
 namespace flightweave {
+namespace {
+
+using detail::AgentView;
+using detail::Arena;
+using detail::Decision;
+using detail::GroupView;
+using detail::Preference;
+using detail::World;
+
+std::uint32_t saturate(std::uint64_t value) {
+    const std::uint64_t top = ~std::uint32_t{0};
+    return static_cast<std::uint32_t>(value < top ? value : top);
+}
+
+Result rejected(const Snapshot& world, const Validation& found, bool aliased) {
+    Result result;
+    result.tick = world.clock.tick;
+    result.committed = false;
+    result.required = found.required;
+    result.required_workspace_bytes = found.required_workspace_bytes;
+    result.required_output = found.required_output;
+    if (aliased) {
+        result.status = TickStatus::InvalidInput;
+        result.problem = Problem::MemoryAliased;
+        result.offending_kind = Entity::Memory;
+        result.offending_id = no_id;
+        result.problem_count = found.count + 1;
+        return result;
+    }
+    result.status = found.status();
+    result.problem = found.problems[0].problem;
+    result.offending_kind = found.problems[0].entity;
+    result.offending_id = found.problems[0].id;
+    result.problem_count = found.count;
+    return result;
+}
+
+}  // namespace
 
 Result step(const Snapshot& world, const Config& config, const Memory& previous, Memory& next,
             Workspace& scratch, std::span<Guidance> output) {
-    // FLIGHTWEAVE_STUB: not implemented yet. Until it is, every tick is rejected the way a
-    // real rejection works: nothing is written to `output` or to the workspace, and `next`
-    // is left equal to `previous`.
-    static_cast<void>(config);
-    static_cast<void>(scratch);
-    static_cast<void>(output);
-    if (&next != &previous) {
-        next = previous;
+    // --- 1, 2. Reject early; validate. Nothing but id-order scratch is written here.
+    const bool aliased = &previous == &next;
+    const Limits needed = detail::required_limits(world, previous);
+    Arena arena;
+    const bool laid_out = detail::WorkspaceAccess::layout(scratch, needed, arena);
+    const std::size_t agent_count = world.agents.size();
+    const std::size_t group_count = world.groups.size();
+    const std::size_t contact_count = world.contacts.size();
+
+    Validation found;
+    if (laid_out) {
+        detail::check_snapshot(world, config, previous, &scratch, output.size(),
+                               arena.agent_order.first(agent_count),
+                               arena.group_order.first(group_count),
+                               arena.contact_order.first(contact_count), found);
+    } else {
+        detail::check_snapshot(world, config, previous, &scratch, output.size(), {}, {}, {},
+                               found);
     }
+    if (aliased || !found.ok() || !laid_out) {
+        if (!aliased) {
+            next = previous;
+        }
+        if (!aliased && found.ok()) {
+            // Cannot happen: a workspace that validation accepts can be laid out. Refuse
+            // rather than run without storage.
+            detail::report(found, Problem::WorkspaceTooSmall, Entity::Workspace, no_id);
+        }
+        return rejected(world, found, aliased);
+    }
+
+    // --- The tick commits from here on.
+    const std::span<const std::uint32_t> agent_order = arena.agent_order.first(agent_count);
+    const std::span<const std::uint32_t> group_order = arena.group_order.first(group_count);
+    const std::span<const std::uint32_t> contact_order =
+            arena.contact_order.first(contact_count);
+    const std::span<AgentView> agents = arena.agents.first(agent_count);
+    const std::span<GroupView> groups = arena.groups.first(group_count);
+    const std::span<detail::ContactView> contacts = arena.contacts.first(contact_count);
+    const std::span<Preference> preferences = arena.preferences.first(agent_count);
+    const std::span<Decision> decisions = arena.decisions.first(agent_count);
+    const std::span<Guidance> orders = output.first(agent_count);
+
+    const Tick tick = world.clock.tick;
+    const double dt = world.clock.dt;
+    const std::uint64_t seed = world.clock.seed;
+
+    // --- 3. Resolve.
+    detail::resolve_contacts(world, contact_order, contacts);
+    detail::resolve_agents(world, agent_order, agents);
+    detail::resolve_groups(world, config, group_order, agents, contacts, groups);
+    detail::link_groups(agents, groups);
+
+    // --- 4. Membership. Carried memory goes straight into `next`.
+    next.version = memory_version;
+    const std::span<AgentMemory> memory(next.agents.data(), agent_count);
+    const std::span<GroupMemory> group_memory(next.groups.data(), group_count);
+    std::uint32_t event_count =
+            detail::reconcile_agents(previous, agents, groups, seed, memory, arena.events);
+    event_count = detail::reconcile_groups(previous, groups, group_memory, arena.events,
+                                           event_count);
+
+    World model;
+    model.snapshot = &world;
+    model.config = &config;
+    model.tick = tick;
+    model.dt = dt;
+    model.seed = seed;
+    model.fresh = !previous.started;
+    model.elapsed_ticks =
+            model.fresh || tick <= previous.tick ? 1u : saturate(tick - previous.tick);
+    model.agents = agents;
+    model.contacts = contacts;
+    model.groups = groups;
+    model.memory = memory;
+    model.contingency = arena.contingency.first(agent_count);
+    model.intent = arena.intent.first(agent_count);
+    model.decided = arena.decided.first(agent_count);
+
+    // --- 5. Per agent: feedback, target, limits, what is left of the last plan, stall ladder.
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        AgentView& agent = agents[k];
+        AgentMemory& mine = memory[k];
+        if (agent.guided) {
+            detail::update_authority(agent, mine, config, tick, model.elapsed_ticks, dt);
+        }
+        const GroupView* group = agent.group != detail::npos ? &groups[agent.group] : nullptr;
+        agent.target = detail::resolve_target(agent, group, mine, seed);
+        if (!agent.guided) {
+            agent.rest_velocity = agent.velocity;
+        } else if (mine.has_plan) {
+            agent.rest_velocity = mine.rest_velocity;
+        } else if (agent.target.status == Status::Valid) {
+            agent.rest_velocity = agent.target.rest_velocity;
+        } else {
+            agent.rest_velocity = agent.velocity;
+        }
+        if (agent.guided) {
+            agent.planning =
+                    detail::planning_limits(*agent.in, mine, config, dt, world.clock.snapshot_age,
+                                            agent.velocity - agent.rest_velocity);
+        }
+        model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);
+        model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
+        model.decided[k] = 0;
+        detail::update_stall(agent, mine, config, tick, dt);
+    }
+
+    // --- 6. Preferences, from snapshot states only.
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        preferences[k] = agents[k].guided
+                                 ? detail::preferred_velocity(model, static_cast<std::uint32_t>(k),
+                                                              memory[k])
+                                 : Preference{};
+        decisions[k] = Decision{};
+    }
+
+    // --- 7. Selection, sequential in decision order.
+    const std::uint32_t deciding =
+            detail::decision_order(agents, arena.decision_order.first(agent_count));
+    for (std::uint32_t d = 0; d < deciding; ++d) {
+        const std::uint32_t k = arena.decision_order[d];
+        decisions[k] = detail::select(model, k, preferences[k], memory[k], arena.bodies);
+    }
+
+    // --- 8. Orders, arrival latches and plans.
     Result result;
-    result.status = TickStatus::InvalidInput;
-    result.committed = false;
-    result.tick = world.clock.tick;
-    result.problem = Problem::None;  // a real rejection always names a problem
+    result.tick = tick;
+    for (std::size_t k = 0; k < agent_count; ++k) {
+        const AgentView& agent = agents[k];
+        AgentMemory& mine = memory[k];
+        const std::uint32_t index = static_cast<std::uint32_t>(k);
+        if (!agent.guided) {
+            orders[k] = detail::no_control_order(agent, tick);
+            detail::clear_plan(mine);
+            mine.reason = orders[k].reason;
+            continue;
+        }
+        const Decision& decision = decisions[k];
+        const ArrivalPolicy policy =
+                agent.group != detail::npos ? groups[agent.group].in->arrival : ArrivalPolicy{};
+        detail::update_arrival(agent, policy, decision.chosen.index == detail::candidate::hold,
+                               mine, tick, dt);
+        const bool derated = mine.derated && mine.derated_tick == tick;
+        orders[k] = detail::make_order(model, index, preferences[k], decision, mine, derated);
+        detail::commit_plan(model, index, decision, orders[k], mine);
+        result.side_evictions += decision.side_evictions;
+        result.candidates_evaluated += decision.evaluated;
+        result.pair_checks += decision.pair_checks;
+    }
+
+    // --- 9. Reports, debug records, the Memory header.
+    const std::span<GroupReport> reports = arena.reports.first(group_count);
+    detail::fill_group_reports(model, preferences, orders, group_memory, reports);
+    detail::tally(orders, result);
+    for (const GroupReport& report : reports) {
+        if (report.needs_new_route || report.corridor_blocked || report.target_missing ||
+            report.target_stale) {
+            result.status = TickStatus::Degraded;
+        }
+    }
+    result.committed = true;
+    result.required = found.required;
+    result.required_workspace_bytes = found.required_workspace_bytes;
+    result.required_output = found.required_output;
+    result.guidance_count = saturate(agent_count);
+    result.group_count = saturate(group_count);
+    result.event_count = event_count;
+
+    const std::span<AgentDebug> sink = detail::WorkspaceAccess::debug_sink(scratch);
+    const Id only = detail::WorkspaceAccess::debug_only(scratch);
+    std::uint32_t written = 0;
+    std::uint32_t dropped = 0;
+    if (!sink.empty()) {
+        for (std::size_t k = 0; k < agent_count; ++k) {
+            const Id id = agents[k].in->id;
+            if (!agents[k].guided || (only != no_id && only != id)) {
+                continue;
+            }
+            if (written >= sink.size()) {
+                ++dropped;
+                continue;
+            }
+            // The memory as it entered the tick, before membership rewrote its group.
+            const std::uint32_t before = detail::find_agent_memory(previous, id);
+            AgentMemory entered{};
+            if (before != detail::npos) {
+                entered = previous.agents[before];
+            } else {
+                entered.id = id;
+            }
+            sink[written] = detail::make_debug(model, static_cast<std::uint32_t>(k),
+                                               preferences[k], decisions[k], orders[k], entered,
+                                               memory[k]);
+            ++written;
+        }
+    }
+    detail::WorkspaceAccess::set_debug_counts(scratch, written, dropped);
+    detail::WorkspaceAccess::publish(scratch, arena, saturate(group_count), event_count);
+
+    next.started = true;
+    next.tick = tick;
+    next.dt = dt;
+    next.seed = seed;
+    next.frame_revision = world.clock.frame_revision;
+    next.agent_count = saturate(agent_count);
+    next.group_count = saturate(group_count);
     return result;
 }
 
