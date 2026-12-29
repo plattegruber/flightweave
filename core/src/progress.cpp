@@ -69,6 +69,31 @@ Vec3 detour_side(const World& world, const AgentView& agent, const AgentMemory& 
     return {};
 }
 
+// What is left to fly: not the distance to the target but the way there from where the agent
+// can first be at rest relative to it. With r the vector to the target, w the agent's
+// velocity relative to the target's and b the arrival brake, braking straight takes it
+// s = |w|^2 / 2b along w, so
+//     path to go = s + |r - s * unit(w)|.
+// Never less than the distance (triangle inequality), and equal to it exactly when the agent
+// flies straight at its target and can still stop there, which is a normal approach. It is
+// d + 2s for an agent flying straight away, 2s - d for one that will overshoot, and for one
+// that comes past its target at speed it does not dip as the distance does. It falls while
+// an agent that is carried away from its target brakes (at more than b / 2), which the bare
+// distance does not: an agent sent back the way it came, one that was passed by its target,
+// or one whose frame changed its velocity gets further away for seconds while doing exactly
+// what it should, and must not be called stalled for it.
+double path_to_go(const AgentView& agent, Vec3 to_target) {
+    const double brake = agent.planning.arrival_brake;
+    if (!(brake > 0)) {
+        return length(to_target);
+    }
+    const Vec3 relative = agent.point_velocity - agent.target.velocity;
+    const double speed = length(relative);
+    const double stopping = speed * speed / (2 * brake);
+    // s * unit(w) = w * (|w| / 2b): no division by the speed.
+    return stopping + length(to_target - relative * (speed / (2 * brake)));
+}
+
 }  // namespace
 
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
@@ -86,25 +111,32 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
         return 0;
     }
 
-    const double remaining = length(agent.target.position - agent.point);
+    const Vec3 to_target = agent.target.position - agent.point;
+    const double distance = length(to_target);
 
-    // Progress: epsilon closer than ever before on this leg. A fresh leg has best_remaining
-    // infinite, so its first tick always counts.
-    if (remaining <= memory.best_remaining - progress.progress_epsilon) {
-        memory.best_remaining = remaining;
-        memory.progress_tick = tick;
-        memory.stall_stage = 0;
-        return 0;
-    }
+    const double remaining = path_to_go(agent, to_target);
+
     // Within one epsilon of the target there is no further progress this measure could see:
     // the agent is there, as far as the ladder can tell. Without this an agent settling on
     // its slot along the arrival curve (d / T near the slot: the last half metre takes
     // seconds), or one tracking a slot it is not yet allowed to hold, would report Waiting
     // and in the end Blocked while doing exactly what it should.
-    if (remaining <= progress.progress_epsilon) {
+    // What it records is still what is left to fly, not the bare distance: an agent that
+    // comes through its target too fast to stop there has not been as close as it looks, and
+    // a record of a few centimetres would be one it cannot improve on while it turns round.
+    if (distance <= progress.progress_epsilon) {
         if (remaining < memory.best_remaining) {
             memory.best_remaining = remaining;
         }
+        memory.progress_tick = tick;
+        memory.stall_stage = 0;
+        return 0;
+    }
+
+    // Progress: epsilon less left to fly than ever before on this leg. A fresh leg has
+    // best_remaining infinite, so its first tick always counts.
+    if (remaining <= memory.best_remaining - progress.progress_epsilon) {
+        memory.best_remaining = remaining;
         memory.progress_tick = tick;
         memory.stall_stage = 0;
         return 0;

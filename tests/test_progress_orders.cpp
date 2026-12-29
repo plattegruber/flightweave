@@ -6,6 +6,7 @@
 // (commit_start, state_at), sides (find_side, flip_side) and arrival (inside_arrival,
 // hold_allowance); a few checks also read the pilot's reference(). Those are the real modules:
 // nothing here is conditional on what they do.
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -253,6 +254,7 @@ TEST_CASE("stall: an agent within epsilon of its target is never stalled", "[pro
     AgentView& a = s.agents[0];
     AgentMemory& m = s.memory[0];
     a.point = a.target.position - Vec3{0, 0.45, 0};
+    a.point_velocity = a.target.velocity;  // settled on it: what is left to fly is the distance
     CHECK(run_stall(a, m, s.config, 100, 600) == 0);
     CHECK(m.progress_tick == 600);
     CHECK(m.best_remaining == Approx(0.45));
@@ -265,6 +267,84 @@ TEST_CASE("stall: an agent within epsilon of its target is never stalled", "[pro
     a.point = a.target.position - Vec3{0, 0.3, 0};
     CHECK(update_stall(a, m, s.config, 641, dt) == 0);
     CHECK(m.best_remaining == Approx(0.3));
+}
+
+TEST_CASE("stall: progress is what is left to fly, not the bare distance", "[progress]") {
+    Scene s;
+    AgentView& a = s.agents[0];
+    AgentMemory& m = s.memory[0];
+    a.planning.arrival_brake = 1.2;
+    a.target.velocity = {};
+    const Vec3 target = a.target.position;
+
+    SECTION("a normal approach is measured by its distance") {
+        // Straight at the target, slow enough to stop there: 5^2 / 2.4 = 10.4 m to stop.
+        a.point = target - Vec3{0, 100, 0};
+        a.point_velocity = {0, 5, 0};
+        update_stall(a, m, s.config, 100, dt);
+        CHECK(m.best_remaining == Approx(100.0));
+    }
+    SECTION("flying straight away adds the way out and back") {
+        a.point = target - Vec3{0, 100, 0};
+        a.point_velocity = {0, -6, 0};  // 15 m to stop
+        update_stall(a, m, s.config, 100, dt);
+        CHECK(m.best_remaining == Approx(130.0));
+    }
+    SECTION("too fast to stop adds the overshoot and the way back") {
+        a.point = target - Vec3{0, 10, 0};
+        a.point_velocity = {0, 6, 0};  // 15 m to stop, 5 m beyond
+        update_stall(a, m, s.config, 100, dt);
+        CHECK(m.best_remaining == Approx(20.0));
+    }
+    SECTION("the target's own velocity is taken out") {
+        a.point = target - Vec3{0, 100, 0};
+        a.point_velocity = {3, 5, 0};
+        a.target.velocity = {3, 0, 0};
+        update_stall(a, m, s.config, 100, dt);
+        CHECK(m.best_remaining == Approx(100.0));
+    }
+    SECTION("an agent sent back the way it came is not stalled while it turns round") {
+        // 10 m/s away from a target 150 m behind it, braking at 1.8 m/s^2 and then
+        // returning: the distance grows for 5.6 s, what is left to fly falls throughout.
+        Vec3 position = target + Vec3{0, 150, 0};
+        Vec3 velocity{0, 10, 0};
+        std::uint8_t worst = 0;
+        double furthest = 0;
+        for (Tick tick = 100; tick < 100 + 400; ++tick) {
+            a.point = position;
+            a.point_velocity = velocity;
+            worst = std::max(worst, update_stall(a, m, s.config, tick, dt));
+            furthest = std::max(furthest, length(position - target));
+            velocity.y = std::max(velocity.y - 1.8 * dt, -10.0);
+            position = position + velocity * dt;
+        }
+        CHECK(furthest > 170.0);
+        CHECK(worst == 0);
+    }
+    SECTION("passing the target at speed leaves no record it cannot beat") {
+        // Through a point 0.3 m beside the target at 7 m/s, then braking and coming back.
+        Vec3 position = target + Vec3{0.3, -7, 0};
+        Vec3 velocity{0, 7, 0};
+        std::uint8_t worst = 0;
+        double nearest = infinity;
+        for (Tick tick = 100; tick < 100 + 300; ++tick) {
+            a.point = position;
+            a.point_velocity = velocity;
+            worst = std::max(worst, update_stall(a, m, s.config, tick, dt));
+            nearest = std::min(nearest, length(position - target));
+            velocity.y = std::max(velocity.y - 1.8 * dt, -3.0);
+            position = position + velocity * dt;
+            if (position.y < target.y && velocity.y < 0) break;  // back abeam of it
+        }
+        CHECK(nearest < 0.5);  // it was inside epsilon on the way through
+        CHECK(worst == 0);
+    }
+    SECTION("an agent that really is stuck still climbs the ladder") {
+        a.point = target - Vec3{0, 30, 0};
+        a.point_velocity = {};
+        update_stall(a, m, s.config, 100, dt);
+        CHECK(run_stall(a, m, s.config, 101, 400) == 4);
+    }
 }
 
 TEST_CASE("stall: holding, goal-less, target-less and unguided agents never stall",

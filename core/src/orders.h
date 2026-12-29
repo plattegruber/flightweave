@@ -33,7 +33,8 @@ Guidance no_control_order(const AgentView& agent, Tick tick);
 //             Waiting (stall stage >= 1, or rest velocity kept), else Valid
 //   reason    the cause of that status (a conflict is InvariantLost for tier 4 unless the
 //             limiter is a contact, else ConflictImminent; Waiting is RestTransition before
-//             Stalled / SideFlipped); for Valid: NoCleanStop (tier 1), ContingencyKept (keep),
+//             GoalInsideKeepOut / RouteBlocked (the preference knows why it cannot arrive)
+//             before SideFlipped / Stalled); for Valid: NoCleanStop (tier 1), ContingencyKept (keep),
 //             why the order differs from the preferred one (limiter kind), else the
 //             preference's reason
 //   phase     Hold; Recover (tier >= 3 or keep chosen over preferred); Yield (stalled or

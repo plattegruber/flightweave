@@ -220,7 +220,12 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
         order.reason = Reason::RestTransition;  // the cause, even if progress stalled meanwhile
     } else if (stalled) {
         order.status = Status::Waiting;
-        order.reason = flipped ? Reason::SideFlipped : Reason::Stalled;
+        // What it is waiting for, if the preference knows: a goal it must not enter or a
+        // route it cannot fly are the cause from the first second, not only once Blocked.
+        order.reason = preference.goal_inside_keep_out ? Reason::GoalInsideKeepOut
+                       : preference.route_blocked      ? Reason::RouteBlocked
+                       : flipped                       ? Reason::SideFlipped
+                                                       : Reason::Stalled;
     } else {
         order.status = Status::Valid;
         order.reason = preference.reason;

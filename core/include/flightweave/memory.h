@@ -84,7 +84,7 @@ struct AgentMemory {
     Vec3 detour_normal{};              // unit normal of the detour plane; sets the side
 
     // --- Progress.
-    double best_remaining = infinity;  // m, closest it has been to its target on this leg
+    double best_remaining = infinity;  // m, least it has had left to fly to its target on this leg
     Tick progress_tick = 0;            // when best_remaining last improved
     std::uint8_t stall_stage = 0;      // 0 none, 1 waiting, 2 sidestep, 3 flipped, 4 blocked
     bool has_flipped = false;

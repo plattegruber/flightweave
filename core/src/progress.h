@@ -11,10 +11,20 @@
 namespace flightweave::detail {
 
 // The stall ladder, once per tick per guided agent, BEFORE its preference is built.
-// Progress means the distance to the target fell Progress::progress_epsilon below
+// Progress means what is left to fly fell Progress::progress_epsilon below
 // memory.best_remaining; that resets the ladder (stage 0, progress_tick = tick).
-// An agent within progress_epsilon of its target is there as far as this measure can tell
-// and is never stalled either (the last half metre of the arrival curve takes seconds).
+// What is left to fly is the way to the target from where the agent can first be at rest
+// relative to it: with r the vector to the target, w its velocity relative to the target's
+// and b = planning.arrival_brake, s = |w|^2 / 2b and
+//     path to go = s + |r - s * unit(w)|.
+// That is the distance itself on a normal approach (straight at the target, able to stop
+// there), d + 2s flying straight away from it, 2s - d when it must overshoot, and never less
+// than the distance. So an agent that is carried away from its target and brakes is making
+// progress, and one that passes its target at speed has not been as close as it looked.
+// An agent within progress_epsilon of its target (by distance) is there as far as this
+// measure can tell and is never stalled either (the last half metre of the arrival curve
+// takes seconds); best_remaining still records what is left to fly, so that one passing
+// through its target at speed does not leave a record it cannot improve on.
 // An agent that is holding, has no goal or no valid target never stalls, and its
 // best_remaining is forgotten: it starts afresh from wherever it is when it flies again.
 // Without progress for t seconds ((tick - progress_tick) * dt):
