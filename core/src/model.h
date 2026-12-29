@@ -321,4 +321,33 @@ struct World {
     std::span<SphereAt> sphere_scratch;
 };
 
+// --- Helpers more than one module needs --------------------------------------------------
+// They live here, once, and not in an unnamed namespace of each module: the core must also
+// compile as a single translation unit (a unity build, which UnrealBuildTool makes of a
+// module by default), where two unnamed-namespace helpers of one name collide.
+
+// A goal that can be steered to: a target that resolved, with a position.
+inline bool has_goal(const AgentView& agent) {
+    return agent.target.status == Status::Valid && agent.target.has_goal;
+}
+
+// A body under its public name.
+struct Named {
+    Entity kind = Entity::None;
+    Id id = no_id;
+};
+
+// The public name of a body the working model refers to by index; {None, no_id} for none.
+inline Named name_of(const World& world, const BodyRef& body) {
+    if (body.kind == Entity::Agent && body.index < world.agents.size() &&
+        world.agents[body.index].in != nullptr) {
+        return {Entity::Agent, world.agents[body.index].in->id};
+    }
+    if (body.kind == Entity::Contact && body.index < world.contacts.size() &&
+        world.contacts[body.index].in != nullptr) {
+        return {Entity::Contact, world.contacts[body.index].in->id};
+    }
+    return {};
+}
+
 }  // namespace flightweave::detail

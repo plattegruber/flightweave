@@ -26,7 +26,7 @@ Vec3 across_unit(Vec3 axis, Vec3 v) {
 // every documented source of a side (geometry, group, lateral axis, hash) has no direction,
 // which a working hashed_perpendicular never allows; it exists so that a detour normal is
 // always a unit vector.
-Vec3 any_perpendicular(Vec3 axis) {
+Vec3 last_resort_normal(Vec3 axis) {
     const double ax = axis.x < 0.0 ? -axis.x : axis.x;
     const double ay = axis.y < 0.0 ? -axis.y : axis.y;
     const double az = axis.z < 0.0 ? -axis.z : axis.z;
@@ -87,7 +87,7 @@ Vec3 choose_side(const World& world, const AgentView& agent, const AgentMemory& 
             return side;
         }
     }
-    return any_perpendicular(toward);
+    return last_resort_normal(toward);
 }
 
 // Whether `point`, or with `to` the segment from `point` to it, comes within `pad` of the
@@ -193,7 +193,7 @@ Vec3 tangent_direction(Vec3 to_center, double radius, Vec3 plane_normal) {
     // round the obstacle instead of pointing one way in space.
     Vec3 side = normalized(cross(plane_normal, toward));
     if (side == Vec3{}) {
-        side = any_perpendicular(toward);  // on the plane's own axis: no side is defined
+        side = last_resort_normal(toward);  // on the plane's own axis: no side is defined
     }
     if (!(reach > radius)) {
         return normalized(side - toward * 0.5);  // along the surface and outward

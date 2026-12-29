@@ -16,24 +16,6 @@ namespace {
 
 constexpr std::uint8_t stage_blocked = 4;  // AgentMemory::stall_stage of Status::Blocked
 
-struct Named {
-    Entity kind = Entity::None;
-    Id id = no_id;
-};
-
-// The public name of a body the working model refers to by index.
-Named name_of(const World& world, const BodyRef& body) {
-    if (body.kind == Entity::Agent && body.index < world.agents.size() &&
-        world.agents[body.index].in != nullptr) {
-        return {Entity::Agent, world.agents[body.index].in->id};
-    }
-    if (body.kind == Entity::Contact && body.index < world.contacts.size() &&
-        world.contacts[body.index].in != nullptr) {
-        return {Entity::Contact, world.contacts[body.index].in->id};
-    }
-    return {};
-}
-
 double clamp01(double value) {
     if (!(value > 0)) return 0;
     return value < 1 ? value : 1;

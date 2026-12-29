@@ -35,23 +35,6 @@ InFlight in_flight(const AgentMemory& memory, Tick tick, std::uint32_t latency_t
     return out;
 }
 
-struct Named {
-    Entity kind = Entity::None;
-    Id id = no_id;
-};
-
-Named name_of(const World& world, BodyRef body) {
-    if (body.kind == Entity::Agent && body.index < world.agents.size() &&
-        world.agents[body.index].in != nullptr) {
-        return {Entity::Agent, world.agents[body.index].in->id};
-    }
-    if (body.kind == Entity::Contact && body.index < world.contacts.size() &&
-        world.contacts[body.index].in != nullptr) {
-        return {Entity::Contact, world.contacts[body.index].in->id};
-    }
-    return {};
-}
-
 // The group's policy; an agent without a group uses the default one.
 ArrivalPolicy arrival_policy(const World& world, const AgentView& agent) {
     if (agent.group < world.groups.size() && world.groups[agent.group].in != nullptr) {

@@ -15,10 +15,6 @@ namespace flightweave::detail {
 
 namespace {
 
-bool has_goal(const AgentView& agent) {
-    return agent.target.status == Status::Valid && agent.target.has_goal;
-}
-
 const GroupView* group_of(const World& world, const AgentView& agent) {
     return agent.group != npos ? &world.groups[agent.group] : nullptr;
 }

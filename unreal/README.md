@@ -130,5 +130,6 @@ the compile-time capacities; later runs keep them).
 Known gaps of the sketch, beyond never having been compiled: routes, corridors and compound
 proxies are not exposed; contacts are single spheres; `RebaseFrame` leaves orders in flight
 to be reinterpreted for up to one coordination period (call it right before a tick); nothing
-is replicated; `FlightweaveCore` must be built without unity files (its `Build.cs` says so and
-why).
+is replicated; `FlightweaveCore` is built without unity files (the library itself compiles as
+one merged file, which its CMake build checks, but not yet through UnrealBuildTool; its
+`Build.cs` says so).

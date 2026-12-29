@@ -95,6 +95,20 @@ if(FLIGHTWEAVE_CHECK_HEADERS)
   add_library(flightweave_header_checks OBJECT ${header_checks})
   target_include_directories(flightweave_header_checks PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
   target_link_libraries(flightweave_header_checks PRIVATE flightweave::flightweave flightweave_strict)
+
+  # The core must also compile as ONE translation unit: UnrealBuildTool merges a module's
+  # sources by default, and other consumers build jumbo files too. Two helpers of one name in
+  # the unnamed namespaces of two modules would break that and nothing else, so it is built
+  # here, under the same flags, and never linked.
+  add_library(flightweave_unity_check OBJECT ${FLIGHTWEAVE_SOURCES})
+  set_target_properties(flightweave_unity_check PROPERTIES
+    UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+  target_include_directories(flightweave_unity_check PRIVATE ${PROJECT_SOURCE_DIR}/core/include)
+  target_compile_features(flightweave_unity_check PRIVATE cxx_std_20)
+  target_compile_definitions(flightweave_unity_check PRIVATE
+    FLIGHTWEAVE_MAX_AGENTS=${FLIGHTWEAVE_MAX_AGENTS}
+    FLIGHTWEAVE_MAX_GROUPS=${FLIGHTWEAVE_MAX_GROUPS})
+  target_link_libraries(flightweave_unity_check PRIVATE flightweave_strict)
 endif()
 
 # jetselect, for the JetSelect-driven example only. Its own tests and examples stay off, and

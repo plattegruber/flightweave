@@ -47,7 +47,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   endif()
 
   # One translation unit per source, as FlightweaveCore.Build.cs asks of Unreal (bUseUnity =
-  # false): several core sources define helpers of the same name in unnamed namespaces.
+  # false). The merged build is checked by the top-level project (flightweave_unity_check).
   file(GLOB core ${PLUGIN}/FlightweaveCore/Private/Core/*.cpp)
   add_library(plugin_core STATIC ${core})
   target_include_directories(plugin_core PUBLIC ${PLUGIN}/FlightweaveCore/Public

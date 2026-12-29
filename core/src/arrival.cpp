@@ -5,14 +5,6 @@
 
 namespace flightweave::detail {
 
-namespace {
-
-bool has_goal(const AgentView& agent) {
-    return agent.target.status == Status::Valid && agent.target.has_goal;
-}
-
-}  // namespace
-
 double arrival_speed(double distance, double brake, double settle_time) {
     if (!(distance > 0.0) || !(brake > 0.0)) {
         return 0.0;

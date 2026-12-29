@@ -16,10 +16,10 @@ public class FlightweaveCore : ModuleRules
 		bEnableExceptions = false;
 		bUseRTTI = false;
 
-		// One translation unit per source file. Several of the library's sources define
-		// helpers of the same name in their own unnamed namespaces (any_perpendicular,
-		// has_goal, Named, name_of), which is fine apart and a redefinition when UBT merges
-		// the files. unreal/tests builds the packaged sources the same way, file by file.
+		// One translation unit per source file, as unreal/tests builds the packaged sources.
+		// The library does compile as a single merged file (its own CMake build checks that
+		// with GCC and Clang: target flightweave_unity_check), but a merged build has never
+		// been through UnrealBuildTool, so this stays off until one has.
 		bUseUnity = false;
 
 		PublicDependencyModuleNames.Add("Core");
