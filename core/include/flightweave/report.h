@@ -19,8 +19,9 @@ struct Result {
     Tick tick = 0;           // Clock::tick of the snapshot
 
     // --- Rejected ticks. The first problem in canonical order (clock, config, memory,
-    // capacity, then agents, groups and contacts by ascending id), what it is about, and how
-    // many problems there are in all. validate() lists them.
+    // capacity, ids, then agents, groups and contacts by ascending id), what it is about, and
+    // how many distinct problems there are in all. validate() lists them. MemoryAliased, which
+    // only step() can see, is named ahead of everything else.
     Problem problem = Problem::None;
     Entity offending_kind = Entity::None;
     Id offending_id = no_id;       // for Waypoint and ProxySphere, the array index

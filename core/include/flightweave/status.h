@@ -75,6 +75,7 @@ enum class Reason : std::uint8_t {
     TargetStale,
     TargetMissing,
     ConflictImminent,  // UnavoidableConflict with traffic, an uncontrolled agent or an obstacle
+                       // (whichever check failed, when the limiting body is a contact)
     InvariantLost,     // UnavoidableConflict between cooperating agents: tracking error, a
                        // fresh Memory or new arrivals broke the certified separation
 };
@@ -123,11 +124,14 @@ enum class Problem : std::uint8_t {
     TickNotIncreasing,      // Clock::tick <= Memory::tick
     SeedChanged,            // Clock::seed differs from Memory::seed
     FrameMismatch,          // Clock::frame_revision differs from Memory; call rebase()
-    MemoryVersionMismatch,
-    MemoryAliased,          // `previous` and `next` are the same object
+    MemoryVersionMismatch,  // another memory_version, or entry counts beyond max_agents /
+                            // max_groups: not a Memory this build could have written
+    MemoryAliased,          // `previous` and `next` are the same object (step() only; it is
+                            // named ahead of every other problem)
     SnapshotAgeInvalid,     // negative
     SnapshotStale,          // older than Config::safety.max_snapshot_age
-    LatencyTooLong,         // command latency + snapshot age exceeds max_latency_ticks
+    LatencyTooLong,         // command latency + snapshot age exceeds max_latency_ticks; reported
+                            // once for the Clock when the snapshot age alone does
     InvalidId,              // an entity's own id is no_id
     DuplicateId,            // twice among agents, among groups or among contacts
     OrientationNotUnit,
@@ -142,8 +146,8 @@ enum class Problem : std::uint8_t {
     StyleOutOfRange,
     ConfigOutOfRange,
     // --- CapacityExceeded
-    TooManyAgents,          // more than max_agents
-    TooManyGroups,          // more than max_groups
+    TooManyAgents,          // more than max_agents (reported against Entity::Memory)
+    TooManyGroups,          // more than max_groups (likewise)
     WorkspaceUnbound,
     WorkspaceTooSmall,      // bound for smaller Limits than this snapshot (or this Memory) needs
     OutputTooSmall,         // fewer Guidance slots than agents in the snapshot
@@ -152,8 +156,10 @@ enum class Problem : std::uint8_t {
 // What happened to membership between the previous committed tick and this one. Membership
 // is whatever the snapshot says; these events only make the difference visible.
 enum class EventKind : std::uint8_t {
-    Appeared,     // agent id not in Memory before
-    Disappeared,  // agent id in Memory but not in this snapshot; its memory is dropped
+    Appeared,     // agent id not in Memory before; both group ids are no_id (a grouped
+                  // newcomer also gets Joined)
+    Disappeared,  // agent id in Memory but not in this snapshot; its memory is dropped;
+                  // from_group is the group it was remembered in
     Joined,       // no group -> group
     Left,         // group -> no group
     Moved,        // group -> another group (split, merge, or leave and join in one tick)

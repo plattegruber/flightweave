@@ -39,7 +39,8 @@ struct Reference {
     // Hold before expiry: where the control point belongs now, m.
     bool has_position = false;
     Vec3 position{};
-    // The order's validity has run out and this is its Stop branch.
+    // The order's validity has run out and this is its Stop branch. (A Stop order flies that
+    // branch from second 0 but only reports `expired` once its own validity has run out.)
     bool expired = false;
     // The Stop branch has reached rest_velocity.
     bool at_rest = false;

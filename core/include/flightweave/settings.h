@@ -36,7 +36,10 @@ struct Safety {
     // velocity reached for one more period, and every contingency is certified with that
     // longer hold.
     std::uint32_t order_grace_ticks = 1;
-    // s [0, 10]. Older snapshots are rejected (Problem::SnapshotStale).
+    // s [0, 10]. Older snapshots are rejected (Problem::SnapshotStale). A snapshot age that
+    // alone needs more than max_latency_ticks coordination periods is rejected first, as
+    // Problem::LatencyTooLong: with dt 0.05 that is any age above 0.2 s, so the default only
+    // takes effect for longer periods.
     double max_snapshot_age = 0.25;
     // s [1, 600]. Longest prediction of any kind.
     double max_horizon = 40.0;

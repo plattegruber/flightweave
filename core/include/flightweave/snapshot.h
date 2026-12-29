@@ -7,6 +7,11 @@
 // rad/s in reference axes. The library reads the snapshot and never keeps a pointer into it.
 //
 // Array order never matters: results depend on ids only.
+//
+// Every number must be finite, including those of optional parts that are switched off (a
+// slot without has_slot, axis limits without has_axis_limits, a Frame behind an anchor),
+// except where a field says it accepts infinity. No magnitude may exceed 1e12 in its own
+// unit; beyond that the snapshot is rejected with the entity's OutOfRange problem.
 #pragma once
 
 #include <cstdint>
@@ -42,6 +47,8 @@ struct Clock {
 // Every limit must be attainable for real: the library plans inside these numbers (by the
 // fractions in Config::safety) and never invents authority beyond them.
 struct Ability {
+    // The three limits must be > 0 for an Active agent; an Uncontrolled or Excluded one,
+    // which is never planned for, may leave them 0.
     // m/s, > 0. Speed cap relative to the agent's rest velocity (its group frame; zero for a
     // fixed destination).
     double max_speed = 0;
@@ -177,7 +184,8 @@ enum class GroupMode : std::uint8_t {
     // Every member tracks its slot in the moving, rotating frame all the time.
     Formation,
     // Loose shell around the frame origin: a member without a slot holds its own bearing at
-    // distance `standoff`.
+    // distance `standoff`. An agent the frame is anchored to must not be a member of the
+    // group itself: it would be given a station `standoff` away from its own position.
     Escort,
 };
 

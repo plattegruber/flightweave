@@ -26,8 +26,10 @@ struct ProblemReport {
 
 struct Validation {
     // All problems found, and the first max_problems of them in canonical order: clock,
-    // config, memory, capacity, then agents, groups and contacts by ascending id, then
-    // waypoints and proxy spheres by index.
+    // config, memory, capacity (Memory, then workspace and output), duplicate and invalid
+    // ids, then agents, groups and contacts by ascending id, then waypoints and proxy
+    // spheres by index. One report per distinct (problem, entity, id): an agent with three
+    // non-finite numbers is one NotFinite report, and `count` counts reports.
     std::uint32_t count = 0;
     std::array<ProblemReport, max_problems> problems{};
     // What would have sufficed, always filled.

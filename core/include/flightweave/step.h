@@ -18,7 +18,9 @@ namespace flightweave {
 //   config    solver policy; may change between ticks
 //   previous  the Memory the last committed step produced, or Memory{}
 //   next      receives the new Memory. Must not be the same object as `previous`.
-//   scratch   a Workspace bound for at least this snapshot's counts
+//   scratch   a Workspace bound for at least this snapshot's counts, and for at least as
+//             many agents as `previous` holds (each one that left is reported as an event);
+//             Result::required says what is needed
 //   output    at least world.agents.size() slots
 //
 // COMMITTED (Result::committed): output[0, guidance_count) holds one Guidance per agent in
