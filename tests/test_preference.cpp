@@ -664,6 +664,22 @@ TEST_CASE("detour: what is and is not routed round", "[preference][detour]") {
         CHECK(p.reason == Reason::GoalInsideKeepOut);
         CHECK(p.route_blocker == BodyRef{Entity::Contact, obstacle});
         CHECK(p.velocity == p.goal_velocity);
+        CHECK_FALSE(p.goal_near_obstacle);
+    }
+    SECTION("a goal inside the detour radius that can be held is not a fault") {
+        // 3.7 m clear of the surface: inside rho (30 + 3.3 + 1 + 0.25 + 3 = 37.55 m from the
+        // centre), outside what an agent holding there has to keep.
+        Scene scene;
+        const std::uint32_t a = scene.add_agent(1, start, {0.0, 150.0, 37.0});
+        const std::uint32_t obstacle = scene.add_obstacle(1, {0.0, 150.0, 0.0}, 30.0);
+        scene.link();
+        const Preference p = scene.prefer(a);
+        CHECK_FALSE(p.goal_inside_keep_out);
+        CHECK(p.goal_near_obstacle);
+        CHECK(p.reason != Reason::GoalInsideKeepOut);
+        CHECK_FALSE(p.route_blocked);
+        CHECK(p.route_blocker == BodyRef{Entity::Contact, obstacle});
+        CHECK(p.velocity == p.goal_velocity);  // and nothing is routed round it
     }
     SECTION("a second obstacle across the tangent is chained; out of passes means a new route") {
         Scene scene;

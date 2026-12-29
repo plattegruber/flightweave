@@ -121,7 +121,11 @@ limits the order (`limiting_kind`, `limiting_id`), the predicted closest approac
 `GroupReport::ready` is true when every guided member has stayed inside the group's
 `ArrivalPolicy` (0.5 m and 0.10 m/s for 2 s by default). `needs_new_route` means the route
 is not being flown as given (a member is outside its corridor, or the library's local detour
-cannot solve it) and you must supply a new route or target. A corridor is advisory: a member
+cannot solve it, or a slot is too near an obstacle to be held) and you must supply a new route
+or target; it is raised only by members that have not arrived and is never true together with
+`ready`. A slot beside an obstacle is fine as long as it is at least the required separation plus
+the hold allowance from its surface (2 m with the defaults; allow a little more, a slot within
+a few tenths of that limit can stall short and is then reported the same way). A corridor is advisory: a member
 whose way round an obstacle lies outside it flies that way, with `Status::Valid` and
 `Reason::RouteBlocked`, and `needs_new_route` stays up from the tick the detour is planned until
 the member is back inside. Anything members must stay out of has to be a `Contact`.

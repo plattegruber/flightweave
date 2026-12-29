@@ -17,9 +17,11 @@ namespace flightweave::detail {
 // its members. Updates the group latches:
 //   ready            every guided member arrived, and there is at least one
 //   corridor_blocked a member is Blocked
-//   needs_new_route  a member's preference reported route_blocked or goal_inside_keep_out, or
-//                    members have been Blocked for Progress::blocked_after since
-//                    GroupMemory::blocked_since; latched until progress resumes
+//   needs_new_route  a member that has not arrived has a preference that reported
+//                    route_blocked or goal_inside_keep_out, or goal_near_obstacle while it is
+//                    on the stall ladder; or members have been Blocked for
+//                    Progress::blocked_after since GroupMemory::blocked_since; latched until
+//                    progress resumes; never together with ready
 //   blocking         the limiter of the first (lowest id) member responsible
 //   progress, remaining, spread, waypoint_index as documented in report.h
 void fill_group_reports(const World& world, std::span<const Preference> preferences,

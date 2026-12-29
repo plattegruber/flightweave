@@ -67,8 +67,9 @@ struct GroupReport {
     bool corridor_blocked = false;
     // The route is not being flown as given and the library cannot solve it locally: a
     // detour leaves the corridor or chains past Config::routing.max_detour_passes, a member
-    // is outside the corridor of its run, the goal is inside a keep-out, or members stay
-    // Blocked. The host must supply a new route or target.
+    // is outside the corridor of its run, a goal cannot be held where it is (Reason::
+    // GoalInsideKeepOut), or members stay Blocked. The host must supply a new route or
+    // target. Only members that have not arrived raise it; never true together with ready.
     bool needs_new_route = false;
     Entity blocking_kind = Entity::None;  // what blocks, for either flag above
     Id blocking_id = no_id;

@@ -258,8 +258,10 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     }
 
     // --- 5. Detour, after everything that could steer back into the obstacle.
+    const ArrivalPolicy policy = styled ? group->in->arrival : ArrivalPolicy{};
     const DetourResult detour = apply_detour(world, agent, aim.position, velocity, cruise,
                                              out.traits, aim.has_corridor ? &aim : nullptr,
+                                             aim.final_leg ? hold_allowance(policy, config) : 0.0,
                                              memory);
     velocity = detour.velocity;
     if (detour.active) {
@@ -270,9 +272,14 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         out.route_blocked = true;
         out.reason = Reason::RouteBlocked;
     }
-    if (detour.goal_inside) {
+    // An aim inside a detour radius is a fault only if it cannot be held there. A berth
+    // that can (3 m from a hull, say) is flown to like any other; if the agent stalls on
+    // the way, orders.cpp and diagnostics.cpp name this as the cause.
+    if (detour.goal_too_close) {
         out.goal_inside_keep_out = true;
         out.reason = Reason::GoalInsideKeepOut;
+    } else if (detour.goal_inside) {
+        out.goal_near_obstacle = true;
     }
     if ((detour.blocked || detour.goal_inside) && detour.obstacle != npos) {
         out.route_blocker = {Entity::Contact, detour.obstacle};
@@ -289,7 +296,6 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     out.velocity = velocity;
 
     // --- Latches.
-    const ArrivalPolicy policy = styled ? group->in->arrival : ArrivalPolicy{};
     // A stand-off (giveway.h) is not a station: nothing is held there.
     out.wants_hold = aim.final_leg && !self.give_way.active &&
                      (inside_arrival(self, policy) ||

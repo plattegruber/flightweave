@@ -71,7 +71,9 @@ enum class Reason : std::uint8_t {
     Stalled,           // no progress; see Status Waiting / Blocked
     SideFlipped,       // stalled long enough to try the other side
     RouteBlocked,      // outside the corridor, or the detour leaves it or chains too far
-    GoalInsideKeepOut,  // the slot lies inside an obstacle's keep-out
+    GoalInsideKeepOut,  // the slot is nearer to an obstacle than an agent holding it must keep;
+                        // or it is inside the obstacle's detour radius, where nothing is
+                        // routed round, and the agent has stalled short of it
     TargetStale,
     TargetMissing,
     ConflictImminent,  // UnavoidableConflict with traffic, an uncontrolled agent or an obstacle

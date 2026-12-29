@@ -39,7 +39,10 @@ struct DetourResult {
     Vec3 velocity{};      // the preferred velocity, turned if need be, same length
     bool active = false;  // a detour is in force (Phase::Detour, Reason::Detour)
     bool blocked = false;  // it cannot be completed locally: Reason::RouteBlocked
-    bool goal_inside = false;  // the aim lies inside a keep-out: Reason::GoalInsideKeepOut
+    // The aim lies inside the detour radius of an obstacle: nothing is routed round it.
+    bool goal_inside = false;
+    // ... and nearer to it than an agent parked on the aim must keep: it cannot be held.
+    bool goal_too_close = false;
     std::uint32_t obstacle = npos;  // index into World::contacts of the obstacle in force
 };
 
@@ -71,10 +74,16 @@ struct DetourResult {
 // Routing::max_detour_passes in all. Still blocked after that, or the tangent point lies
 // outside the corridor of `corridor` (route.h), sets `blocked`. An aim inside rho of any
 // considered obstacle (of one of its spheres, for a compound proxy) sets `goal_inside` and
-// leaves the preference alone.
+// leaves the preference alone: the agent flies straight at the aim and the selection keeps
+// it clear. That alone is not a fault: a berth 3 m from a hull is inside rho and can be
+// held. `goal_too_close` is set as well when the aim is nearer to that obstacle than
+//   obstacle radius + agent radius + min_surface_gap + margin + tracking_tolerance
+//   + `hold_allowance`
+// which is what an agent holding on the aim has to keep (arrival.h; pass 0 for an aim that
+// is not a berth). Only then can the aim not be reached at all.
 // With nothing blocking, the latch is cleared.
 DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec3 preferred,
                           double cruise, const Traits& traits, const RouteAim* corridor,
-                          AgentMemory& memory);
+                          double hold_allowance, AgentMemory& memory);
 
 }  // namespace flightweave::detail

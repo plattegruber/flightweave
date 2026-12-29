@@ -931,6 +931,10 @@ TEST_CASE("make_order: the most severe status wins, with its cause", "[orders]")
     CHECK(make_order(s.world, 0, p, d, m, true).reason == Reason::GoalInsideKeepOut);
     p.route_blocked = false;
     p.goal_inside_keep_out = false;
+    // A goal that can be held but has no detour round its obstacle: the cause of a stall.
+    p.goal_near_obstacle = true;
+    CHECK(make_order(s.world, 0, p, d, m, true).reason == Reason::GoalInsideKeepOut);
+    p.goal_near_obstacle = false;
 
     // Then the target.
     m.stall_stage = 3;

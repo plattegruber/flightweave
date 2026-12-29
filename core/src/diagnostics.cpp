@@ -94,11 +94,18 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
             // A conflict outranks Blocked in the order's status; the ladder still says so.
             const bool blocked = order.status == Status::Blocked ||
                                  (memory != nullptr && memory->stall_stage >= stage_blocked);
-            const bool route_flag = preference != nullptr && (preference->route_blocked ||
-                                                              preference->goal_inside_keep_out);
+            const bool stalled = blocked || (memory != nullptr && memory->stall_stage > 0);
+            // A member that has arrived asks for no new route, whatever its preference says
+            // about where it stands. A goal inside a detour radius that can be held counts
+            // only once the member has stalled short of it.
+            const bool arrived = memory != nullptr && memory->arrived;
+            const bool route_flag =
+                    preference != nullptr && !arrived &&
+                    (preference->route_blocked || preference->goal_inside_keep_out ||
+                     (stalled && preference->goal_near_obstacle));
             any_blocked = any_blocked || blocked;
             any_route_flag = any_route_flag || route_flag;
-            any_stalled = any_stalled || blocked || (memory != nullptr && memory->stall_stage > 0);
+            any_stalled = any_stalled || stalled;
 
             if ((blocked || route_flag) && !have_responsible) {
                 have_responsible = true;
@@ -160,6 +167,8 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
             // still on the stall ladder, and drops when none is and nothing raises it now.
             // (A new Group::revision resets GroupMemory in membership, which also clears it.)
             if (!needs_new_route && latch.needs_new_route && any_stalled) needs_new_route = true;
+            // A group that is ready has arrived: there is nothing to re-plan.
+            if (report.ready) needs_new_route = false;
             latch.needs_new_route = needs_new_route;
             latch.ready = report.ready;
         }

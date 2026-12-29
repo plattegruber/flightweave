@@ -947,6 +947,39 @@ TEST_CASE("diagnostics: needs_new_route from a preference, latched until progres
     scene.fill();
     CHECK(scene.reports[0].needs_new_route);
     CHECK(scene.reports[0].blocking_id == 900);
+
+    // A member that has arrived asks for nothing, whatever its preference says.
+    scene.memory[1].stall_stage = 0;
+    scene.memory[2].arrived = true;
+    scene.world.memory = scene.memory;
+    scene.world.tick = 204;
+    scene.fill();
+    CHECK_FALSE(scene.reports[0].needs_new_route);
+    scene.memory[2].arrived = false;
+    scene.preferences[2].goal_inside_keep_out = false;
+
+    // A goal inside a detour radius that can be held: no flag while the member flies in,
+    // the flag once it has stalled.
+    scene.preferences[2].goal_near_obstacle = true;
+    scene.world.memory = scene.memory;
+    scene.world.tick = 205;
+    scene.fill();
+    CHECK_FALSE(scene.reports[0].needs_new_route);
+    scene.memory[2].stall_stage = 1;
+    scene.world.memory = scene.memory;
+    scene.world.tick = 206;
+    scene.fill();
+    CHECK(scene.reports[0].needs_new_route);
+    CHECK(scene.reports[0].blocking_id == 900);
+
+    // Never together with ready.
+    scene.memory[0].arrived = scene.memory[1].arrived = scene.memory[2].arrived = true;
+    scene.world.memory = scene.memory;
+    scene.world.tick = 207;
+    scene.fill();
+    CHECK(scene.reports[0].ready);
+    CHECK_FALSE(scene.reports[0].needs_new_route);
+    CHECK_FALSE(scene.group_memory[0].needs_new_route);
 }
 
 TEST_CASE("diagnostics: group reports do not depend on which other groups exist",

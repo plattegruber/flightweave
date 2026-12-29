@@ -196,8 +196,13 @@ struct Preference {
     Reason reason = Reason::None;
     bool wants_hold = false;        // inside the arrival tolerances: offer the Hold candidate
     bool route_blocked = false;     // detour failed: group needs a new route
+    // The aim is nearer to an obstacle than an agent parked on it must keep: it cannot be
+    // reached. Group needs a new route or target.
     bool goal_inside_keep_out = false;
-    BodyRef route_blocker{};        // contact responsible for either flag
+    // The aim can be held but lies inside an obstacle's detour radius, so nothing is routed
+    // round that obstacle. Not a fault while the agent gets there; the cause if it stalls.
+    bool goal_near_obstacle = false;
+    BodyRef route_blocker{};        // contact responsible for any of the flags
     // Parts, for AgentDebug.
     Vec3 goal_velocity{};
     Vec3 cohesion{};

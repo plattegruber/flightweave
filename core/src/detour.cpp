@@ -128,11 +128,17 @@ struct Blocker {
 
 // The nearest obstacle that blocks the segment from the guided point to `end`, among those
 // that can be routed round. `skip` is left out. The latched obstacle blocks out to its
-// release radius when `hysteresis` is set. `inside_goal` reports (first pass only) an
-// obstacle whose detour radius contains `end`.
+// release radius when `hysteresis` is set. `goal` reports (first pass only) an obstacle
+// whose detour radius contains `end`, and whether one is nearer to `end` than an agent
+// parked there has to keep.
+struct GoalCheck {
+    double hold_allowance = 0.0;    // in
+    std::uint32_t inside = npos;    // the first obstacle whose detour radius contains `end`
+    std::uint32_t too_close = npos; // the first that `end` cannot be held beside
+};
 Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits& traits,
                         Vec3 end, double range, std::uint32_t skip, Id latched,
-                        bool hysteresis, std::uint32_t* inside_goal) {
+                        bool hysteresis, GoalCheck* goal) {
     const Routing& routing = world.config->routing;
     const Vec3 rest = preference_rest_velocity(agent);
     const double tolerance2 = routing.static_speed_tolerance * routing.static_speed_tolerance;
@@ -151,9 +157,17 @@ Blocker nearest_blocker(const World& world, const AgentView& agent, const Traits
         }
         // What the agent keeps from the obstacle's surface: rho less the obstacle's radius.
         const double pad = detour_radius(world, agent, contact, traits) - contact.radius;
-        if (inside_goal != nullptr && *inside_goal == npos &&
-            reaches_body(world, contact, end, nullptr, pad)) {
-            *inside_goal = k;
+        if (goal != nullptr && reaches_body(world, contact, end, nullptr, pad)) {
+            if (goal->inside == npos) {
+                goal->inside = k;
+            }
+            // The required separation of a holding agent, without the detour margin.
+            const Safety& safety = world.config->safety;
+            const double parked = agent.radius + safety.min_surface_gap + contact.margin +
+                                  safety.tracking_tolerance + goal->hold_allowance;
+            if (goal->too_close == npos && reaches_body(world, contact, end, nullptr, parked)) {
+                goal->too_close = k;
+            }
         }
         if (k == skip) {
             continue;
@@ -207,7 +221,7 @@ Vec3 tangent_direction(Vec3 to_center, double radius, Vec3 plane_normal) {
 
 DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec3 preferred,
                           double cruise, const Traits& traits, const RouteAim* corridor,
-                          AgentMemory& memory) {
+                          double hold_allowance, AgentMemory& memory) {
     DetourResult result;
     result.velocity = preferred;
     const AgentView& self = world.agents[agent];
@@ -216,14 +230,17 @@ DetourResult apply_detour(const World& world, std::uint32_t agent, Vec3 aim, Vec
     const double range = routing.lookahead_time * (cruise > 0.0 ? cruise : 0.0);
 
     // --- The obstacle in force: the nearest one across the straight line to the aim.
-    std::uint32_t inside_goal = npos;
+    GoalCheck goal;
+    goal.hold_allowance = hold_allowance > 0.0 ? hold_allowance : 0.0;
     const Blocker first = nearest_blocker(world, self, traits, aim, range, npos,
-                                          memory.detour_obstacle, true, &inside_goal);
-    if (inside_goal != npos) {
-        // Nothing local can be done about an aim inside a keep-out. The preference and the
-        // latch are left as they are; the selection keeps the agent out of the obstacle.
+                                          memory.detour_obstacle, true, &goal);
+    if (goal.inside != npos) {
+        // Nothing is routed round an obstacle whose keep-out contains the aim. The
+        // preference and the latch are left as they are; the selection keeps the agent
+        // clear of the obstacle. Whether the aim can be held at all is a separate question.
         result.goal_inside = true;
-        result.obstacle = inside_goal;
+        result.goal_too_close = goal.too_close != npos;
+        result.obstacle = result.goal_too_close ? goal.too_close : goal.inside;
         return result;
     }
     if (first.index == npos) {

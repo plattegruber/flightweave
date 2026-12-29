@@ -209,6 +209,10 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     const bool blocked = memory.stall_stage >= 4;
     const bool flipped = memory.stall_stage == 3 && memory.has_flipped &&
                          memory.flip_tick >= memory.progress_tick;
+    // A stalled agent whose aim lies inside an obstacle's detour radius: that is why nothing
+    // routes it round. One that cannot hold the aim at all says so stalled or not.
+    const bool goal_in_keep_out = preference.goal_inside_keep_out ||
+                                  (stalled && preference.goal_near_obstacle);
     const bool deviates = chosen.index != candidate::hold && chosen.index != candidate::preferred;
     const bool because_of_limiter = deviates && impeded(decision.preferred, config.selection);
     // What the preferred manoeuvre ran into, else what the chosen one comes closest to.
@@ -227,9 +231,9 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
                                : Reason::ConflictImminent;
     } else if (blocked) {
         order.status = Status::Blocked;
-        order.reason = preference.goal_inside_keep_out ? Reason::GoalInsideKeepOut
-                       : preference.route_blocked      ? Reason::RouteBlocked
-                                                       : Reason::Stalled;
+        order.reason = goal_in_keep_out          ? Reason::GoalInsideKeepOut
+                       : preference.route_blocked ? Reason::RouteBlocked
+                                                  : Reason::Stalled;
     } else if (self.target.status == Status::MissingTarget) {
         order.status = Status::MissingTarget;
         order.reason = Reason::TargetMissing;
@@ -252,13 +256,16 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
         order.status = Status::Waiting;
         // What it is waiting for, if the preference knows: a goal it must not enter or a
         // route it cannot fly are the cause from the first second, not only once Blocked.
-        order.reason = preference.goal_inside_keep_out ? Reason::GoalInsideKeepOut
-                       : preference.route_blocked      ? Reason::RouteBlocked
-                       : flipped                       ? Reason::SideFlipped
-                                                       : Reason::Stalled;
+        order.reason = goal_in_keep_out          ? Reason::GoalInsideKeepOut
+                       : preference.route_blocked ? Reason::RouteBlocked
+                       : flipped                  ? Reason::SideFlipped
+                                                  : Reason::Stalled;
     } else {
         order.status = Status::Valid;
         order.reason = preference.reason;
+        if (order.kind == OrderKind::Hold && order.reason == Reason::GoalInsideKeepOut) {
+            order.reason = Reason::None;  // it is holding the goal: nothing keeps it out
+        }
         if (evaluation.tier == tier::no_clean_stop) {
             order.reason = Reason::NoCleanStop;
         } else if (chosen.index == candidate::keep) {
