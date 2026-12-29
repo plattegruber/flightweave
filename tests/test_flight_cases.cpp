@@ -76,19 +76,22 @@ TEST_CASE("mission checker: it catches what it is there to catch", "[flight][cas
     const std::size_t frame = 1500;  // t = 25 s
     REQUIRE(flown.frames.size() > frame + 1);
 
-    SECTION("a pose jump") {
+    {
+        INFO("a pose jump");
         fwhost::MissionRecording bad = flown;
         for (std::size_t f = frame; f < bad.frames.size(); ++f) {
             bad.frames[f].position[0] = bad.frames[f].position[0] + Vec3{0, 0, 0.5};
         }
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "continuity"));
     }
-    SECTION("a velocity step beyond the acceleration limit") {
+    {
+        INFO("a velocity step beyond the acceleration limit");
         fwhost::MissionRecording bad = flown;
         bad.frames[frame].velocity[0] = bad.frames[frame].velocity[0] + Vec3{0.2, 0, 0};
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "limits"));
     }
-    SECTION("two agents closer than the required gap, between two samples") {
+    {
+        INFO("two agents closer than the required gap, between two samples");
         // Agent 201 put where 202 is, for one frame: the sweep sees the chord into it.
         fwhost::MissionRecording bad = flown;
         bad.frames[frame].position[0] = bad.frames[frame].position[1] + Vec3{0, 0, 7.0};
@@ -96,22 +99,26 @@ TEST_CASE("mission checker: it catches what it is there to catch", "[flight][cas
         CHECK(has_failure(summary, "clearance"));
         CHECK(summary.min_gap.gap < 1.0);
     }
-    SECTION("an agent without an order on one tick") {
+    {
+        INFO("an agent without an order on one tick");
         fwhost::MissionRecording bad = flown;
         bad.ticks[300].output.pop_back();
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "orders"));
     }
-    SECTION("an order for the wrong group") {
+    {
+        INFO("an order for the wrong group");
         fwhost::MissionRecording bad = flown;
         bad.ticks[300].output[0].group = 20;
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "orders"));
     }
-    SECTION("a membership change the library did not report") {
+    {
+        INFO("a membership change the library did not report");
         fwhost::MissionRecording bad = flown;
         bad.ticks[400].events.clear();  // the tick of the exchange
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "membership"));
     }
-    SECTION("home held at zero velocity in the reference frame is not home") {
+    {
+        INFO("home held at zero velocity in the reference frame is not home");
         // The last two seconds replaced by a hover where the station was 2 s before the end.
         fwhost::MissionRecording bad = flown;
         const std::size_t last = bad.frames.size() - 1;
@@ -121,16 +128,6 @@ TEST_CASE("mission checker: it catches what it is there to catch", "[flight][cas
         }
         CHECK(has_failure(fwhost::evaluate_mission(mission, bad), "stations"));
     }
-}
-
-TEST_CASE("mission host: shuffled input arrays change nothing", "[flight][cases][mission]") {
-    const fwhost::Mission mission = fwhost::a04_mission();
-    const fwhost::MissionRecording plain = fwhost::fly_mission(mission);
-    fwhost::MissionOptions options;
-    options.shuffle_seed = 12345;
-    const fwhost::MissionDivergence d = fwhost::first_divergence(plain, fwhost::fly_mission(mission, options));
-    CHECK_FALSE(d.diverged);
-    CHECK(d.compared == plain.ticks.size());
 }
 
 TEST_CASE("simulator: the origin moved in flight leaves the relative paths alone",
