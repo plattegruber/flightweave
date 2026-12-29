@@ -1,96 +1,1031 @@
-// STUB. Module "select". The signatures are final and documented in select.h; every body below
-// marked FLIGHTWEAVE_STUB is a placeholder that returns a neutral value so the library links.
+// Module "select": bodies, checks I / F / N, tiers, cost, the comparison rule and the
+// sequential selection. See select.h for the contract and docs/design.md, section 4.7.
+//
+// Notes on how the contract is met here.
+//
+//  * Check I "for all time" is swept over [0, max(rest time of both paths)]. Two contingencies
+//    with the same rest velocity do not move relative to each other once both are at rest, so
+//    that interval holds the infimum over all time; stopping there keeps rounding in the two
+//    final velocities (1e-16 m/s apart) from being extrapolated to infinity.
+//  * A body "limits" a candidate only if it fails a check or comes inside the comfort gap of
+//    check N. Positive margins of bodies that pass are never recorded, which is what makes the
+//    culls result-neutral for the limiter and the diagnosis as well as for tier and cost.
+//  * Check N sweeps are refined against the comfort gap (the larger threshold), so a gap
+//    reported below comfort is accurate to the sweep tolerance and a culled body could not
+//    have produced a comfort term.
+//  * select() defers the cull sweeps until a second candidate has to be evaluated: in open
+//    space the preferred manoeuvre is the only one looked at, and culling would cost as many
+//    sweeps as it saves.
+//  * After an agent has decided, world.agents[agent].rest_velocity is set to the rest velocity
+//    of the contingency it published, so that agents deciding later classify it (check I or
+//    F) by the plan they actually see.
 #include "select.h"
+
+#include <cmath>
+
+#include "path.h"
+#include "sides.h"
 
 namespace flightweave::detail {
 
-double required_gap(const World& world, std::uint32_t agent, BodyRef other) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(other);
-    return 0.0;
-}
+namespace {
 
-double responsibility(const World& world, std::uint32_t agent, BodyRef other) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(other);
-    return 0.0;
-}
+// A cull must leave room for the one-sided error of the sweeps it replaces: a refined piece
+// reports at most two tolerances less than the true gap.
+constexpr double cull_tolerances = 5.0;
+// Check I asks a NEW contingency for this many sweep tolerances more than the required gap;
+// `keep` is asked for the required gap itself. A sweep's bound can sit up to two tolerances
+// under the true gap, and by how much depends on where its pieces fall, which differs when
+// the same path is swept again a tick later from its new starting point. With this margin a
+// path that was certified once still shows the required gap when it is swept again as
+// `keep`, so the induction survives the sweep's own error and rounding; without it an agent
+// resting exactly at the limit would report a lost invariant at random.
+constexpr double certify_tolerances = 2.0;
+constexpr double certify_epsilon = 1e-9;  // m, covers rounding in a re-based path
+// Bounds on what candidates can do are widened by this factor so that a candidate sitting
+// exactly on a limit is still covered after rounding.
+constexpr double bound_slack = 1.0 + 1e-9;
+constexpr std::int64_t max_priority_steps = 8;
 
-double anticipation_time(const World& world,
-        std::uint32_t agent,
-        BodyRef other,
-        double closing_speed) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(other);
-    static_cast<void>(closing_speed);
-    return 0.0;
-}
+double larger(double a, double b) { return a > b ? a : b; }
+double smaller(double a, double b) { return a < b ? a : b; }
 
-std::uint32_t collect_bodies(const World& world,
-        std::uint32_t agent,
-        const Preference& preference,
-        AgentMemory& memory,
-        std::span<ActiveBody> out,
-        std::uint32_t& evictions,
-        bool cull) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(preference);
-    static_cast<void>(memory);
-    static_cast<void>(out);
-    static_cast<void>(evictions);
-    static_cast<void>(cull);
+// -1, 0, +1; costs within 1e-9 relative and 1e-12 absolute are equal.
+int compare_cost(double a, double b) {
+    const double scale = larger(std::fabs(a), std::fabs(b));
+    const double tolerance = larger(1e-9 * scale, 1e-12);
+    if (a < b - tolerance) {
+        return -1;
+    }
+    if (a > b + tolerance) {
+        return 1;
+    }
     return 0;
 }
 
-Evaluation evaluate(const World& world,
-        std::uint32_t agent,
-        const Candidate& candidate,
-        const Path& contingency,
-        const Path& intent,
-        std::span<const ActiveBody> bodies,
-        std::uint32_t& pair_checks) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(candidate);
-    static_cast<void>(contingency);
-    static_cast<void>(intent);
-    static_cast<void>(bodies);
-    static_cast<void>(pair_checks);
-    return {};
+// --- Other bodies ------------------------------------------------------------------------
+
+struct Kinematics {
+    Id id = no_id;
+    Vec3 position{};
+    Vec3 velocity{};
+    double radius = 0;  // m, proxy radius now (growth accrued over a contact's age included)
+};
+
+Kinematics kinematics(const World& world, BodyRef ref) {
+    Kinematics k;
+    if (ref.kind == Entity::Agent) {
+        const AgentView& a = world.agents[ref.index];
+        k.id = a.in->id;
+        k.position = a.position;
+        k.velocity = a.velocity;
+        k.radius = a.radius;
+    } else {
+        const ContactView& c = world.contacts[ref.index];
+        k.id = c.in->id;
+        k.position = c.position;
+        k.velocity = c.velocity;
+        k.radius = c.radius + c.age_growth;
+    }
+    return k;
+}
+
+Path contact_path(const ContactView& c) {
+    return constant_velocity_path(c.position, c.velocity, c.radius + c.age_growth, c.growth,
+                                  c.growth2);
+}
+
+// The plan (contingency) and the announced motion (intent) of another body. Agents' paths
+// live in the world; a contact's is built into `storage`.
+const Path& contingency_of(const World& world, BodyRef ref, Path& storage) {
+    if (ref.kind == Entity::Agent) {
+        return world.contingency[ref.index];
+    }
+    storage = contact_path(world.contacts[ref.index]);
+    return storage;
+}
+
+const Path& intent_of(const World& world, BodyRef ref, Path& storage) {
+    if (ref.kind == Entity::Agent) {
+        return world.intent[ref.index];
+    }
+    storage = contact_path(world.contacts[ref.index]);
+    return storage;
+}
+
+// A guided agent that can still give way: not on station at the last committed tick. Taken
+// from Memory, not from this tick's decisions, so that both parties of a pair agree.
+bool can_dodge(const World& world, std::uint32_t agent) {
+    return world.agents[agent].guided && !world.memory[agent].holding;
+}
+
+// The rest velocity new contingencies of this agent should end at.
+Vec3 wanted_rest_velocity(const AgentView& me) {
+    return me.target.status == Status::Valid ? me.target.rest_velocity : me.rest_velocity;
+}
+
+SideParty side_party(const World& world, std::uint32_t agent) {
+    const AgentView& a = world.agents[agent];
+    SideParty party;
+    party.id = a.in->id;
+    party.position = a.position;
+    party.velocity = a.velocity;
+    party.lateral_axis = world.memory[agent].lateral_axis;
+    party.acceleration = a.guided ? a.planning.acceleration : 0.0;
+    party.holding = a.guided && world.memory[agent].holding;
+    return party;
+}
+
+// The side for `agent` against `other`, from the pair in canonical orientation.
+Vec3 fresh_side(const World& world, std::uint32_t agent, BodyRef other) {
+    const double min_miss = world.config->selection.side_min_miss;
+    SideParty me = side_party(world, agent);
+    if (other.kind != Entity::Agent) {
+        const ContactView& c = world.contacts[other.index];
+        SideParty contact;
+        contact.id = c.in->id;
+        contact.position = c.position;
+        contact.velocity = c.velocity;
+        return pair_side(me, contact, world.seed, min_miss);
+    }
+    SideParty them = side_party(world, other.index);
+    const std::uint32_t group = world.agents[agent].group;
+    if (group != npos && group == world.agents[other.index].group) {
+        const Vec3 centroid = world.groups[group].centroid;
+        me.has_group_offset = true;
+        me.group_offset = me.position - centroid;
+        them.has_group_offset = true;
+        them.group_offset = them.position - centroid;
+    }
+    if (me.id < them.id) {
+        return pair_side(me, them, world.seed, min_miss);
+    }
+    return -pair_side(them, me, world.seed, min_miss);
+}
+
+// --- One agent, one rest velocity ----------------------------------------------------------
+
+// What every candidate of an agent toward one rest velocity starts from, and how far such a
+// candidate can stray from the reference paths the culls sweep.
+struct PassFrame {
+    std::array<Vec3, max_latency_ticks> in_flight{};
+    std::uint32_t latency = 0;
+    Vec3 rest{};
+    Vec3 start_velocity{};       // m/s, where the commit begins
+    double hold_time = 0;        // s, T_hold of an ordinary candidate
+    double acceleration = 0;     // m/s^2, bound on any ordinary candidate's acceleration
+    double stray = 0;            // m, D of select.h
+    double intent_stray = 0;     // m/s, U of select.h
+    double rest_time = 0;        // s, bound on when a candidate's contingency is at rest
+    bool cullable = false;
+};
+
+PlanStart plan_start(const World& world, std::uint32_t agent, const PassFrame& frame) {
+    const AgentView& me = world.agents[agent];
+    PlanStart start;
+    start.position = me.position;
+    start.velocity = me.velocity;
+    start.in_flight = std::span<const Vec3>(frame.in_flight.data(), frame.latency);
+    start.dt = world.dt;
+    start.radius = me.radius;
+    return start;
+}
+
+// Bound on the acceleration of any clamped candidate: the planning share of the larger of the
+// two ability limits (braking may exceed acceleration).
+double acceleration_bound(const AgentView& me, const Config& config) {
+    const Ability& ability = me.in->ability;
+    const double hard = config.safety.acceleration_fraction *
+                        larger(ability.max_acceleration, ability.max_braking) *
+                        me.planning.scale;
+    return larger(hard, me.planning.acceleration) * bound_slack;
+}
+
+double ordinary_hold_time(const World& world, const AgentView& me) {
+    return static_cast<double>(world.config->safety.order_grace_ticks) * world.dt +
+           me.planning.response_delay;
+}
+
+PassFrame make_frame(const World& world, std::uint32_t agent, const Preference& preference,
+                     Vec3 rest) {
+    const AgentView& me = world.agents[agent];
+    const Config& config = *world.config;
+    PassFrame frame;
+    frame.rest = rest;
+    frame.latency = in_flight_orders(world, agent, frame.in_flight);
+    frame.start_velocity = frame.latency == 0
+                                   ? me.velocity
+                                   : commit_start(plan_start(world, agent, frame)).velocity;
+    frame.hold_time = ordinary_hold_time(world, me);
+    frame.acceleration = acceleration_bound(me, config);
+
+    const double dt = world.dt;
+    const double a = frame.acceleration;
+    const double b = me.planning.contingency_brake;
+    const double s = length(frame.start_velocity - rest);
+    const double commit_end = static_cast<double>(frame.latency + 1) * dt;
+    frame.cullable = b > 0;
+    if (frame.cullable) {
+        // D. After a commit at up to `a` the velocity differs from the reference's by a dt
+        // and the position by a dt^2 / 2; the difference is carried through the hold, and
+        // through the brakes, where it cannot grow (two velocities each moving straight
+        // toward the rest velocity at the same rate never move apart) and lasts at most the
+        // longer brake, (s + a dt) / b. The last term covers the brake candidate, which is
+        // the reference's own brake begun dt + T_hold earlier.
+        frame.stray = (a * dt * (dt / 2 + frame.hold_time + (s + a * dt) / b) +
+                       s * (dt + frame.hold_time)) *
+                      bound_slack;
+        frame.rest_time = commit_end + frame.hold_time + (s + a * dt) / b;
+    } else {
+        frame.rest_time = commit_end + frame.hold_time;
+    }
+    // U. An intent's velocity runs from the present one to the commit's end and on to the
+    // intent velocity in straight lines, so it is never further from the present velocity
+    // than the larger of those two; candidates are checked against this bound one by one.
+    const Selection& selection = config.selection;
+    frame.intent_stray = (larger(length(preference.velocity - frame.start_velocity),
+                                 a * selection.intent_time) +
+                          selection.nudge_fraction * a * selection.intent_time) *
+                         bound_slack;
+    return frame;
+}
+
+// Whether the bounds of `frame` hold for this candidate, i.e. whether a cull applies to it.
+bool contingency_covered(const Candidate& c, double acceleration, double hold_time) {
+    return c.index != candidate::hold && c.index != candidate::keep &&
+           length(c.acceleration) <= acceleration && c.hold_time <= hold_time;
+}
+
+bool intent_covered(const Candidate& c, const PassFrame& frame, double dt) {
+    if (c.index == candidate::hold || c.index == candidate::keep) {
+        return false;
+    }
+    const double stray = larger(length(c.acceleration) * dt,
+                                length(c.intent_velocity - frame.start_velocity));
+    return stray <= frame.intent_stray;
+}
+
+// End of a contingency sweep against one body.
+double contingency_end(const ActiveBody& body, const Path& mine, const Path& other) {
+    if (body.invariant && body.horizon == infinity) {
+        return larger(mine.rest_time, other.rest_time);
+    }
+    return body.horizon;
+}
+
+// Lists the bodies; no cull sweeps. See collect_bodies.
+std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFrame& frame,
+                          AgentMemory& memory, std::span<ActiveBody> out,
+                          std::uint32_t& evictions) {
+    const AgentView& me = world.agents[agent];
+    const Config& config = *world.config;
+    const Selection& selection = config.selection;
+    std::uint32_t count = 0;
+
+    const auto add = [&](BodyRef ref) {
+        if (count >= out.size()) {
+            return;
+        }
+        ActiveBody body;
+        body.body = ref;
+        const Kinematics other = kinematics(world, ref);
+        body.required_gap = required_gap(world, agent, ref);
+
+        const Vec3 r = me.position - other.position;
+        const Vec3 v = me.velocity - other.velocity;
+        const double range = length(r);
+        double closing = range > 0 ? -dot(r, v) / range : 0.0;
+        if (!(closing > 0)) {
+            closing = 0;
+        }
+        body.comfort_gap = body.required_gap + selection.comfort_margin +
+                           selection.closing_time_margin * closing;
+        body.anticipation = anticipation_time(world, agent, ref, closing);
+        body.share = responsibility(world, agent, ref);
+
+        // Which check its contingency falls under.
+        double other_rest_time = 0;
+        if (ref.kind == Entity::Agent) {
+            const AgentView& a = world.agents[ref.index];
+            other_rest_time = world.contingency[ref.index].rest_time;
+            body.invariant = a.guided && a.rest_velocity == frame.rest;
+            body.intent_exempt = a.guided;
+            body.horizon = infinity;
+        } else {
+            const ContactView& c = world.contacts[ref.index];
+            const Vec3 drift = c.velocity - frame.rest;
+            body.invariant =
+                    c.obstacle && length(drift) <= config.routing.static_speed_tolerance;
+            // An obstacle that is exactly at rest in this frame is checked for ever. One that
+            // merely drifts slower than the tolerance is still an invariant body, but only as
+            // far as the prediction reaches.
+            body.horizon = body.invariant && drift == Vec3{} ? infinity : 0.0;
+        }
+        if (!(body.invariant && body.horizon == infinity)) {
+            body.horizon = smaller(config.safety.max_horizon,
+                                   larger(frame.rest_time, other_rest_time) +
+                                           config.safety.traffic_dwell);
+        }
+
+        // Passing side: latched while the straight-line encounter comes inside the comfort
+        // gap within the anticipation time; an entry not yet released is still honoured.
+        const double vv = dot(v, v);
+        double t = vv > 0 ? -dot(r, v) / vv : 0.0;
+        if (!(t > 0)) {
+            t = 0;
+        }
+        t = smaller(t, body.anticipation);
+        const double miss = length(r + v * t);
+        // (The radii are summed first so that both parties compute the same number.)
+        const bool live = miss - (me.radius + other.radius) < body.comfort_gap;
+        const PassingSide* latched = find_side(memory, ref.kind, other.id);
+        if (live) {
+            const Vec3 side = latched != nullptr ? latched->side : fresh_side(world, agent, ref);
+            bool evicted = false;
+            body.side = latch_side(memory, ref.kind, other.id, side, world.tick, evicted);
+            body.has_side = true;
+            if (evicted) {
+                ++evictions;
+            }
+        } else if (latched != nullptr) {
+            body.side = latched->side;
+            body.has_side = true;
+        }
+
+        out[count] = body;
+        ++count;
+    };
+
+    for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
+        if (j != agent && world.agents[j].body) {
+            add(BodyRef{Entity::Agent, j});
+        }
+    }
+    for (std::uint32_t c = 0; c < world.contacts.size(); ++c) {
+        add(BodyRef{Entity::Contact, c});
+    }
+    return count;
+}
+
+// Marks the bodies no covered candidate can be affected by. See collect_bodies.
+void apply_culls(const World& world, std::uint32_t agent, const PassFrame& frame,
+                 std::span<ActiveBody> bodies, std::uint32_t& pair_checks) {
+    if (!frame.cullable) {
+        return;
+    }
+    const AgentView& me = world.agents[agent];
+    const double tolerance = world.config->safety.sweep_tolerance;
+    const double slack = cull_tolerances * tolerance;
+    const PlanStart start = plan_start(world, agent, frame);
+    const Path reference = contingency_path(start, Vec3{}, frame.hold_time, frame.rest,
+                                            me.planning.contingency_brake);
+    const double ramp = me.planning.acceleration > 0 ? me.planning.acceleration : 1.0;
+    const Path steady = intent_path(start, Vec3{}, frame.start_velocity, ramp);
+
+    Path storage;
+    for (ActiveBody& body : bodies) {
+        const Path& plan = contingency_of(world, body.body, storage);
+        // The sweep takes the growth of an uncertain mover per piece, and pieces differ from
+        // candidate to candidate: no bound here covers that, so such bodies are always swept.
+        if (plan.growth == 0 && plan.growth2 == 0) {
+            const Clearance c = sweep(reference, plan, 0.0, contingency_end(body, reference, plan),
+                                      body.required_gap + frame.stray + slack, tolerance);
+            ++pair_checks;
+            if (c.clear) {
+                body.check_contingency = false;
+            }
+        }
+        const Path& announced = intent_of(world, body.body, storage);
+        if (announced.growth == 0 && announced.growth2 == 0) {
+            const Clearance c = sweep(steady, announced, 0.0, body.anticipation,
+                                      body.comfort_gap + frame.intent_stray * body.anticipation +
+                                              slack,
+                                      tolerance);
+            ++pair_checks;
+            if (c.clear) {
+                body.check_intent = false;
+            }
+        }
+    }
+}
+
+// --- Evaluation ----------------------------------------------------------------------------
+
+// The two bodies the preferred manoeuvre meets first (failed check or inside comfort).
+struct Limiters {
+    std::array<std::uint32_t, 2> body{npos, npos};  // index into the body list
+    std::array<double, 2> time{infinity, infinity};
+    std::uint32_t count = 0;
+
+    void add(std::uint32_t index, double when) {
+        for (std::uint32_t k = 0; k < count; ++k) {
+            if (body[k] == index) {
+                if (when < time[k]) {
+                    time[k] = when;
+                    if (k == 1 && time[1] < time[0]) {
+                        const std::uint32_t b = body[0];
+                        const double t = time[0];
+                        body[0] = body[1];
+                        time[0] = time[1];
+                        body[1] = b;
+                        time[1] = t;
+                    }
+                }
+                return;
+            }
+        }
+        if (count < 2) {
+            body[count] = index;
+            time[count] = when;
+            ++count;
+        } else if (when < time[1]) {
+            body[1] = index;
+            time[1] = when;
+        } else {
+            return;
+        }
+        if (count == 2 && time[1] < time[0]) {
+            const std::uint32_t b = body[0];
+            const double t = time[0];
+            body[0] = body[1];
+            time[0] = time[1];
+            body[1] = b;
+            time[1] = t;
+        }
+    }
+};
+
+struct Running {
+    Evaluation e{};
+    bool invariant_failed = false;
+    bool clean_stop_failed = false;
+    bool intent_failed = false;
+    double limiter_key = infinity;  // smallest (gap - required) among limiting bodies
+    double comfort = 0;             // sum of the comfort terms, before the weight
+};
+
+void note_limiter(Running& run, const ActiveBody& body, const Clearance& c) {
+    const double key = c.gap - body.required_gap;
+    if (key < run.limiter_key) {
+        run.limiter_key = key;
+        run.e.limiter = body.body;
+        run.e.closest_time = c.time;
+        run.e.closest_gap = c.gap;
+        run.e.required_gap = body.required_gap;
+    }
+}
+
+void note_failure(Running& run, const ActiveBody& body, const Clearance& c, Check check) {
+    if (run.e.failed == Check::None) {
+        run.e.failed = check;
+    }
+    if (c.violation_time < run.e.violation_time) {
+        run.e.violation_time = c.violation_time;
+    }
+    const double margin = c.gap - body.required_gap;
+    if (margin < run.e.violation_gap) {
+        run.e.violation_gap = margin;
+        run.e.closing_speed = c.closing_speed;
+    }
+    note_limiter(run, body, c);
+}
+
+// Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
+// returns false as soon as it cannot (the evaluation is then incomplete and must be dropped).
+bool run_contingency(const World& world, const Candidate& candidate, const Path& contingency,
+                     std::span<const ActiveBody> bodies, bool covered, const Evaluation* best,
+                     Running& run, std::uint32_t& pair_checks, Limiters* limiters) {
+    const double tolerance = world.config->safety.sweep_tolerance;
+    const double certify = candidate.index == candidate::keep
+                                   ? 0.0
+                                   : certify_tolerances * tolerance + certify_epsilon;
+    Path storage;
+
+    // I first: nothing else matters if the invariant is lost.
+    for (std::uint32_t k = 0; k < bodies.size(); ++k) {
+        const ActiveBody& body = bodies[k];
+        if (!body.invariant || (covered && !body.check_contingency)) {
+            continue;
+        }
+        const Path& other = contingency_of(world, body.body, storage);
+        const Clearance c = sweep(contingency, other, 0.0,
+                                  contingency_end(body, contingency, other),
+                                  body.required_gap + certify, tolerance);
+        ++pair_checks;
+        if (c.clear) {
+            continue;
+        }
+        run.invariant_failed = true;
+        note_failure(run, body, c, Check::Invariant);
+        if (limiters != nullptr) {
+            limiters->add(k, c.violation_time);
+        }
+        if (best != nullptr && best->tier < tier::invariant_lost) {
+            return false;
+        }
+    }
+    if (run.invariant_failed) {
+        return true;
+    }
+
+    for (std::uint32_t k = 0; k < bodies.size(); ++k) {
+        const ActiveBody& body = bodies[k];
+        if (body.invariant || (covered && !body.check_contingency)) {
+            continue;
+        }
+        const Path& other = contingency_of(world, body.body, storage);
+        const Clearance c = sweep(contingency, other, 0.0,
+                                  contingency_end(body, contingency, other), body.required_gap,
+                                  tolerance);
+        ++pair_checks;
+        if (c.clear) {
+            continue;
+        }
+        run.clean_stop_failed = true;
+        note_failure(run, body, c, Check::CleanStop);
+        if (limiters != nullptr) {
+            limiters->add(k, c.violation_time);
+        }
+        if (best != nullptr && best->tier == tier::clear) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Check N, the comfort terms and the passing sides. Same convention for `best`.
+bool run_intent(const World& world, const Candidate& candidate, const Path& intent,
+                std::span<const ActiveBody> bodies, bool covered, const Evaluation* best,
+                Running& run, std::uint32_t& pair_checks, Limiters* limiters) {
+    const Selection& selection = world.config->selection;
+    const double tolerance = world.config->safety.sweep_tolerance;
+    const bool holding = candidate.index == candidate::hold;
+    const bool must_beat_clear =
+            best != nullptr && best->tier == tier::clear && !best->wrong_side;
+    Path storage;
+
+    for (std::uint32_t k = 0; k < bodies.size(); ++k) {
+        const ActiveBody& body = bodies[k];
+        if ((holding && body.intent_exempt) || (covered && !body.check_intent)) {
+            continue;
+        }
+        const Path& other = intent_of(world, body.body, storage);
+        // Refined against the comfort gap, the larger of the two thresholds.
+        const Clearance c =
+                sweep(intent, other, 0.0, body.anticipation, body.comfort_gap, tolerance);
+        ++pair_checks;
+        if (!(c.gap < body.comfort_gap)) {
+            continue;
+        }
+
+        if (c.gap < body.required_gap) {
+            // Predicted loss of the required gap. A second sweep finds when it begins.
+            const Clearance loss =
+                    sweep(intent, other, 0.0, body.anticipation, body.required_gap, tolerance);
+            ++pair_checks;
+            Clearance report = c;
+            report.violation_time = loss.clear ? c.time : loss.violation_time;
+            run.intent_failed = true;
+            note_failure(run, body, report, Check::Intent);
+            const std::uint8_t at_best =
+                    run.clean_stop_failed ? tier::conflict : tier::correct_later;
+            if (best != nullptr && best->tier < at_best) {
+                return false;
+            }
+        } else {
+            note_limiter(run, body, c);
+        }
+        if (limiters != nullptr) {
+            limiters->add(k, c.time);
+        }
+
+        // Comfort: this agent's share of the missing gap, discounted with time.
+        double margin = selection.comfort_margin;
+        if (!(margin > 0)) {
+            margin = body.comfort_gap - body.required_gap;
+        }
+        if (margin > 0) {
+            const double missing = (body.comfort_gap - c.gap) / margin;
+            run.comfort += 2.0 * body.share * missing * missing / (1.0 + c.time / 2.0);
+        }
+
+        // Side: where is this agent, seen from the other, when they are closest?
+        if (body.has_side && !run.e.wrong_side) {
+            const Vec3 miss =
+                    state_at(intent, c.time).position - state_at(other, c.time).position;
+            if (dot(miss, body.side) < -1e-9 * length(miss)) {
+                run.e.wrong_side = true;
+            }
+        }
+
+        if (must_beat_clear) {
+            if (run.e.wrong_side) {
+                return false;
+            }
+            const double cost = candidate.base_cost + selection.weight_comfort * run.comfort;
+            if (compare_cost(cost, best->cost) > 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+Evaluation finish(const World& world, const Candidate& candidate, Running& run) {
+    if (run.invariant_failed) {
+        run.e.tier = tier::invariant_lost;
+    } else if (run.clean_stop_failed) {
+        run.e.tier = run.intent_failed ? tier::conflict : tier::no_clean_stop;
+    } else {
+        run.e.tier = run.intent_failed ? tier::correct_later : tier::clear;
+    }
+    run.e.cost = candidate.base_cost + world.config->selection.weight_comfort * run.comfort;
+    return run.e;
+}
+
+// --- Selection -----------------------------------------------------------------------------
+
+// The best candidate toward one rest velocity.
+struct Outcome {
+    bool found = false;
+    Candidate chosen{};
+    Evaluation evaluation{};
+    Evaluation preferred{};
+    Path contingency{};
+    Path intent{};
+};
+
+double hold_allowance_of(const World& world, const AgentView& me) {
+    const ArrivalPolicy policy =
+            me.group != npos ? world.groups[me.group].in->arrival : ArrivalPolicy{};
+    return world.config->safety.hold_allowance_factor * policy.position_tolerance;
+}
+
+void run_pass(const World& world, std::uint32_t agent, const Preference& preference,
+              AgentMemory& memory, std::span<ActiveBody> scratch, bool cull, Vec3 rest,
+              const Path& kept_contingency, const Path& kept_intent, Decision& stats,
+              Outcome& out) {
+    const AgentView& me = world.agents[agent];
+    const double dt = world.dt;
+    const PassFrame frame = make_frame(world, agent, preference, rest);
+    const PlanStart start = plan_start(world, agent, frame);
+    const double brake = me.planning.contingency_brake;
+    const double ramp = me.planning.acceleration > 0 ? me.planning.acceleration : 1.0;
+
+    std::array<Candidate, max_candidates> candidates;
+    std::uint32_t generated = generate_candidates(world, agent, preference, rest, {}, candidates);
+    // `keep` brakes to the remembered rest velocity whatever this pass is for. The body list
+    // of a pass is sorted into checks I and F for ITS rest velocity, so keep is only judged
+    // in the pass whose rest velocity it shares (step 4 runs that pass whenever it matters).
+    if (candidates[candidate::keep].valid &&
+        !(candidates[candidate::keep].rest_velocity == rest)) {
+        candidates[candidate::keep].valid = false;
+        --generated;
+    }
+
+    std::uint32_t evictions = 0;
+    const std::uint32_t body_count = list_bodies(world, agent, frame, memory, scratch, evictions);
+    stats.side_evictions += evictions;
+    const std::span<ActiveBody> bodies = scratch.first(body_count);
+    bool culled = false;
+
+    Path contingency;
+    Path intent;
+    // Builds the candidate's paths and predicts it. False: it cannot beat `best`.
+    const auto predict = [&](const Candidate& c, const Evaluation* best, Limiters* limiters,
+                             Evaluation& result) {
+        const bool cover_contingency =
+                culled && contingency_covered(c, frame.acceleration, frame.hold_time);
+        const bool cover_intent = culled && intent_covered(c, frame, dt);
+        if (c.index == candidate::hold) {
+            const double until_brake = static_cast<double>(frame.latency + 1) * dt + c.hold_time;
+            contingency = hold_path(me, hold_allowance_of(world, me), until_brake,
+                                    c.rest_velocity, brake);
+        } else if (c.index == candidate::keep) {
+            contingency = kept_contingency;
+        } else {
+            contingency = contingency_path(start, c.acceleration, c.hold_time, c.rest_velocity,
+                                           brake);
+        }
+        Running run;
+        ++stats.evaluated;
+        bool complete = run_contingency(world, c, contingency, bodies, cover_contingency, best,
+                                        run, stats.pair_checks, limiters);
+        if (complete) {
+            // The intent is only built for a candidate that is still in the running. It is
+            // needed even after a lost invariant: a tier 4 choice publishes it too.
+            if (c.index == candidate::hold) {
+                intent = contingency;
+            } else if (c.index == candidate::keep) {
+                intent = kept_intent;
+            } else {
+                intent = intent_path(start, c.acceleration, c.intent_velocity, ramp);
+            }
+            if (!run.invariant_failed) {
+                complete = run_intent(world, c, intent, bodies, cover_intent, best, run,
+                                      stats.pair_checks, limiters);
+            }
+        }
+        result = finish(world, c, run);
+        switch (result.failed) {
+            case Check::Invariant: ++stats.rejected_invariant; break;
+            case Check::CleanStop: ++stats.rejected_clean_stop; break;
+            case Check::Intent: ++stats.rejected_intent; break;
+            case Check::None: break;
+        }
+        return complete;
+    };
+
+    const auto take = [&](const Candidate& c, const Evaluation& e) {
+        out.found = true;
+        out.chosen = c;
+        out.evaluation = e;
+        out.contingency = contingency;
+        out.intent = intent;
+    };
+
+    // The preferred manoeuvre first, in full: it is reported, and what limits it says which
+    // way the tangent candidates should go.
+    Limiters limiters;
+    {
+        Evaluation e;
+        predict(candidates[candidate::preferred], nullptr, &limiters, e);
+        out.preferred = e;
+        take(candidates[candidate::preferred], e);
+    }
+
+    if (limiters.count > 0) {
+        std::array<TangentLimiter, 2> round{};
+        Path storage;
+        for (std::uint32_t k = 0; k < limiters.count; ++k) {
+            const ActiveBody& body = bodies[limiters.body[k]];
+            const Kinematics other = kinematics(world, body.body);
+            const Path& announced = intent_of(world, body.body, storage);
+            const double when = limiters.time[k] < body.anticipation ? limiters.time[k]
+                                                                       : body.anticipation;
+            round[k].position = other.position;
+            round[k].velocity = state_at(announced, announced.rest_time).velocity;
+            // Pass at the required gap plus this agent's share of the comfort margin.
+            round[k].distance = me.radius + radius_at(announced, when) + body.required_gap +
+                                body.share * (body.comfort_gap - body.required_gap);
+            round[k].side = body.has_side ? body.side : fresh_side(world, agent, body.body);
+        }
+        generated += add_tangent_candidates(
+                world, agent, preference, rest,
+                std::span<const TangentLimiter>(round.data(), limiters.count), candidates);
+    }
+    stats.generated = static_cast<std::uint16_t>(stats.generated + generated);
+
+    // The tangent candidates next: they are aimed at exactly what limits the preferred
+    // manoeuvre, so they are the likeliest to give a clear result that lets most of the
+    // others be skipped or abandoned early. Then the rest in ascending (base cost, index).
+    // The order only decides how much work is done, not who wins.
+    std::array<std::uint8_t, max_candidates> order{};
+    std::uint32_t order_count = 0;
+    std::uint32_t unsorted = 0;
+    for (std::uint8_t k = candidate::tangent; k < candidate::nudge; ++k) {
+        if (candidates[k].valid) {
+            order[order_count] = k;
+            ++order_count;
+        }
+    }
+    unsorted = order_count;
+    for (std::uint8_t k = 0; k < candidate::count; ++k) {
+        if (!candidates[k].valid || k == candidate::preferred ||
+            (k >= candidate::tangent && k < candidate::nudge)) {
+            continue;
+        }
+        std::uint32_t at = order_count;
+        while (at > unsorted && candidates[order[at - 1]].base_cost > candidates[k].base_cost) {
+            order[at] = order[at - 1];
+            --at;
+        }
+        order[at] = k;
+        ++order_count;
+    }
+
+    for (std::uint32_t n = 0; n < order_count; ++n) {
+        const Candidate& c = candidates[order[n]];
+        if (out.evaluation.tier == tier::clear && !out.evaluation.wrong_side) {
+            // A cost is never below its base cost. Once the best is clear and on the right
+            // side, a candidate whose base cost is already higher cannot win, nor can any
+            // after it; one whose base cost merely ties can only win on a lower index.
+            const int order_to_best = compare_cost(c.base_cost, out.evaluation.cost);
+            if (order_to_best > 0) {
+                if (n >= unsorted) {
+                    break;
+                }
+                continue;
+            }
+            if (order_to_best == 0 && c.index > out.chosen.index) {
+                continue;
+            }
+        }
+        if (cull && !culled) {
+            // A second candidate is needed after all: now the culls pay for themselves.
+            apply_culls(world, agent, frame, bodies, stats.pair_checks);
+            culled = true;
+        }
+        Evaluation e;
+        const Evaluation best = out.evaluation;
+        if (predict(c, &best, nullptr, e) && better(e, c.index, best, out.chosen.index)) {
+            take(c, e);
+        }
+    }
+}
+
+std::uint64_t release_ticks(double seconds, double dt) {
+    if (!(seconds > 0) || !(dt > 0)) {
+        return 0;
+    }
+    const double ratio = seconds / dt;
+    if (!(ratio < 1e15)) {
+        return ~std::uint64_t{0};
+    }
+    std::uint64_t ticks = static_cast<std::uint64_t>(ratio);
+    if (static_cast<double>(ticks) * dt < seconds) {
+        ++ticks;
+    }
+    return ticks;
+}
+
+}  // namespace
+
+double required_gap(const World& world, std::uint32_t agent, BodyRef other) {
+    const Safety& safety = world.config->safety;
+    double gap = safety.min_surface_gap;
+    if (other.kind == Entity::Contact) {
+        gap += world.contacts[other.index].margin;
+    }
+    if (world.agents[agent].guided) {
+        gap += safety.tracking_tolerance;
+    }
+    if (other.kind == Entity::Agent && world.agents[other.index].guided) {
+        gap += safety.tracking_tolerance;
+    }
+    return gap;
+}
+
+double responsibility(const World& world, std::uint32_t agent, BodyRef other) {
+    if (other.kind != Entity::Agent || !can_dodge(world, other.index)) {
+        return 1.0;
+    }
+    const AgentView& me = world.agents[agent];
+    const AgentView& them = world.agents[other.index];
+    double mine = me.planning.acceleration;
+    double theirs = them.planning.acceleration;
+    // Each step of priority above the other divides one's weight by priority_ratio.
+    std::int64_t steps = static_cast<std::int64_t>(me.in->priority) -
+                         static_cast<std::int64_t>(them.in->priority);
+    if (steps > max_priority_steps) {
+        steps = max_priority_steps;
+    }
+    if (steps < -max_priority_steps) {
+        steps = -max_priority_steps;
+    }
+    const double ratio = world.config->selection.priority_ratio;
+    for (; steps > 0; --steps) {
+        mine = mine / ratio;
+    }
+    for (; steps < 0; ++steps) {
+        theirs = theirs / ratio;
+    }
+    const double sum = mine + theirs;
+    return sum > 0 ? mine / sum : 0.5;
+}
+
+double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
+                         double closing_speed) {
+    const Selection& selection = world.config->selection;
+    const double closing = closing_speed > 0 ? closing_speed : 0.0;
+    // The weaker of the parties that can dodge, each weighted by its share.
+    double pair = infinity;
+    const BodyRef me{Entity::Agent, agent};
+    if (can_dodge(world, agent)) {
+        const double share = responsibility(world, agent, other);
+        if (share > 0) {
+            pair = smaller(pair, world.agents[agent].planning.acceleration / share);
+        }
+    }
+    if (other.kind == Entity::Agent && can_dodge(world, other.index)) {
+        const double share = responsibility(world, other.index, me);
+        if (share > 0) {
+            pair = smaller(pair, world.agents[other.index].planning.acceleration / share);
+        }
+    }
+    double tau = selection.anticipation_max;
+    if (pair > 0) {
+        tau = selection.anticipation_min +
+              closing / (2.0 * selection.anticipation_brake_fraction * pair);
+    }
+    return smaller(tau, selection.anticipation_max);
+}
+
+std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
+                             const Preference& preference, AgentMemory& memory,
+                             std::span<ActiveBody> out, std::uint32_t& evictions, bool cull) {
+    const Vec3 rest = wanted_rest_velocity(world.agents[agent]);
+    const PassFrame frame = make_frame(world, agent, preference, rest);
+    const std::uint32_t count = list_bodies(world, agent, frame, memory, out, evictions);
+    if (cull) {
+        std::uint32_t pair_checks = 0;
+        apply_culls(world, agent, frame, out.first(count), pair_checks);
+    }
+    return count;
+}
+
+Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& candidate,
+                    const Path& contingency, const Path& intent,
+                    std::span<const ActiveBody> bodies, std::uint32_t& pair_checks) {
+    // A contingency cull is honoured for the candidates its bound covers (the list must have
+    // been collected for the candidate's rest velocity). The intent bound depends on the
+    // preference, which is not known here, so every body is swept for check N; that changes
+    // nothing but the count, since a cull never changes a result.
+    const AgentView& me = world.agents[agent];
+    const bool covered = contingency_covered(candidate, acceleration_bound(me, *world.config),
+                                             ordinary_hold_time(world, me));
+    Running run;
+    run_contingency(world, candidate, contingency, bodies, covered, nullptr, run, pair_checks,
+                    nullptr);
+    if (!run.invariant_failed) {
+        run_intent(world, candidate, intent, bodies, false, nullptr, run, pair_checks, nullptr);
+    }
+    return finish(world, candidate, run);
 }
 
 bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint8_t ib) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(a);
-    static_cast<void>(ia);
-    static_cast<void>(b);
-    static_cast<void>(ib);
-    return false;
+    if (a.tier != b.tier) {
+        return a.tier < b.tier;
+    }
+    if (a.tier <= tier::correct_later) {
+        if (a.wrong_side != b.wrong_side) {
+            return !a.wrong_side;
+        }
+        const int order = compare_cost(a.cost, b.cost);
+        if (order != 0) {
+            return order < 0;
+        }
+    } else {
+        if (a.violation_gap != b.violation_gap) {
+            return a.violation_gap > b.violation_gap;
+        }
+        if (a.violation_time != b.violation_time) {
+            return a.violation_time > b.violation_time;
+        }
+        if (a.closing_speed != b.closing_speed) {
+            return a.closing_speed < b.closing_speed;
+        }
+    }
+    return ia < ib;
 }
 
-Decision select(const World& world,
-        std::uint32_t agent,
-        const Preference& preference,
-        AgentMemory& memory,
-        std::span<ActiveBody> scratch,
-        bool cull) {
-    // FLIGHTWEAVE_STUB: not implemented yet.
-    static_cast<void>(world);
-    static_cast<void>(agent);
-    static_cast<void>(preference);
-    static_cast<void>(memory);
-    static_cast<void>(scratch);
-    static_cast<void>(cull);
-    return {};
+Decision select(const World& world, std::uint32_t agent, const Preference& preference,
+                AgentMemory& memory, std::span<ActiveBody> scratch, bool cull) {
+    Decision decision;
+    AgentView& me = world.agents[agent];
+
+    // The remainder of the last plan and intent, before anything is overwritten: they are
+    // what `keep` stands for.
+    const Path kept_contingency = world.contingency[agent];
+    const Path kept_intent = world.intent[agent];
+
+    release_sides(memory, world.tick,
+                  release_ticks(world.config->selection.side_release_time, world.dt));
+
+    const Vec3 wanted = wanted_rest_velocity(me);
+    const Vec3 remembered = me.rest_velocity;
+
+    Outcome outcome;
+    run_pass(world, agent, preference, memory, scratch, cull, wanted, kept_contingency,
+             kept_intent, decision, outcome);
+
+    // Rest-velocity transition: the old certified contingency stays until a brake-out to the
+    // new rest velocity is clear. "Not clear" is every tier in which check I or F failed:
+    // 3 and 4, and also 1, where the new brake-out is not clear either and only the intent
+    // is. (Tier 1 still wins the comparison below unless the old rest velocity offers a
+    // clear candidate.)
+    const bool brake_out_clear = outcome.evaluation.tier == tier::clear ||
+                                 outcome.evaluation.tier == tier::correct_later;
+    if (!brake_out_clear && !(remembered == wanted)) {
+        Outcome old;
+        run_pass(world, agent, preference, memory, scratch, cull, remembered, kept_contingency,
+                 kept_intent, decision, old);
+        if (old.found &&
+            better(old.evaluation, old.chosen.index, outcome.evaluation, outcome.chosen.index)) {
+            outcome = old;
+            decision.kept_rest_velocity = true;
+        }
+    }
+
+    decision.chosen = outcome.chosen;
+    decision.evaluation = outcome.evaluation;
+    decision.preferred = outcome.preferred;
+
+    world.contingency[agent] = outcome.contingency;
+    world.intent[agent] = outcome.intent;
+    world.decided[agent] = 1;
+    me.rest_velocity = outcome.chosen.rest_velocity;
+    return decision;
 }
 
 }  // namespace flightweave::detail

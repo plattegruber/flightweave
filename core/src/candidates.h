@@ -47,7 +47,7 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //               hold_path
 //   preferred   preferred_acceleration; intent = preference.velocity
 //   repeat      last tick's acceleration (memory.schedule's last entry) with last tick's
-//               intent; absent without a plan
+//               intent; absent without a plan, and after a tick that chose keep
 //   coast       zero; intent = present velocity
 //   brake       approach_acceleration(velocity, rest_velocity, contingency_brake); intent =
 //               rest_velocity; hold_time 0 (it becomes a Stop order)
@@ -57,10 +57,17 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 //               Coast order that expires when the old one would have); from it on it is the
 //               brake toward the old rest velocity (a Stop order). Absent without a plan.
 //               This is the candidate that makes the invariant inductive.
+//               Its intent and its base_cost are those of the coast or brake it orders:
+//               the present velocity, or the rest velocity. (Not last tick's intent: an
+//               intent that is announced again every tick and never flown would pass check
+//               N for free.)
 //   tangent     up to two: tangent_velocity round `limiters` (the bodies the preferred
 //               manoeuvre is predicted to come too close to, nearest in time first) at the
 //               pair's comfort distance scaled by this agent's share, on the latched side;
-//               acceleration = (tangent velocity - velocity) / response_time
+//               acceleration = (tangent velocity - velocity) / response_time. The distance
+//               is widened by what the ramp onto the tangent costs (|dv|^2 / 2a, the part
+//               across the direction of passing), so that the intent path, not just its
+//               final heading, passes at the distance asked for
 //   nudge       preferred acceleration plus Selection::nudge_fraction * planning acceleration
 //               along +e2, +e3, -e2, -e3 and the four diagonals, in that order; intent =
 //               preference.velocity + the nudge * intent_time
@@ -72,9 +79,15 @@ Vec3 tangent_velocity(Vec3 position, Vec3 preferred_velocity, Vec3 other_positio
 // is shortened to the cruise speed relative to the rest velocity. Except for keep and brake,
 // brake_tick is tick + 1 + order_grace_ticks and hold_time is order_grace_ticks * dt +
 // response delay. base_cost is
-//   weight_deviation * |intent - preferred|^2 / c^2 + weight_effort * |acceleration|^2 / a^2
+//   weight_deviation * |intent - preferred|^2 / c^2
+//   + weight_effort * |acceleration - preferred acceleration|^2 / a^2
 //   + weight_change * |intent - last intent|^2 / c^2
-// with c = max(cruise, 1 m/s) and a = planning acceleration (hold costs nothing).
+// with c = max(cruise, 1 m/s), a = planning acceleration and "preferred acceleration" the
+// acceleration of candidate `preferred` (hold costs nothing; no change term without a plan).
+// Effort is measured from the preferred acceleration rather than from zero so that doing what
+// the preference asks is never dearer than not doing it: measured from zero, coasting beats
+// accelerating whenever the velocity error is below sqrt(weight_effort / weight_deviation)
+// of cruise, and the agent neither reaches cruise speed nor brakes for its slot in time.
 // Returns the number of valid candidates.
 struct TangentLimiter {
     Vec3 position{};       // m, of the other body now
@@ -86,5 +99,24 @@ std::uint32_t generate_candidates(const World& world, std::uint32_t agent,
                                   const Preference& preference, Vec3 rest_velocity,
                                   std::span<const TangentLimiter> limiters,
                                   std::array<Candidate, max_candidates>& out);
+
+// --- Helpers shared with select.cpp ------------------------------------------------------
+
+// The orders of agent `agent` that are still on their way to its pilot, one per latency tick
+// of its present planning limits, in order of taking effect (PlanStart::in_flight of path.h).
+// They are the entries of world.memory[agent].schedule that have not begun at world.tick;
+// slots the remembered plan does not cover (no plan, skipped ticks, a latency that grew) are
+// zero: a pilot between orders holds the velocity it has. Returns the number written.
+std::uint32_t in_flight_orders(const World& world, std::uint32_t agent,
+                               std::array<Vec3, max_latency_ticks>& out);
+
+// Fills only the tangent slots of `out` (candidate::tangent and the next) from `limiters`,
+// exactly as generate_candidates does, and clears the slots without a limiter. select() calls
+// it once the preferred manoeuvre has been evaluated and its limiters are known, instead of
+// generating the whole set again. Returns the number of tangent candidates written.
+std::uint32_t add_tangent_candidates(const World& world, std::uint32_t agent,
+                                     const Preference& preference, Vec3 rest_velocity,
+                                     std::span<const TangentLimiter> limiters,
+                                     std::array<Candidate, max_candidates>& out);
 
 }  // namespace flightweave::detail
