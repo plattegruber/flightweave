@@ -228,3 +228,57 @@ TEST_CASE("give way: an uncontrolled agent through a berth, and a parked one on 
         CHECK(s.orders[0].kind == fw::OrderKind::Hold);
     }
 }
+
+TEST_CASE("give way: a neighbour that is pushed about on its berth moves nobody",
+          "[giveway][flight]") {
+    // Two berths in one frame, 6 m apart. The agent on the second is knocked toward the
+    // first at 0.4 m/s, more than static_speed_tolerance, and its Hold brings it back. It
+    // keeps station in the SAME frame: it is no body on a track through the first berth, and
+    // whatever it does is the business of the invariant and of selection. (The heavy-body
+    // diagnostic flight of examples/jetselect showed agents leaving their berths for
+    // neighbours that were only settling: 97 agent-ticks of Waiting / AvoidAgent, and the
+    // last arrival 3.7 s later.)
+    for (const bool moving_frame : {false, true}) {
+        for (const double push : {0.1, 0.2, 0.4}) {
+            Rig s;
+            fw::Agent a = drone(1, {0, 0, 0});
+            fw::Agent b = drone(2, {6, 0, 0});
+            if (moving_frame) {
+                fw::Group g;
+                g.id = 1;
+                g.mode = fw::GroupMode::Formation;
+                g.frame.velocity = {0, 3, 0};
+                s.groups.push_back(g);
+                for (fw::Agent* agent : {&a, &b}) {
+                    agent->velocity = {0, 3, 0};
+                    agent->group = 1;
+                    agent->has_slot = true;
+                    agent->slot = agent->position;
+                }
+            } else {
+                for (fw::Agent* agent : {&a, &b}) {
+                    agent->has_destination = true;
+                    agent->destination = agent->position;
+                }
+            }
+            s.agents = {a, b};
+            s.run(8);
+            REQUIRE(s.orders[0].kind == fw::OrderKind::Hold);
+            REQUIRE(s.orders[1].kind == fw::OrderKind::Hold);
+            REQUIRE(s.first_moved[0] < 0);
+            s.push(1, {-push, 0, 0});
+            bool gave_way = false;
+            for (int k = 0; k < 200; ++k) {
+                s.step();
+                gave_way = gave_way || s.orders[0].status == fw::Status::Waiting;
+            }
+            INFO((moving_frame ? "frame at 3 m/s" : "fixed berths")
+                 << ", pushed at " << push << " m/s: agent 1 first left its Hold at t="
+                 << s.first_moved[0] << " s");
+            CHECK_FALSE(gave_way);
+            CHECK(s.first_moved[0] < 0);
+            CHECK(s.conflicts[0] == 0);
+            CHECK(s.min_agent_gap >= 1.25);
+        }
+    }
+}

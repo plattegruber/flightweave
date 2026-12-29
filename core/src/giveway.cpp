@@ -177,13 +177,21 @@ GiveWay give_way(const World& world, std::uint32_t agent) {
             mover.growth = config.safety.uncontrolled_uncertainty;
         } else {
             // A cooperating agent goes round unless it keeps station in a group with another
-            // rest velocity; of two such agents the one of lower rank gives way.
+            // rest velocity; of two such agents the one of lower rank gives way. An agent
+            // with this agent's rest velocity is never a body on a track, whatever its
+            // velocity is at this instant: it keeps station beside this one, the invariant
+            // covers the pair, and a holder that is settling or was pushed about moves at
+            // more than static_speed_tolerance without going anywhere.
             const AgentMemory& theirs = world.memory[j];
             const bool outranks = other.in->priority != me.in->priority
                                           ? other.in->priority > me.in->priority
                                           : other.in->id > me.in->id;
-            if (!theirs.holding || !outranks) {
+            if (!theirs.holding || !outranks || other.rest_velocity == me.rest_velocity) {
                 continue;
+            }
+            // Its track is its station's, not what its position loop is doing just now.
+            if (has_goal(other)) {
+                mover.velocity = other.target.velocity;
             }
             if (theirs.hold_allowance > 0.0) {
                 mover.radius += theirs.hold_allowance;

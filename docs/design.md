@@ -722,7 +722,11 @@ with a goal, each body that moves relative to its station and will not go round 
 looked at: a contact that moves in the station's frame; an uncontrolled agent that does; a
 guided agent that keeps station (Memory: `holding`) in a group with another rest velocity,
 if this agent yields to it (the higher `priority` keeps its station, at equal priority the
-higher id). With **p**, **u** the body's position and velocity relative to the station, it
+higher id); its track is its station's. An agent with the same rest velocity is never such
+a body, whatever its velocity at the instant: the first version took any holder that moved
+at more than `static_speed_tolerance`, and a neighbour that was settling on its berth sent
+agents off theirs (97 agent-ticks of `Waiting` / `AvoidAgent` and a last arrival 3.7 s
+later in the heavy-body diagnostic flight of section 15, which is how it was found). With **p**, **u** the body's position and velocity relative to the station, it
 is within
 
     ρ = body radius (grown to closest approach; a holding agent's allowance included)

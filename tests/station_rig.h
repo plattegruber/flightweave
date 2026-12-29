@@ -156,6 +156,12 @@ struct Rig {
         ++tick;
     }
 
+    // A disturbance: the body of agent `i` gains `dv` at once. After the first step.
+    void push(std::size_t i, fw::Vec3 dv) {
+        REQUIRE(i < bodies_.size());
+        bodies_[i].velocity = bodies_[i].velocity + dv;
+    }
+
     void run(double seconds) {
         const fw::Tick end = tick + static_cast<fw::Tick>(seconds / dt + 0.5);
         while (tick < end) {
