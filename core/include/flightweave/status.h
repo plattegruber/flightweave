@@ -1,0 +1,171 @@
+// The vocabulary of results: order kinds, statuses, reasons, phases and problems.
+//
+// Two levels are kept apart. A tick is either COMMITTED or REJECTED (TickStatus, Problem).
+// Inside a committed tick every agent has its own Status and Reason, and a bounded order
+// whatever that status is.
+#pragma once
+
+#include <cstdint>
+
+#include "flightweave/config.h"
+
+namespace flightweave {
+
+// What the pilot is to do. Exactly one per agent per tick; see guidance.h for the fields
+// each kind uses and pilot.h for the reference motion they define.
+enum class OrderKind : std::uint8_t {
+    // No independent control: the agent is Uncontrolled or Excluded, or has lost control.
+    // The pilot must not command this body on the library's behalf.
+    None = 0,
+    // Apply no force; keep the inertia. The present velocity already satisfies everything.
+    Coast = 1,
+    // Follow a velocity that ramps at a constant acceleration for one coordination period
+    // and is then held.
+    Velocity = 2,
+    // Keep the control point on a point that moves with an anchor (slot, berth, station),
+    // inside the caps. Issued only to an agent that has arrived there.
+    Hold = 3,
+    // Null the velocity relative to Guidance::rest_velocity at Guidance::fallback_brake.
+    // Also what every other order turns into when it expires.
+    Stop = 4,
+    // RESERVED for release B, never issued by release A: approach a moving control point
+    // with a requested orientation.
+    Approach = 5,
+};
+
+// How good one agent's guidance is. In ascending order of severity; when several apply the
+// most severe is reported and Reason says why.
+enum class Status : std::uint8_t {
+    Valid = 0,         // the order does what the group asks, safely
+    NoControl = 1,     // OrderKind::None: not independently flown this tick
+    Waiting = 2,       // safe, but giving way or making no progress for now
+    LimitedAuthority = 3,  // execution is degraded; planning with reduced limits
+    StaleTarget = 4,   // the group's target is too old; coasting under protection
+    MissingTarget = 5,  // no target at all (unknown group, anchor or track); the same
+    Blocked = 6,       // no progress for Config::progress.blocked_after; host should help
+    UnavoidableConflict = 7,  // no attainable manoeuvre keeps the required clearance.
+                              // The order is the best bounded response; see
+                              // Guidance::time_to_violation and host_assist.
+};
+
+// Why the order is what it is.
+enum class Reason : std::uint8_t {
+    None,              // flying to its target, nothing in the way
+    NoGoal,            // Active but with no group and no destination
+    NotGuided,         // FlightState::Uncontrolled or Excluded
+    ControlLost,       // Ability::authority is 0 or the pilot reported NoControl
+    Detour,            // routing round an obstacle
+    AvoidAgent,        // deviating for a cooperating agent
+    AvoidTraffic,      // deviating for traffic or an uncontrolled agent
+    AvoidObstacle,     // deviating for an obstacle outside a routed detour
+    YieldPriority,     // giving way to higher right of way
+    ArrivalBraking,    // slowing for its slot
+    SpeedCap,          // held by a waypoint, style or leg speed cap
+    CorridorLimit,     // held inside a corridor
+    AuthorityReduced,  // tracking error or low achieved acceleration lowered the limits
+    PilotSaturated,    // the pilot reported saturation
+    ContingencyKept,   // nothing better was certifiable; continuing the last certified plan
+    RestTransition,    // the group's velocity changed; keeping the old rest velocity until a
+                       // brake-out to the new one is certifiable
+    NoCleanStop,       // flying through is predicted clear, an emergency stop would not be
+    Stalled,           // no progress; see Status Waiting / Blocked
+    SideFlipped,       // stalled long enough to try the other side
+    RouteBlocked,      // the detour leaves the corridor or chains too far: new route needed
+    GoalInsideKeepOut,  // the slot lies inside an obstacle's keep-out
+    TargetStale,
+    TargetMissing,
+    ConflictImminent,  // UnavoidableConflict with traffic, an uncontrolled agent or an obstacle
+    InvariantLost,     // UnavoidableConflict between cooperating agents: tracking error, a
+                       // fresh Memory or new arrivals broke the certified separation
+};
+
+// Where an agent is in its flight. Diagnostic; orders never depend on a host reading it.
+enum class Phase : std::uint8_t {
+    Inactive = 0,  // OrderKind::None
+    Transit = 1,   // cruising to the target or along the route
+    Detour = 2,    // routing round an obstacle
+    Avoid = 3,     // deviating for traffic or another agent
+    Approach = 4,  // on the arrival curve to its slot
+    Hold = 5,      // on station
+    Yield = 6,     // waiting, giving way, sidestepping
+    Recover = 7,   // conflict response or kept contingency
+    // RESERVED for release B, never reported by release A.
+    Staging = 16,
+    Align = 17,
+    FinalApproach = 18,
+    ReadyToLatch = 19,
+};
+
+// Outcome of step() as a whole.
+enum class TickStatus : std::uint8_t {
+    // Committed: orders written, `next` holds the new state.
+    Ok,        // every guided agent is Valid
+    Degraded,  // some agent or group is not; see Result::worst and the per-agent statuses
+    // Rejected: no orders written, `next` equals `previous`, Workspace reports unchanged.
+    InvalidInput,      // see Result::problem and validate()
+    CapacityExceeded,  // a count exceeds what Memory, the Workspace or the output can hold;
+                       // see Result::required
+};
+constexpr bool committed(TickStatus status) {
+    return status == TickStatus::Ok || status == TickStatus::Degraded;
+}
+
+// Why a tick was rejected. Everything not in this list is handled inside a committed tick:
+// unknown groups, missing anchors and stale tracks (MissingTarget / StaleTarget), coincident
+// centres and lost separation (UnavoidableConflict with a bounded order), lost control
+// (NoControl), empty groups, no agents at all.
+enum class Problem : std::uint8_t {
+    None,
+    // --- InvalidInput
+    NotFinite,              // a NaN or infinity where a finite number is required
+    DtNotPositive,
+    DtChanged,              // Clock::dt differs from Memory::dt
+    TickNotIncreasing,      // Clock::tick <= Memory::tick
+    SeedChanged,            // Clock::seed differs from Memory::seed
+    FrameMismatch,          // Clock::frame_revision differs from Memory; call rebase()
+    MemoryVersionMismatch,
+    MemoryAliased,          // `previous` and `next` are the same object
+    SnapshotAgeInvalid,     // negative
+    SnapshotStale,          // older than Config::safety.max_snapshot_age
+    LatencyTooLong,         // command latency + snapshot age exceeds max_latency_ticks
+    InvalidId,              // an entity's own id is no_id
+    DuplicateId,            // twice among agents, among groups or among contacts
+    OrientationNotUnit,
+    RadiusNotPositive,
+    ProxyRangeInvalid,      // Proxy spheres outside Snapshot::proxy_spheres
+    WaypointRangeInvalid,   // Group route outside Snapshot::waypoints
+    AbilityOutOfRange,      // an Active agent with a non-positive limit, or any field out of range
+    AgentOutOfRange,        // negative spacing and the like
+    GroupOutOfRange,        // negative standoff, bad arrival policy, bad anchor kind
+    ContactOutOfRange,      // negative margin, age or uncertainty
+    WaypointOutOfRange,     // non-positive corridor radius or speed cap
+    StyleOutOfRange,
+    ConfigOutOfRange,
+    // --- CapacityExceeded
+    TooManyAgents,          // more than max_agents
+    TooManyGroups,          // more than max_groups
+    WorkspaceUnbound,
+    WorkspaceTooSmall,      // bound for smaller Limits than this snapshot (or this Memory) needs
+    OutputTooSmall,         // fewer Guidance slots than agents in the snapshot
+};
+
+// What happened to membership between the previous committed tick and this one. Membership
+// is whatever the snapshot says; these events only make the difference visible.
+enum class EventKind : std::uint8_t {
+    Appeared,     // agent id not in Memory before
+    Disappeared,  // agent id in Memory but not in this snapshot; its memory is dropped
+    Joined,       // no group -> group
+    Left,         // group -> no group
+    Moved,        // group -> another group (split, merge, or leave and join in one tick)
+    Retargeted,   // Group::revision changed; agent is no_id, to_group is the group
+};
+
+FLIGHTWEAVE_API const char* describe(OrderKind);
+FLIGHTWEAVE_API const char* describe(Status);
+FLIGHTWEAVE_API const char* describe(Reason);
+FLIGHTWEAVE_API const char* describe(Phase);
+FLIGHTWEAVE_API const char* describe(TickStatus);
+FLIGHTWEAVE_API const char* describe(Problem);
+FLIGHTWEAVE_API const char* describe(EventKind);
+
+}  // namespace flightweave

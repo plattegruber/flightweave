@@ -1,0 +1,63 @@
+// Internal. What an agent can really do: planning limits, attainable acceleration in a given
+// direction, and the feedback loop that lowers them when execution falls short.
+//
+// Nothing here ever returns more than Ability promises.
+#pragma once
+
+#include <cstdint>
+
+#include "flightweave/settings.h"
+#include "flightweave/snapshot.h"
+#include "model.h"
+
+namespace flightweave::detail {
+
+// Execution feedback, once per tick per guided agent, before planning_limits.
+//   tracking_error = |position - planned_position| when the last plan was issued exactly one
+//                    tick ago, else 0.
+//   derate (authority_scale *= Authority::derate, not below floor; derated_tick = tick) when
+//     Feedback::status == Saturated, or
+//     has_achieved_acceleration and the last order asked for more than 0.2 of the planning
+//       acceleration and |achieved| < achieved_fraction * |ordered|, or
+//     tracking_error > Safety::tracking_tolerance / 2.
+//   otherwise, once recovery_delay has passed since derated_tick, authority_scale is
+//     multiplied by recovery_rate per elapsed tick, up to 1.
+// Returns true if it derated on this tick (Status::LimitedAuthority).
+bool update_authority(const AgentView& agent, AgentMemory& memory, const Config& config,
+                      Tick tick, std::uint32_t elapsed_ticks, double dt);
+
+// Planning limits for this tick. With s = Ability::authority * memory.authority_scale:
+//   speed_cap         = Safety::speed_fraction * max_speed * s
+//   acceleration      = Safety::acceleration_fraction * max_acceleration * s
+//   contingency_brake = Safety::contingency_brake_fraction * max_braking * s, and no more
+//                       than v^2 / (2 * stopping_distance) when the pilot reported a stopping
+//                       distance for the present speed v relative to the rest velocity
+//   arrival_brake     = Safety::arrival_brake_fraction * (contingency_brake /
+//                       contingency_brake_fraction)
+//   latency_ticks     = ceil((command_latency + snapshot_age) / dt)   (validated <= max)
+//   response_delay    = Ability::response_time
+Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Config& config,
+                         double dt, double snapshot_age, Vec3 velocity_relative_to_rest);
+
+// Largest attainable acceleration along unit `direction`, before the Config fraction.
+// With h = unit(velocity relative to rest), c = direction . h, A = max_acceleration and
+// B = max_braking, both times `scale`:
+//   c >= 0 or h is zero:  A
+//   c < 0:                1 / sqrt((c / B)^2 + (1 - c^2) / A^2)
+// and, with Ability::has_axis_limits, no more than the distance along `direction` to the
+// faces of the body-axis box (direction taken into body axes with the snapshot orientation),
+// also times `scale`.
+double attainable_acceleration(const Agent& agent, double scale, Vec3 direction, Vec3 heading);
+
+// `acceleration` shortened, never turned, to Safety::acceleration_fraction times what is
+// attainable along it.
+Vec3 clamp_acceleration(const Agent& agent, const Planning& planning, const Config& config,
+                        Vec3 acceleration, Vec3 heading);
+
+// `acceleration` with as much removed as is needed for |velocity + acceleration * dt -
+// rest_velocity| <= speed_cap: the component that raises the relative speed is scaled back.
+// A velocity already above the cap may only keep or lower its relative speed.
+Vec3 limit_speed(Vec3 acceleration, Vec3 velocity, Vec3 rest_velocity, double speed_cap,
+                 double dt);
+
+}  // namespace flightweave::detail

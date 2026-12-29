@@ -1,0 +1,250 @@
+// Everything the host supplies for one coordinated decision.
+//
+// One snapshot holds ALL groups and all traffic of an interaction region, sampled at one
+// instant. Positions are metres and velocities metres per second in one non-rotating
+// reference frame, which may translate with the fleet. Orientations are unit quaternions
+// (w, x, y, z; active; right-handed; body axes to reference axes) and angular velocities are
+// rad/s in reference axes. The library reads the snapshot and never keeps a pointer into it.
+//
+// Array order never matters: results depend on ids only.
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "flightweave/math.h"
+#include "flightweave/style.h"
+#include "flightweave/types.h"
+
+namespace flightweave {
+
+struct Clock {
+    // Coordination tick of this snapshot. Must be greater than Memory::tick unless the
+    // Memory is fresh. Ticks may be skipped; the time that passed is (tick difference) * dt.
+    Tick tick = 0;
+    // s, > 0. The fixed coordination period (0.05 in the fixtures). Must equal Memory::dt
+    // unless the Memory is fresh.
+    double dt = 0;
+    // Seed of the persistent variation and of every tie-break direction. Must equal
+    // Memory::seed unless the Memory is fresh.
+    std::uint64_t seed = 0;
+    // Identifies the reference frame. Change it whenever the origin or the frame velocity
+    // is rebased, and call rebase() on the Memory with the same revision; a mismatch is
+    // rejected (Problem::FrameMismatch) so frames are never mixed silently.
+    std::uint32_t frame_revision = 0;
+    // s, >= 0. How old the snapshot is when step() is called. It is planned as extra command
+    // latency for every agent. Above Config::safety.max_snapshot_age the tick is rejected.
+    double snapshot_age = 0;
+};
+
+// A conservative motion envelope. It needs nothing from jetselect; hosts that have it can
+// fill the limits from jetselect::analyze() and the feedback from estimate_stop().
+// Every limit must be attainable for real: the library plans inside these numbers (by the
+// fractions in Config::safety) and never invents authority beyond them.
+struct Ability {
+    // m/s, > 0. Speed cap relative to the agent's rest velocity (its group frame; zero for a
+    // fixed destination).
+    double max_speed = 0;
+    // m/s^2, > 0. Attainable in any direction that does not oppose the velocity relative to
+    // the rest velocity.
+    double max_acceleration = 0;
+    // m/s^2, > 0. Attainable against that velocity. Directions in between are limited by the
+    // ellipse through both values.
+    double max_braking = 0;
+    // Optional direction-dependent limits: an axis-aligned box in body axes, in m/s^2, as
+    // magnitudes along +X, +Y, +Z and -X, -Y, -Z. When set, a request is limited by the box
+    // (at the snapshot orientation) as well as by the two values above. All six must be > 0.
+    bool has_axis_limits = false;
+    Vec3 axis_positive{};
+    Vec3 axis_negative{};
+    // s, >= 0. Turn response: how long the pilot takes to swing its thrust to a new demand.
+    // Planned as a delay before the braking of every contingency.
+    double response_time = 0;
+    // s, >= 0. Wake-up latency from issuing an order to thrust changing. Planned in whole
+    // coordination ticks, rounded up together with Clock::snapshot_age; at most
+    // max_latency_ticks.
+    double command_latency = 0;
+    // [0, 1]. Degraded performance reported by the host; scales all three limits. 0 means
+    // control is lost for now: the agent gets OrderKind::None and is treated as traffic that
+    // does not yield, exactly like FlightState::Uncontrolled.
+    double authority = 1.0;
+};
+
+// What the pilot reported about the previous order. All of it is optional.
+enum class PilotStatus : std::uint8_t {
+    Unknown,    // nothing reported
+    Tracking,   // following the order within its limits
+    Saturated,  // thrusters at their limits; the order is not being met
+    Arrived,    // a Hold is inside its tolerances
+    NoControl,  // the pilot is not flying this body right now
+};
+
+struct Feedback {
+    PilotStatus status = PilotStatus::Unknown;
+    // m/s^2, reference axes. Achieved acceleration averaged over the last coordination period.
+    bool has_achieved_acceleration = false;
+    Vec3 achieved_acceleration{};
+    // m, >= 0. Distance needed to null the velocity relative to the rest velocity, as measured
+    // or estimated by the pilot (jetselect::estimate_stop). When it shows less braking than
+    // Ability::max_braking promises, the library plans with the lower value.
+    bool has_stopping_distance = false;
+    double stopping_distance = 0;
+};
+
+enum class FlightState : std::uint8_t {
+    // Independently piloted. Receives guidance.
+    Active,
+    // Moving, but not ours to steer right now: busy, unavailable, tumbling, or flown by
+    // someone else. No order. It is traffic that never yields, predicted at constant velocity.
+    Uncontrolled,
+    // Parked, locked or otherwise part of another body. No order, and not traffic: its
+    // geometry must be covered by its owner's Contact proxy. Release B uses this state for
+    // locked drones.
+    Excluded,
+};
+
+struct Agent {
+    Id id = no_id;     // persistent; unique among agents
+    Id group = no_id;  // no_id: ungrouped. An id that is not in Snapshot::groups gives
+                       // Status::MissingTarget for this agent, not a rejected tick.
+    FlightState state = FlightState::Active;
+
+    Vec3 position{};          // m, body origin
+    Vec3 velocity{};          // m/s, body origin
+    Quat orientation{};       // unit; body axes to reference axes
+    Vec3 angular_velocity{};  // rad/s, reference axes
+
+    // Collision geometry, centred on the body origin.
+    Proxy proxy{};
+    // m, body axes. The point that is guided to the slot, e.g. a shoe. Guidance moves the
+    // body so that position + R * control_point reaches the target; attitude is the pilot's.
+    Vec3 control_point{};
+
+    Ability ability{};
+    // m, >= 0. Preferred centre spacing; 0 uses the group's Style::spacing.
+    double spacing = 0;
+    // Right of way among cooperating agents: the higher value decides first and is given way
+    // to. Equal values tie-break by id, lower first.
+    std::int32_t priority = 0;
+
+    // Slot or berth: m, offset from the group frame origin, in the frame's axes. Without a
+    // slot a member keeps the offset it had when it joined (see Group).
+    bool has_slot = false;
+    Vec3 slot{};
+    // Fixed destination in the reference frame for an agent WITHOUT a group: m. An ungrouped
+    // Active agent with no destination coasts under protection (Reason::NoGoal).
+    bool has_destination = false;
+    Vec3 destination{};
+
+    Feedback feedback{};
+};
+
+// Where a group is going: a destination, a leader or a moving home.
+//
+// Either a track given here, or the body of an agent or contact in this snapshot (anchor).
+// With an anchor the pose fields below are ignored and the anchor's own state is used; if the
+// anchor is not in the snapshot the group has no target (Status::MissingTarget). A track
+// with valid == false means "I have no track right now" and is handled the same way.
+// A target is NEVER replaced by the origin of the reference frame.
+struct Frame {
+    Entity anchor_kind = Entity::None;  // None, Agent or Contact
+    Id anchor = no_id;
+
+    bool valid = true;
+    Vec3 position{};          // m, frame origin
+    Vec3 velocity{};          // m/s; also the rest velocity of the group's members
+    Vec3 acceleration{};      // m/s^2, feedforward; zero if unknown
+    Quat orientation{};       // unit; frame axes to reference axes
+    Vec3 angular_velocity{};  // rad/s, reference axes
+    // s, >= 0. Age of this track at the snapshot instant. It is advanced by this much at
+    // constant velocity and acceleration. Older than Config::routing.max_target_age the
+    // target is stale (Status::StaleTarget) and members coast under protection.
+    double age = 0;
+};
+
+// One point of a host-supplied route, in the reference frame. Members fly the waypoints in
+// order, then to their slots. The straight run TO this waypoint is a corridor of this radius.
+struct Waypoint {
+    Vec3 position{};                     // m
+    double corridor_radius = infinity;   // m, > 0; infinity: no corridor
+    double speed_cap = infinity;         // m/s, > 0, on the run to this waypoint
+};
+
+enum class GroupMode : std::uint8_t {
+    // Loose: slots, if any, are berths that matter at the end; the flock terms of Style act
+    // on the way. A member without a slot keeps its offset from the group centroid.
+    School,
+    // Every member tracks its slot in the moving, rotating frame all the time.
+    Formation,
+    // Loose shell around the frame origin: a member without a slot holds its own bearing at
+    // distance `standoff`.
+    Escort,
+};
+
+// When a member counts as arrived, and the group as ready.
+struct ArrivalPolicy {
+    double position_tolerance = 0.5;  // m, > 0; guided point to slot
+    double speed_tolerance = 0.10;    // m/s, > 0; relative to the slot
+    double hold_time = 2.0;           // s, >= 0; continuously inside both
+};
+
+struct Group {
+    Id id = no_id;  // persistent; unique among groups
+    GroupMode mode = GroupMode::School;
+    Frame frame{};
+    // Route: Snapshot::waypoints[first_waypoint, first_waypoint + waypoint_count).
+    std::uint32_t first_waypoint = 0;
+    std::uint32_t waypoint_count = 0;
+    double standoff = 0;  // m, >= 0; Escort shell radius
+    Style style = Style::loose();
+    ArrivalPolicy arrival{};
+    // Bump when the group is given a new destination or leader. Members then start a new leg:
+    // route position, progress and arrival latches reset; passing sides, authority and the
+    // committed plan are kept, so motion stays continuous. A target that merely moves does
+    // not need a bump.
+    std::uint32_t revision = 0;
+};
+
+enum class ContactKind : std::uint8_t {
+    // A body whose motion is certain: it keeps `velocity` exactly (usually zero). Checked
+    // without a time limit, and routed around when it stands still relative to a group.
+    Obstacle,
+    // A mover that is not ours: player, capital ship, debris. A timestamped constant-velocity
+    // assumption that widens with time by the two uncertainty values below.
+    Traffic,
+};
+
+// Anything that is not an agent: obstacles, player traffic, capital ships, bodies with
+// attached drones. A contact never cooperates and is never assumed to yield; agents take the
+// whole responsibility for staying clear of it.
+struct Contact {
+    Id id = no_id;  // persistent; unique among contacts
+    ContactKind kind = ContactKind::Obstacle;
+
+    Vec3 position{};          // m, body origin
+    Vec3 velocity{};          // m/s
+    Quat orientation{};       // unit
+    Vec3 angular_velocity{};  // rad/s, reference axes; only used for compound proxies
+
+    Proxy proxy{};
+    double margin = 0;  // m, >= 0. Extra surface clearance for this contact.
+    // s, >= 0. Age of the track at the snapshot instant; advanced at constant velocity.
+    double age = 0;
+    // Traffic only. The keep-out radius grows by velocity_uncertainty * t (m/s, >= 0) and by
+    // acceleration_bound * t^2 / 2 (m/s^2, >= 0) over prediction time t, age included. This
+    // is the allowance for turns and missed updates.
+    double velocity_uncertainty = 0;
+    double acceleration_bound = 0;
+};
+
+struct Snapshot {
+    Clock clock{};
+    std::span<const Agent> agents;              // every agent of every group, any order
+    std::span<const Group> groups;
+    std::span<const Contact> contacts;
+    std::span<const ProxySphere> proxy_spheres;  // compound proxies
+    std::span<const Waypoint> waypoints;         // routes
+    // Release B adds sockets here (not implemented in release A).
+};
+
+}  // namespace flightweave

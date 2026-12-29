@@ -1,0 +1,89 @@
+// What step() reports beside the orders: the tick result, one report per group, and the
+// membership events of the tick.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "flightweave/math.h"
+#include "flightweave/status.h"
+#include "flightweave/types.h"
+
+namespace flightweave {
+
+// Returned by step(). Small and trivially copyable; the per-group and per-event detail is
+// read from the Workspace.
+struct Result {
+    TickStatus status = TickStatus::InvalidInput;
+    bool committed = false;  // == flightweave::committed(status)
+    Tick tick = 0;           // Clock::tick of the snapshot
+
+    // --- Rejected ticks. The first problem in canonical order (clock, config, memory,
+    // capacity, then agents, groups and contacts by ascending id), what it is about, and how
+    // many problems there are in all. validate() lists them.
+    Problem problem = Problem::None;
+    Entity offending_kind = Entity::None;
+    Id offending_id = no_id;       // for Waypoint and ProxySphere, the array index
+    std::uint32_t problem_count = 0;
+    // What would have sufficed, filled on every call: a Workspace bound for `required`
+    // (required_workspace_bytes of storage) and required_output Guidance slots.
+    Limits required{};
+    std::size_t required_workspace_bytes = 0;
+    std::uint32_t required_output = 0;
+
+    // --- Committed ticks.
+    std::uint32_t guidance_count = 0;  // orders written: one per agent in the snapshot
+    std::uint32_t group_count = 0;     // Workspace::group_reports().size()
+    std::uint32_t event_count = 0;     // Workspace::events().size()
+    Status worst = Status::Valid;      // most severe per-agent status
+    std::uint32_t guided = 0;          // agents that received an order other than None
+    std::uint32_t waiting = 0;         // by status, among guided agents
+    std::uint32_t limited = 0;
+    std::uint32_t without_target = 0;  // StaleTarget or MissingTarget
+    std::uint32_t blocked = 0;
+    std::uint32_t conflicts = 0;       // UnavoidableConflict
+    // Passing-side entries replaced because an agent's table was full. A preference was
+    // forgotten, nothing else: every neighbour is always checked.
+    std::uint32_t side_evictions = 0;
+    // Cost counters for the benchmark report.
+    std::uint32_t candidates_evaluated = 0;
+    std::uint32_t pair_checks = 0;  // swept pair comparisons
+};
+
+struct GroupReport {
+    Id id = no_id;
+    std::uint32_t members = 0;    // agents naming this group, every flight state
+    std::uint32_t guided = 0;     // of those, the ones that received an order
+    std::uint32_t arrived = 0;    // guided members inside the ArrivalPolicy for its hold_time
+    std::uint32_t waiting = 0;
+    std::uint32_t blocked = 0;
+    std::uint32_t conflicts = 0;
+    // Every guided member has arrived. False for a group with no guided member.
+    bool ready = false;
+    bool target_missing = false;
+    bool target_stale = false;
+    // A member is Blocked by something on the route or in the corridor.
+    bool corridor_blocked = false;
+    // The local detour cannot solve it: it leaves the corridor, chains past
+    // Config::routing.max_detour_passes, the goal is inside a keep-out, or members stay
+    // Blocked. The host must supply a new route or target.
+    bool needs_new_route = false;
+    Entity blocking_kind = Entity::None;  // what blocks, for either flag above
+    Id blocking_id = no_id;
+    double progress = 0;   // 0..1: 1 - mean remaining distance / mean leg length
+    double remaining = 0;  // m, mean distance of guided members to their slots
+    double spread = 0;     // m, largest distance of a member from the members' centroid
+    std::uint32_t waypoint_index = 0;  // route position of the least advanced guided member
+    std::uint32_t unmatched = 0;       // RESERVED for release B; always 0 in release A
+};
+
+struct Event {
+    EventKind kind = EventKind::Appeared;
+    Id agent = no_id;
+    Id from_group = no_id;
+    Id to_group = no_id;
+
+    constexpr bool operator==(const Event&) const = default;
+};
+
+}  // namespace flightweave

@@ -1,0 +1,99 @@
+// Internal. Predicted motions as piecewise constant acceleration.
+//
+// Two kinds of path are built for every candidate manoeuvre of every agent:
+//
+//   contingency   what the body does if no further order ever arrives. This is exactly the
+//                 reference motion of the order (pilot.h) with its expiry branch:
+//                   [orders in flight, one coordination period each]
+//                   [the candidate's acceleration for dt]
+//                   [hold the velocity reached until the order expires, plus response delay]
+//                   [brake straight to the rest velocity at the contingency brake]
+//                   [rest velocity for ever]
+//   intent        what it does if it carries on as it means to:
+//                   [orders in flight] [the candidate's acceleration for dt]
+//                   [straight to the intent velocity at the ramp acceleration] [hold it]
+//
+// A path is exact for an acceleration-limited point mass; the reference host reproduces it
+// to rounding. Nothing is smoothed or clamped after a path has been checked.
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "flightweave/settings.h"
+#include "model.h"
+
+namespace flightweave::detail {
+
+// Position and velocity on `path` at time t >= 0.
+PathState state_at(const Path& path, double t);
+
+// Keep-out radius of `path` at time t: radius + growth * t + growth2 * t^2 / 2.
+double radius_at(const Path& path, double t);
+
+// A body that keeps its velocity (contacts, uncontrolled agents). `radius` should already
+// hold any growth accrued before t = 0.
+Path constant_velocity_path(Vec3 position, Vec3 velocity, double radius, double growth,
+                            double growth2);
+
+// Appends a segment; zero-length segments are skipped. Returns false (and leaves the path
+// unchanged) if it is full, which the fixed layouts above never cause.
+bool append(Path& path, double duration, Vec3 acceleration);
+
+// The acceleration that takes `velocity` straight toward `target` at `rate` for one period
+// `dt`, without passing it: -rate * unit(velocity - target), or (target - velocity) / dt if
+// that is smaller. Zero if they are equal.
+Vec3 approach_acceleration(Vec3 velocity, Vec3 target, double rate, double dt);
+
+// Where a plan starts: the body now, and what is already on its way.
+struct PlanStart {
+    Vec3 position{};                // m, body origin at the decision instant
+    Vec3 velocity{};                // m/s
+    std::span<const Vec3> in_flight;  // m/s^2, one per latency tick, in order of taking effect
+    double dt = 0;                  // s
+    double radius = 0;              // m
+};
+
+// State at the end of the in-flight segments: where the candidate's own commit begins.
+// Guidance::velocity is this velocity.
+PathState commit_start(const PlanStart& start);
+
+// The contingency of a candidate. `hold_time` (>= 0) is the time between the end of the
+// commit and the start of braking: order_grace_ticks * dt + response delay for an ordinary
+// candidate, 0 for one that is itself braking (a Stop order has no hold).
+// The brake segment runs straight from the velocity reached to `rest_velocity` at `brake`
+// and lasts |difference| / brake.
+Path contingency_path(const PlanStart& start, Vec3 acceleration, double hold_time,
+                      Vec3 rest_velocity, double brake);
+
+// The intent of a candidate: after the commit, straight to `intent_velocity` at
+// `ramp_acceleration` (> 0), then hold it.
+Path intent_path(const PlanStart& start, Vec3 acceleration, Vec3 intent_velocity,
+                 double ramp_acceleration);
+
+// The contingency of an agent that keeps station: it rides its target point (body origin at
+// target position - arm, at the target's velocity) until `hold_time`, then brakes to
+// `rest_velocity`. Its radius is the proxy radius plus `allowance`.
+Path hold_path(const AgentView& agent, double allowance, double hold_time, Vec3 rest_velocity,
+               double brake);
+
+// What is left, at tick `tick`, of the plan an agent committed earlier (AgentMemory), built
+// from its REALISED position and velocity:
+//   schedule entries not yet finished, each for its remaining time
+//   hold until (brake_tick - tick) * dt + response_delay from now (not below 0); a plan that
+//     was a Stop order has no hold
+//   brake to memory.rest_velocity at memory.fallback_brake
+// With OrderKind::Hold it is hold_path with memory.hold_allowance and that hold time.
+// Without a plan (fresh Memory, newly appeared agent) it is "brake now": straight to
+// agent.rest_velocity at planning.contingency_brake.
+// An unguided body gets constant_velocity_path with Safety::uncontrolled_uncertainty.
+Path remainder_path(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
+                    const Config& config);
+
+// What is left of the intent it announced: straight from the realised velocity to
+// memory.intent_velocity at planning.acceleration, then hold. Without a plan, and for
+// unguided bodies, the same path as remainder_path.
+Path remainder_intent(const AgentView& agent, const AgentMemory& memory, Tick tick, double dt,
+                      const Config& config);
+
+}  // namespace flightweave::detail

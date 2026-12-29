@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "description": "Loom simulation proxy. SI, right-handed, +Y forward, +Z toward load. Nozzle axes give force on body. Aligned mount frames. Constant mass for the test.",
+  "drone": {
+    "mass_kg": 4500,
+    "dimensions_m": [
+      3.804,
+      4.016,
+      3.054
+    ],
+    "com_m": [
+      0,
+      0,
+      0.12
+    ],
+    "inertia_diagonal_kg_m2": [
+      9545.6895,
+      8923.9995,
+      11474.502
+    ],
+    "shoe_locked_m": [
+      0,
+      0,
+      1.67
+    ],
+    "outlets": [
+      {
+        "id": "Trim_01",
+        "role": "trim",
+        "position_m": [
+          -1.39,
+          -1.75,
+          0.21
+        ],
+        "force_axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "max_N": 29500,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_02",
+        "role": "trim",
+        "position_m": [
+          -1.38,
+          1.471,
+          0.21
+        ],
+        "force_axis": [
+          -0.0,
+          -1.0,
+          -0.0
+        ],
+        "max_N": 20800,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_03",
+        "role": "trim",
+        "position_m": [
+          0.89,
+          -1.18,
+          -0.95
+        ],
+        "force_axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "max_N": 12000,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_04",
+        "role": "trim",
+        "position_m": [
+          -0.94,
+          -1.18,
+          -0.69
+        ],
+        "force_axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "max_N": 12000,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_05",
+        "role": "trim",
+        "position_m": [
+          -1.918,
+          -1.04,
+          0.21
+        ],
+        "force_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "max_N": 16900,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_06",
+        "role": "trim",
+        "position_m": [
+          -1.11,
+          -0.94,
+          1.235
+        ],
+        "force_axis": [
+          -0.0,
+          -0.0,
+          -1.0
+        ],
+        "max_N": 14200,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_07",
+        "role": "trim",
+        "position_m": [
+          -1.918,
+          1.04,
+          0.21
+        ],
+        "force_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "max_N": 16900,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_08",
+        "role": "trim",
+        "position_m": [
+          -1.11,
+          0.94,
+          1.235
+        ],
+        "force_axis": [
+          -0.0,
+          -0.0,
+          -1.0
+        ],
+        "max_N": 14200,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_09",
+        "role": "trim",
+        "position_m": [
+          1.39,
+          -1.75,
+          0.21
+        ],
+        "force_axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "max_N": 29500,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_10",
+        "role": "trim",
+        "position_m": [
+          1.38,
+          1.471,
+          0.21
+        ],
+        "force_axis": [
+          -0.0,
+          -1.0,
+          -0.0
+        ],
+        "max_N": 20800,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_11",
+        "role": "trim",
+        "position_m": [
+          0.89,
+          1.18,
+          -0.95
+        ],
+        "force_axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "max_N": 12000,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_12",
+        "role": "trim",
+        "position_m": [
+          -0.94,
+          1.18,
+          -0.69
+        ],
+        "force_axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "max_N": 12000,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_13",
+        "role": "trim",
+        "position_m": [
+          1.918,
+          -1.04,
+          0.21
+        ],
+        "force_axis": [
+          -1.0,
+          -0.0,
+          -0.0
+        ],
+        "max_N": 16900,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_14",
+        "role": "trim",
+        "position_m": [
+          1.11,
+          -0.94,
+          1.235
+        ],
+        "force_axis": [
+          -0.0,
+          -0.0,
+          -1.0
+        ],
+        "max_N": 14200,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_15",
+        "role": "trim",
+        "position_m": [
+          1.918,
+          1.04,
+          0.21
+        ],
+        "force_axis": [
+          -1.0,
+          -0.0,
+          -0.0
+        ],
+        "max_N": 16900,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Trim_16",
+        "role": "trim",
+        "position_m": [
+          1.11,
+          0.94,
+          1.235
+        ],
+        "force_axis": [
+          -0.0,
+          -0.0,
+          -1.0
+        ],
+        "max_N": 14200,
+        "exhaust_velocity_mps": 4200
+      },
+      {
+        "id": "Main_01",
+        "role": "main",
+        "position_m": [
+          0,
+          0,
+          -1.72
+        ],
+        "force_axis": [
+          0,
+          0,
+          1
+        ],
+        "max_N": 120000,
+        "exhaust_velocity_mps": 82000
+      }
+    ]
+  },
+  "cassette": {
+    "mass_kg": 75000,
+    "dimensions_m": [
+      14,
+      24,
+      11.3
+    ],
+    "com_m": [
+      0,
+      0,
+      0
+    ],
+    "inertia_diagonal_kg_m2": [
+      4398062.5,
+      2023062.5,
+      4825000.0
+    ],
+    "installed_units": [
+      {
+        "drone_id": 101,
+        "root_m": [
+          -5,
+          5.55,
+          -7.32
+        ],
+        "q_wxyz": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "drone_id": 102,
+        "root_m": [
+          5,
+          5.55,
+          -7.32
+        ],
+        "q_wxyz": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "drone_id": 103,
+        "root_m": [
+          -5,
+          -5.55,
+          -7.32
+        ],
+        "q_wxyz": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "drone_id": 104,
+        "root_m": [
+          5,
+          -5.55,
+          -7.32
+        ],
+        "q_wxyz": [
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "mass_kg": 93000,
+    "com_m": [
+      0,
+      0,
+      -1.3935483870967742
+    ],
+    "inertia_diagonal_kg_m2": [
+      5743206.387032,
+      3261274.627032,
+      5875343.008
+    ],
+    "inertia_off_diagonal_kg_m2": [
+      0,
+      0,
+      0
+    ],
+    "main_count": 4,
+    "positive_Z_N": 480000,
+    "negative_Z_N": 0,
+    "absolute_X_N": 0,
+    "absolute_Y_N": 0,
+    "absolute_yaw_torque_Nm": 0
+  }
+}

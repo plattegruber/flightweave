@@ -1,0 +1,440 @@
+{
+  "version": 1,
+  "seed": 47031,
+  "physics_hz": 60,
+  "coordination_hz": 20,
+  "max_duration_s": 90,
+  "frame": "SI, right-handed, +Y travel. Sphere centers at body origin. Identity orientation and zero initial linear and angular velocity.",
+  "group": 1,
+  "limits": {
+    "radius_m": 3.3,
+    "min_surface_gap_m": 1,
+    "max_speed_mps": 14,
+    "max_acceleration_mps2": 2,
+    "max_braking_mps2": 2
+  },
+  "agents": [
+    {
+      "id": 101,
+      "start_m": [
+        -12,
+        -24,
+        -6
+      ],
+      "finish_m": [
+        -12,
+        476,
+        -6
+      ]
+    },
+    {
+      "id": 102,
+      "start_m": [
+        -12,
+        -24,
+        6
+      ],
+      "finish_m": [
+        -12,
+        476,
+        6
+      ]
+    },
+    {
+      "id": 103,
+      "start_m": [
+        0,
+        -24,
+        -6
+      ],
+      "finish_m": [
+        0,
+        476,
+        -6
+      ]
+    },
+    {
+      "id": 104,
+      "start_m": [
+        0,
+        -24,
+        6
+      ],
+      "finish_m": [
+        0,
+        476,
+        6
+      ]
+    },
+    {
+      "id": 105,
+      "start_m": [
+        12,
+        -24,
+        -6
+      ],
+      "finish_m": [
+        12,
+        476,
+        -6
+      ]
+    },
+    {
+      "id": 106,
+      "start_m": [
+        12,
+        -24,
+        6
+      ],
+      "finish_m": [
+        12,
+        476,
+        6
+      ]
+    },
+    {
+      "id": 107,
+      "start_m": [
+        -12,
+        -12,
+        -6
+      ],
+      "finish_m": [
+        -12,
+        488,
+        -6
+      ]
+    },
+    {
+      "id": 108,
+      "start_m": [
+        -12,
+        -12,
+        6
+      ],
+      "finish_m": [
+        -12,
+        488,
+        6
+      ]
+    },
+    {
+      "id": 109,
+      "start_m": [
+        0,
+        -12,
+        -6
+      ],
+      "finish_m": [
+        0,
+        488,
+        -6
+      ]
+    },
+    {
+      "id": 110,
+      "start_m": [
+        0,
+        -12,
+        6
+      ],
+      "finish_m": [
+        0,
+        488,
+        6
+      ]
+    },
+    {
+      "id": 111,
+      "start_m": [
+        12,
+        -12,
+        -6
+      ],
+      "finish_m": [
+        12,
+        488,
+        -6
+      ]
+    },
+    {
+      "id": 112,
+      "start_m": [
+        12,
+        -12,
+        6
+      ],
+      "finish_m": [
+        12,
+        488,
+        6
+      ]
+    },
+    {
+      "id": 113,
+      "start_m": [
+        -12,
+        0,
+        -6
+      ],
+      "finish_m": [
+        -12,
+        500,
+        -6
+      ]
+    },
+    {
+      "id": 114,
+      "start_m": [
+        -12,
+        0,
+        6
+      ],
+      "finish_m": [
+        -12,
+        500,
+        6
+      ]
+    },
+    {
+      "id": 115,
+      "start_m": [
+        0,
+        0,
+        -6
+      ],
+      "finish_m": [
+        0,
+        500,
+        -6
+      ]
+    },
+    {
+      "id": 116,
+      "start_m": [
+        0,
+        0,
+        6
+      ],
+      "finish_m": [
+        0,
+        500,
+        6
+      ]
+    },
+    {
+      "id": 117,
+      "start_m": [
+        12,
+        0,
+        -6
+      ],
+      "finish_m": [
+        12,
+        500,
+        -6
+      ]
+    },
+    {
+      "id": 118,
+      "start_m": [
+        12,
+        0,
+        6
+      ],
+      "finish_m": [
+        12,
+        500,
+        6
+      ]
+    },
+    {
+      "id": 119,
+      "start_m": [
+        -12,
+        12,
+        -6
+      ],
+      "finish_m": [
+        -12,
+        512,
+        -6
+      ]
+    },
+    {
+      "id": 120,
+      "start_m": [
+        -12,
+        12,
+        6
+      ],
+      "finish_m": [
+        -12,
+        512,
+        6
+      ]
+    },
+    {
+      "id": 121,
+      "start_m": [
+        0,
+        12,
+        -6
+      ],
+      "finish_m": [
+        0,
+        512,
+        -6
+      ]
+    },
+    {
+      "id": 122,
+      "start_m": [
+        0,
+        12,
+        6
+      ],
+      "finish_m": [
+        0,
+        512,
+        6
+      ]
+    },
+    {
+      "id": 123,
+      "start_m": [
+        12,
+        12,
+        -6
+      ],
+      "finish_m": [
+        12,
+        512,
+        -6
+      ]
+    },
+    {
+      "id": 124,
+      "start_m": [
+        12,
+        12,
+        6
+      ],
+      "finish_m": [
+        12,
+        512,
+        6
+      ]
+    },
+    {
+      "id": 125,
+      "start_m": [
+        -12,
+        24,
+        -6
+      ],
+      "finish_m": [
+        -12,
+        524,
+        -6
+      ]
+    },
+    {
+      "id": 126,
+      "start_m": [
+        -12,
+        24,
+        6
+      ],
+      "finish_m": [
+        -12,
+        524,
+        6
+      ]
+    },
+    {
+      "id": 127,
+      "start_m": [
+        0,
+        24,
+        -6
+      ],
+      "finish_m": [
+        0,
+        524,
+        -6
+      ]
+    },
+    {
+      "id": 128,
+      "start_m": [
+        0,
+        24,
+        6
+      ],
+      "finish_m": [
+        0,
+        524,
+        6
+      ]
+    },
+    {
+      "id": 129,
+      "start_m": [
+        12,
+        24,
+        -6
+      ],
+      "finish_m": [
+        12,
+        524,
+        -6
+      ]
+    },
+    {
+      "id": 130,
+      "start_m": [
+        12,
+        24,
+        6
+      ],
+      "finish_m": [
+        12,
+        524,
+        6
+      ]
+    }
+  ],
+  "static_obstacles": [
+    {
+      "id": 901,
+      "center_m": [
+        0,
+        250,
+        0
+      ],
+      "radius_m": 42
+    }
+  ],
+  "optional_crossing": {
+    "id": 902,
+    "appears_s": 22,
+    "position_at_appearance_m": [
+      -80,
+      370,
+      0
+    ],
+    "velocity_mps": [
+      10,
+      0,
+      0
+    ],
+    "radius_m": 8,
+    "cooperative": false
+  },
+  "finish": {
+    "position_tolerance_m": 1,
+    "speed_tolerance_mps": 0.15,
+    "hold_s": 2
+  }
+}

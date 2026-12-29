@@ -1,0 +1,120 @@
+// Internal. Choosing: every candidate is predicted twice and ranked by what the predictions
+// show, safety first, style last.
+//
+// THE INVARIANT. Every guided agent always holds a certified contingency: a path it can fly
+// with no further orders (commit, hold, brake to its rest velocity) that keeps the required
+// gap from every obstacle at rest in its frame and from the contingency of every cooperating
+// agent with the same rest velocity, for all time. Agents decide one after another in
+// decision order; each sees the new contingency of those before it and the remaining old one
+// of those after it, and may only commit a contingency that clears them all. Candidate
+// `keep`, the remainder of its own last contingency, cleared all of those at the last tick
+// and still does, so the set of contingencies stays mutually clear by induction, whatever
+// anyone chooses. No agent's safety ever depends on another agent giving way.
+//
+// The induction needs: every cooperating agent in one snapshot; pilots that follow the
+// reference motion within Safety::tracking_tolerance and brake on expiry; truthful Ability;
+// obstacles that keep their velocity. When one of these fails the agent lands in tier 4 and
+// says so. Against traffic there can be no such invariant, only prediction (checks F and N).
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+#include "candidates.h"
+#include "model.h"
+#include "sweep.h"
+
+namespace flightweave::detail {
+
+// Surface gap agent `agent` must keep from `other`:
+//   Safety::min_surface_gap + Contact::margin (contacts)
+//   + Safety::tracking_tolerance for each guided agent in the pair.
+// Hold allowances and uncertainty growth are in the paths' radii, not here.
+double required_gap(const World& world, std::uint32_t agent, BodyRef other);
+
+// This agent's share of the comfort gap against `other`, 0..1:
+//   contact, unguided agent, holding agent:  1
+//   guided agent:  w_i / (w_i + w_j),  w = planning acceleration * priority_ratio^(-priority),
+//                  the exponent taken relative to the other and limited to +-8 steps
+// so the weaker agent deviates less and the lower priority more.
+double responsibility(const World& world, std::uint32_t agent, BodyRef other);
+
+// How far ahead the intents of a pair are compared:
+//   tau = anticipation_min + c / (2 * eta * a_pair), at most anticipation_max
+// with c the present closing speed (>= 0), eta = anticipation_brake_fraction and
+// a_pair = min(a_i / s_i, a_j / s_j) over the parties that can dodge (s = responsibility).
+double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
+                         double closing_speed);
+
+// Lists every other body for agent `agent` into `out` (agents in ascending id, then contacts
+// in ascending id; out.size() >= agents + contacts) and returns how many. For each it sets the
+// gaps, anticipation, share, the check it falls under and the passing side (latched through
+// sides.h when the linear closest approach inside the anticipation time is nearer than the
+// comfort gap; `evictions` counts replaced entries).
+//
+//   invariant = other is a guided agent whose rest velocity equals this agent's exactly, or
+//               an Obstacle within static_speed_tolerance of it        -> horizon infinity
+//   otherwise                                                           -> horizon =
+//               min(max_horizon, later rest time of the two paths + traffic_dwell)
+//
+// Culling. A body may be marked check_contingency = false / check_intent = false only when
+// that provably cannot change any candidate's tier, cost or limiter:
+//   contingency  sweep of the zero-acceleration contingency against the other's path shows
+//                a gap above required_gap + D, where D bounds how far any candidate's
+//                contingency can stray from that one:
+//                  D = a dt (dt / 2 + T_hold + (s + a dt) / b) + s (dt + T_hold)
+//                (a planning acceleration, b contingency brake, s present speed relative to
+//                rest, T_hold the hold time). Braking straight to rest is a contraction, so a
+//                velocity difference never grows while braking.
+//   intent       sweep of "keep the present velocity" against the other's intent over the
+//                anticipation time shows a gap above comfort_gap + U * tau, where U bounds
+//                how far a candidate's intent velocity can be from the present velocity:
+//                  U = max(|preferred - velocity|, a * intent_time) + nudge * a * intent_time
+// Candidates the bounds do not cover (hold, keep, a rest velocity other than the one the
+// reference contingency brakes to) are swept against every body regardless. Orders and Memory must be identical with culling on or off; the
+// tests compare both.
+std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
+                             const Preference& preference, AgentMemory& memory,
+                             std::span<ActiveBody> out, std::uint32_t& evictions,
+                             bool cull = true);
+
+// Predicts one candidate. `contingency` and `intent` are its two paths.
+//   check I   sweep(contingency, other's contingency) over [0, infinity) for invariant bodies
+//   check F   sweep(contingency, other's contingency or track) over [0, horizon] for the rest
+//   check N   sweep(intent, other's intent) over [0, anticipation]; a holding agent
+//             (intent_exempt) skips cooperating agents here
+// each against required_gap, in that order, bodies in list order. I failing stops the
+// evaluation (tier 4). Otherwise the tier follows model.h, and
+//   cost = base_cost + weight_comfort * sum over bodies of
+//          2 * share * (max(0, comfort_gap - gap_N) / comfort_margin)^2 / (1 + t_N / 2)
+//   wrong_side = for some body with a side, the intent's miss vector at its closest approach
+//                points against the side while the gap is below the comfort gap.
+// The limiter is the body with the smallest (gap - required) over all checks made.
+Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& candidate,
+                    const Path& contingency, const Path& intent,
+                    std::span<const ActiveBody> bodies, std::uint32_t& pair_checks);
+
+// Strict preference of evaluation `a` (candidate index ia) over `b` (index ib):
+//   lower tier; then, within tiers 0..2: wrong_side false before true, then lower cost, costs
+//   within 1e-9 relative (and 1e-12 absolute) counting as equal; within tiers 3..4: larger
+//   violation_gap, then later violation_time, then lower closing_speed; then lower index.
+bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint8_t ib);
+
+// Decides for one agent, in decision order.
+//   1. collect_bodies.
+//   2. generate_candidates toward the target's rest velocity; evaluate `preferred` first to
+//      learn its limiters, then generate the tangent candidates.
+//   3. Evaluate candidates in ascending (base_cost, index), keeping the best. Stop once the
+//      best is tier 0 on the right side and no remaining base_cost is below its cost: cost
+//      never falls below base_cost, so nothing later can win.
+//   4. If the best is tier 3 or 4 and the agent's remembered rest velocity differs from the
+//      target's, repeat 2 and 3 with the remembered one and keep the better result
+//      (Decision::kept_rest_velocity): a group that changed velocity keeps its old certified
+//      contingency until a brake-out to the new velocity is clear.
+//   5. Store the winner's paths in world.contingency / world.intent, mark the agent decided.
+// `scratch` is the body list, at least agents + contacts long.
+Decision select(const World& world, std::uint32_t agent, const Preference& preference,
+                AgentMemory& memory, std::span<ActiveBody> scratch, bool cull = true);
+
+}  // namespace flightweave::detail
