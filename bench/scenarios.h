@@ -22,6 +22,11 @@
 // spheres of radius 14 m stand at (+-30, +-30, 0): the lanes between them are 32 m wide
 // between surfaces, a 3-wide column is 30.6 m across, a 4-wide one 42.6 m. The run ends at
 // 180 s at the latest.
+//
+// `shift` moves the start of both columns back by that many metres and their berths out by as
+// many (each flies 400 m + 2 shift). It is there because the crossing is chaotic: a millimetre
+// changes who is delayed in it and by how much, so one flight per agent count says little
+// about whether a school of that size arrives. Several shifts say more (docs/benchmark.md).
 #pragma once
 
 #include <cstdint>
@@ -33,6 +38,6 @@ namespace fwbench {
 inline constexpr std::uint64_t scene_seed = 20260;
 
 fwhost::Scenario sparse_scene(std::uint32_t agents);
-fwhost::Scenario crowded_scene(std::uint32_t agents);
+fwhost::Scenario crowded_scene(std::uint32_t agents, double shift = 0.0);
 
 }  // namespace fwbench

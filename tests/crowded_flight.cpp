@@ -2,9 +2,10 @@
 // with the swept clearance checker and the acceptance evaluation: every agent must arrive
 // and hold, with the required clearance kept on the realised trajectories.
 //
-// Its own program, registered once per agent count in tests/CMakeLists.txt. The scenes at
-// 86 and 88 agents are the ones in which late members used to strand in front of a school
-// whose berths were already taken (docs/design.md 4.3, "Round taken berths").
+// Its own program, registered in tests/CMakeLists.txt, which also says what one flight of a
+// chaotic scene does and does not show. These are the scenes in which late members used to
+// strand in front of a school whose berths were already taken (docs/design.md 4.3, "Round
+// taken berths", and 4.9, "Stand-off").
 //
 //   crowded_flight N            every agent must arrive
 //   crowded_flight N --honest   an agent that does not arrive must have been told so: its
@@ -13,6 +14,7 @@
 //                               every agent must arrive
 //   crowded_flight N --shuffle  flown a second time with the snapshot arrays shuffled every
 //                               tick: every agent must arrive and the state hashes agree
+//   ... --shift METRES          the scene shifted by that much (bench/scenarios.h)
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -27,13 +29,15 @@
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: crowded_flight AGENTS [--honest | --exchange | --shuffle]\n");
+        std::printf("usage: crowded_flight AGENTS [--honest | --exchange | --shuffle] "
+                    "[--shift METRES]\n");
         return 2;
     }
     const unsigned long agents = std::strtoul(argv[1], nullptr, 10);
     bool honest = false;
     bool exchange = false;
     bool shuffle = false;
+    double shift = 0.0;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--honest") {
@@ -42,6 +46,8 @@ int main(int argc, char** argv) {
             exchange = true;
         } else if (arg == "--shuffle") {
             shuffle = true;
+        } else if (arg == "--shift" && i + 1 < argc) {
+            shift = std::strtod(argv[++i], nullptr);
         } else {
             return 2;
         }
@@ -50,7 +56,8 @@ int main(int argc, char** argv) {
         std::printf("agent count out of range\n");
         return 2;
     }
-    const fwhost::Scenario scenario = fwbench::crowded_scene(static_cast<std::uint32_t>(agents));
+    const fwhost::Scenario scenario =
+            fwbench::crowded_scene(static_cast<std::uint32_t>(agents), shift);
     fwhost::CoreCoordinator coordinator(fwhost::scenario_config(scenario),
                                         fwhost::scenario_limits(scenario));
     fwhost::Simulator simulator(scenario, coordinator);

@@ -80,11 +80,11 @@ Scenario sparse_scene(std::uint32_t agents) {
     return s;
 }
 
-Scenario crowded_scene(std::uint32_t agents) {
+Scenario crowded_scene(std::uint32_t agents, double shift) {
     const double duration = 180.0;
     Scenario s = base("crowded", agents, duration);
     const double pitch = 12.0;
-    const double reach = 200.0;
+    const double reach = 200.0 + shift;
     const std::uint32_t team_a = (agents + 1) / 2;
     const std::uint32_t team_b = agents - team_a;
     const std::uint32_t columns = agents > 128 ? 4 : 3;

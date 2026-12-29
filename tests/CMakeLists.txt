@@ -67,12 +67,23 @@ if(TARGET flightweave_host)
   set_tests_properties(no_allocation.step_school PROPERTIES TIMEOUT 600)
 endif()
 
-# The crowded benchmark scenes, flown and judged (crowded_flight.cpp): every agent arrives and
-# holds, and the swept clearance is kept. 86 and 88 are the counts at which late members
-# used to strand in front of a school whose berths were taken. The larger scenes take longer
-# and carry the label "slow" (ctest -LE slow leaves them out). At 140 a pair still ends in a
-# pocket of the school: there the run must say so (Blocked, host_assist), and the host's
-# remedy, handing the berths on, must bring everyone home.
+# The crowded benchmark scenes, flown and judged (crowded_flight.cpp), the swept clearance kept.
+#
+# Each of these is ONE pinned flight, not a promise for its agent count. The scene is chaotic:
+# moved by a millimetre it is another flight, and of nine counts at eight shifts each some
+# still end with a member shut in between berths that are held (docs/benchmark.md, "Failure
+# found", has the distribution). Hence three kinds of test:
+#   arrives_*   flights in which members used to strand, before the route round taken berths
+#               or (the shifted ones) with it but before the stand-off: all arrive.
+#   honest_*    flights in which members still strand: each must say so (Blocked, host_assist,
+#               the agent in its way), and clearance must hold.
+#   exchange_*  the same flights with the host's remedy, handing berths on: all arrive.
+# If a change to the core moves a flight from one kind to the other, fly the distribution again
+# (crowded_flight N --honest --shift S) before touching the list.
+#
+# The label "slow" marks the scenes of 120 agents and more (up to two minutes each in a Release
+# build; ctest -LE slow leaves them out). The timeouts are for a sanitizer build on a slow
+# machine.
 if(TARGET flightweave_host)
   add_executable(flightweave_crowded_flight crowded_flight.cpp
     ${PROJECT_SOURCE_DIR}/bench/scenarios.cpp)
@@ -81,22 +92,25 @@ if(TARGET flightweave_host)
   if(MSVC)
     target_compile_options(flightweave_crowded_flight PRIVATE /EHsc)
   endif()
-  foreach(count 86 88)
-    add_test(NAME crowded.arrives_${count} COMMAND flightweave_crowded_flight ${count})
-    set_tests_properties(crowded.arrives_${count} PROPERTIES LABELS crowded TIMEOUT 600)
-  endforeach()
-  # Order independence where the route round taken berths is at work: the same flight with
-  # the snapshot arrays shuffled every tick.
-  add_test(NAME crowded.shuffled_88 COMMAND flightweave_crowded_flight 88 --shuffle)
-  set_tests_properties(crowded.shuffled_88 PROPERTIES LABELS crowded TIMEOUT 900)
+  function(crowded_test name labels timeout)
+    add_test(NAME crowded.${name} COMMAND flightweave_crowded_flight ${ARGN})
+    set_tests_properties(crowded.${name} PROPERTIES LABELS "${labels}" TIMEOUT ${timeout})
+  endfunction()
+  crowded_test(arrives_86 crowded 1800 86)
+  crowded_test(arrives_88 crowded 1800 88)
+  crowded_test(arrives_88_shifted crowded 1800 88 --shift 0.001)
+  crowded_test(honest_86_shifted crowded 1800 86 --honest --shift -0.01)
+  crowded_test(exchange_86_shifted crowded 1800 86 --exchange --shift -0.01)
+  # Order independence where the route is at work, and in the shifted flight the stand-off and
+  # the squeeze as well: flown again with the snapshot arrays shuffled every tick.
+  crowded_test(shuffled_88 crowded 1800 88 --shuffle)
+  crowded_test(shuffled_88_shifted crowded 1800 88 --shuffle --shift 0.001)
   foreach(count 120 200 256)
-    add_test(NAME crowded.arrives_${count} COMMAND flightweave_crowded_flight ${count})
-    set_tests_properties(crowded.arrives_${count} PROPERTIES LABELS "crowded;slow" TIMEOUT 1800)
+    crowded_test(arrives_${count} "crowded;slow" 3600 ${count})
   endforeach()
-  add_test(NAME crowded.honest_140 COMMAND flightweave_crowded_flight 140 --honest)
-  add_test(NAME crowded.exchange_140 COMMAND flightweave_crowded_flight 140 --exchange)
-  set_tests_properties(crowded.honest_140 crowded.exchange_140 PROPERTIES
-    LABELS "crowded;slow" TIMEOUT 1800)
+  crowded_test(arrives_256_shifted "crowded;slow" 3600 256 --shift 0.01)
+  crowded_test(honest_140 "crowded;slow" 3600 140 --honest)
+  crowded_test(exchange_140 "crowded;slow" 3600 140 --exchange)
 endif()
 
 # The JetSelect example has its own test program, built with it
