@@ -88,6 +88,34 @@ closing term, the same rule as the reference host's pilot. jetselect has no acce
 limit of its own: the demand stays bounded because the velocity handed over never changes
 faster than the order's `acceleration_cap` (tested), not because anything clamps it.
 
+## Exports, and builds without a precompiled header
+
+`FlightweaveCore` is built with `PCHUsageMode.NoPCHs`, so nothing from the engine is in a
+translation unit unless a header asks for it. The library marks its functions
+`FLIGHTWEAVE_API`, the module rules point that at `FLIGHTWEAVECORE_API`, and UnrealBuildTool
+expands that to `DLLEXPORT` or `DLLIMPORT`, which only `HAL/Platform.h` defines. A file that
+includes a flightweave header before any engine header therefore fails in MSVC with C2143 and
+C2086 on `flightweave::DLLEXPORT` (first seen at `status.h`), unless that header is there.
+
+`tools/package_unreal.py` takes care of it: the copy of `flightweave/config.h` it writes into
+`FlightweaveCore/Public` includes `HAL/Platform.h`, and every flightweave header that exports
+anything includes `config.h` first. This holds for the module itself and for every module
+that uses its headers, in any include order. The repository's own `core/include` is left
+without the line, so the library stays independent of Unreal.
+
+If you build the module by hand instead of with the script, the recipe is:
+
+1. Copy `core/include/flightweave/*.h` to `FlightweaveCore/Public/flightweave/` and
+   `core/src/*` to `FlightweaveCore/Private/Core/`.
+2. In the copied `config.h`, add `#include "HAL/Platform.h"` right after `#pragma once`.
+3. Use the rules in `FlightweaveCore.Build.cs`: C++20, `NoPCHs`, `bUseUnity = false`, a
+   public dependency on `Core`, and
+   `PublicDefinitions.Add("FLIGHTWEAVE_API=FLIGHTWEAVECORE_API")`.
+
+Reported working this way with Unreal 5.9, Win64 Development Editor, MSVC: the module
+compiled and linked as a DLL, with a second module using the public headers
+([flightweave#1](https://github.com/plattegruber/flightweave/issues/1)).
+
 ## The tests
 
     cmake -S unreal/tests -B build-unreal && cmake --build build-unreal && ctest --test-dir build-unreal
