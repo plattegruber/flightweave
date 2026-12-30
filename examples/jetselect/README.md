@@ -122,7 +122,39 @@ brake-out past its neighbour's in the school (109 to 114 agent-ticks at a fifth,
 1,701 at a tenth); no clearance is lost in those flights. The table is in
 `docs/design.md` section 15.
 
+## Docking (release B, prepared)
+
+The same pilot flies the attitude and the Approach orders of release B:
+
+- An order with an attitude (`Reference::has_orientation`) becomes an `Attitude::orientation`
+  goal on a setpoint of the pilot's own, with its rate as feedforward. The setpoint turns at
+  95 % of `Ability::turn_rate` and 80 % of `Ability::turn_acceleration`; the rest is what
+  jetselect's loop needs to follow it. Until an order asks for an attitude nothing changes:
+  the body keeps the one it started with, and the flights above are bit for bit the same.
+- An Approach order becomes the same `Translation::match` on a bounded setpoint, steered onto
+  the path of the BODY ORIGIN in every stage of the order's timeline. Once a body turns the
+  control point is zero for every kind but Hold: the shoe of a turning body has a velocity of
+  its own.
+- After a latch `wake()` starts the pilot afresh from the state the body then has.
+
+`tests/test_jetselect_docking.cpp` flies the way into the turning ball of scene B01 and into a
+seat of the cassette, latch, release and way out, through the nozzles, judged by the host's
+independent checker (`host/docking_check.h`) at the limits it has for the reference host. The
+coordinator is the host's stand-in, NOT the library: `step()` of this build refuses sockets, and
+the flight of B01 with it is written down and refused. Measured with the stand-in (GCC 13.3,
+Release):
+
+| | B01 | Seat of the cassette, turning at 0.02 rad/s |
+|---|---|---|
+| Checker violations | 0 | 0 |
+| Ready, latched, released, out of the corridor | 38.35, 43.40, 53.45, 61.80 s | 39.10, 44.15, 54.20, 65.45 s |
+| Largest closing speed, acceleration | 0.500 m/s, 1.8000 m/s² | 0.500 m/s, 1.8000 m/s² |
+| Largest turn rate, turn acceleration (limits 0.3, 0.5) | 0.2984 rad/s, 0.4500 rad/s² | 0.0232 rad/s, 0.3458 rad/s² |
+| Behind the attitude setpoint | 0.0037 rad | 0.0007 rad |
+| Orders cut off at every coordination tick from entry to latch, 15 s each | 570, none broke a rule | not flown |
+
 ## Not here
 
-A02 to A05 through JetSelect, a Hold on a moving or rotating frame, thrust lag, noise,
+Docking with `step()` as coordinator (see above), A02 to A05 through JetSelect, a Hold on a
+moving or rotating frame, thrust lag, noise,
 command latency, and `jetselect::estimate_stop` as stopping-distance feedback.

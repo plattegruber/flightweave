@@ -1,0 +1,196 @@
+// Release B through JetSelect: attitude and Approach orders flown by the real nozzles of the drone
+// of fixtures/hardware.json, judged by the same independent checker as on the reference host and
+// at the same limits. The stand-in coordinates; the scene of docs/design-b.md at the end waits for
+// a step() that takes sockets.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <memory>
+
+#include "flightweave_host/docking.h"
+#include "flightweave_host/docking_scenes.h"
+#include "flightweave_jetselect/drone.h"
+#include "flightweave_jetselect/pilot.h"
+#include "flightweave_jetselect/rigid_body.h"
+
+using namespace fwhost;
+using namespace fwjet;
+using Catch::Approx;
+using flightweave::Guidance;
+using flightweave::OrderKind;
+using flightweave::Quat;
+using flightweave::length;
+
+namespace {
+
+constexpr double h = 1.0 / 60.0;
+
+std::shared_ptr<const Drone> provided_drone() {
+    DroneLoad loaded = load_drone(FLIGHTWEAVE_FIXTURE_DIR "/hardware.json");
+    REQUIRE(loaded.ok);
+    return std::make_shared<const Drone>(std::move(loaded.drone));
+}
+
+DockingScene through_jets(DockingScene s, const std::shared_ptr<const Drone>& drone,
+                          const std::shared_ptr<PilotLog>& log) {
+    s.pilot_factory = [drone, log](const DroneSpec&) {
+        return std::make_unique<JetSelectPilot>(drone, log);
+    };
+    return s;
+}
+
+DockingScene cassette_seat() {
+    DockingScene s = scene_b01();
+    s.vessels = {docking_cassette({0, 0, 0.02})};
+    s.sockets = {seat_below(1, 5, 5.55)};
+    s.drones[0].agent.position = {20, 18, -45};
+    s.scripts[0].erase(s.scripts[0].begin());  // the velocity of B01's socket
+    s.duration = 200;
+    s.expect = {};
+    return s;
+}
+
+void healthy(const PilotLog& log) {
+    CHECK(log.max_main_thrust == 0.0);
+    CHECK(log.status[static_cast<std::size_t>(jetselect::Status::InvalidInput)] == 0);
+    CHECK(log.thruster_saturated_ticks == 0);
+}
+
+}  // namespace
+
+TEST_CASE("jetselect docking: the jets turn the body within its limits", "[jetselect][docking]") {
+    const auto drone = provided_drone();
+    const flightweave::Ability ability = docking_drone(1, {}).agent.ability;
+    const Vec3 turns[] = {{0.8, 0, 0}, {0, -2.4, 0}, {0.6, 0.9, -1.3}, {0, 0, 3.0}};
+    for (const Vec3 turn : turns) {
+        const auto log = std::make_shared<PilotLog>();
+        JetSelectPilot pilot(drone, log);
+        Guidance g;
+        g.id = 1;
+        g.kind = OrderKind::Stop;
+        g.issued_tick = g.valid_until_tick = 1;
+        g.fallback_brake = 1.5;
+        g.acceleration_cap = 1.8;
+        g.velocity = g.rest_velocity = {3, 0, 0};
+        g.has_orientation = true;
+        g.orientation = rotation(turn);
+        g.angular_velocity = {0, 0, 0.1};
+        BodyState b;
+        b.velocity = {3, 0, 0};
+        double fastest = 0;
+        double hardest = 0;
+        for (int k = 0; k < 60 * 40; ++k) {
+            PilotInput in;
+            in.order = &g;
+            in.coordination_dt = 0.05;
+            in.seconds = k * h;
+            in.dt = h;
+            in.ability = ability;
+            const Vec3 before = b.angular_velocity;
+            pilot.advance(in, b);
+            fastest = std::max(fastest, length(b.angular_velocity));
+            hardest = std::max(hardest, length(b.angular_velocity - before) / h);
+        }
+        const Quat wanted = turned_by(g.orientation, g.angular_velocity * 40.0);
+        INFO("fastest " << fastest << " rad/s, hardest " << hardest << " rad/s^2, setpoint missed by "
+                        << log->max_attitude_error << " rad");
+        CHECK(fastest <= ability.turn_rate);
+        CHECK(fastest > 0.8 * ability.turn_rate);
+        CHECK(hardest <= ability.turn_acceleration);
+        CHECK(angle_between(b.orientation, wanted) < 1e-3);
+        CHECK(length(b.angular_velocity - g.angular_velocity) < 1e-4);
+        // Turning does not carry it away: it is the body origin that keeps its velocity.
+        CHECK(length(b.velocity - Vec3{3, 0, 0}) < 0.01);
+        CHECK(length(b.position - Vec3{120, 0, 0}) < 0.05);
+        healthy(*log);
+    }
+}
+
+TEST_CASE("jetselect docking: without an attitude in the orders nothing turns",
+          "[jetselect][docking]") {
+    const auto drone = provided_drone();
+    const auto log = std::make_shared<PilotLog>();
+    JetSelectPilot pilot(drone, log);
+    Guidance g;
+    g.id = 1;
+    g.kind = OrderKind::Stop;
+    g.fallback_brake = 1.5;
+    g.acceleration_cap = 1.8;
+    BodyState b;
+    b.velocity = {5, 2, 0};
+    b.orientation = rotation({0.3, 0.2, 0.1});
+    const Quat start = b.orientation;
+    for (int k = 0; k < 600; ++k) {
+        PilotInput in;
+        in.order = &g;
+        in.coordination_dt = 0.05;
+        in.seconds = k * h;
+        in.dt = h;
+        in.ability = docking_drone(1, {}).agent.ability;
+        pilot.advance(in, b);
+    }
+    CHECK(length(b.velocity) < 1e-9);
+    CHECK(angle_between(start, b.orientation) < 1e-9);
+}
+
+TEST_CASE("jetselect docking: a push acts on the centre of mass, whatever the attitude",
+          "[jetselect][docking]") {
+    JetSelectPilot pilot(provided_drone());
+    BodyState b;
+    b.orientation = rotation({1.0, -0.5, 0.3});
+    for (int k = 0; k < 60; ++k) {
+        PilotInput in;  // no order: it only drifts
+        in.dt = h;
+        in.push = {0.1, 0.2, -0.3};
+        pilot.advance(in, b);
+    }
+    CHECK(length(b.velocity - Vec3{0.1, 0.2, -0.3}) < 1e-9);
+    CHECK(length(b.angular_velocity) < 1e-12);
+}
+
+TEST_CASE("jetselect docking: B01 with the stand-in", "[jetselect][docking]") {
+    const auto log = std::make_shared<PilotLog>();
+    const DockingScene s = through_jets(scene_b01(), provided_drone(), log);
+    StandinDocking standin;
+    const DockingResult r = fly_docking(s, standin);
+    INFO(format_docking(r, true));
+    CHECK(r.passed());
+    CHECK(r.check.ready_ticks > 0);
+    INFO("off the path by " << log->max_approach_error << " m");
+    CHECK(log->max_approach_error < 0.05);
+    healthy(*log);
+
+    // Cut off at every fifth coordination tick from entry to latch.
+    StandinDocking again;
+    const CutOffReport cuts = cut_off_everywhere(s, again, 1, 15.0, 5);
+    INFO(format_docking_report(cuts.worst));
+    CHECK(cuts.cuts > 80);
+    CHECK(cuts.broken == 0);
+}
+
+TEST_CASE("jetselect docking: a seat of the cassette with the stand-in", "[jetselect][docking]") {
+    const auto log = std::make_shared<PilotLog>();
+    StandinDocking standin;
+    const DockingResult r =
+        fly_docking(through_jets(cassette_seat(), provided_drone(), log), standin);
+    INFO(format_docking(r, true));
+    CHECK(r.passed());
+    CHECK(r.find(1)->latched > 0);
+    CHECK(r.find(1)->left > r.find(1)->released);
+    healthy(*log);
+}
+
+TEST_CASE("jetselect docking: B01", "[jetselect][docking][scene]") {
+    const auto log = std::make_shared<PilotLog>();
+    const DockingResult r = fly_docking(through_jets(scene_b01(), provided_drone(), log));
+    INFO(format_docking(r, true));
+    if (!step_takes_sockets()) {
+        // It must say so, and stops being accepted here the moment step() takes sockets.
+        WARN("NOT FLOWN: step() refuses sockets");
+        CHECK(r.refused);
+        CHECK(r.problem == flightweave::Problem::NotImplemented);
+        return;
+    }
+    CHECK(r.passed());
+    healthy(*log);
+}
