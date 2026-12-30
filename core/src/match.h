@@ -52,8 +52,9 @@ void least_cost_match(std::span<const std::int32_t> cost, std::span<const std::i
 // Of all matches with that sum, the one whose list (agent of seat 0, of seat 1, ...) is smallest,
 // no_match counting as largest. For each row in turn: among pairs with cost = seat potential +
 // agent potential, the smallest column that the rows after it can do without, found by one search
-// backwards from the column it has, from the columns nobody has, and from the rows that may be
-// empty at no cost. O(S A) per row.
+// backwards from the column it has and, if that one may be left without a seat (its potential is
+// 0), from the columns nobody has and from the rows that may be empty at no cost. O(S A) per row,
+// O(A) for a row without a tie.
 void canonical_match(std::span<const std::int32_t> cost, std::span<const std::int64_t> price,
                      std::span<std::uint32_t> agent_of, std::span<std::uint32_t> seat_of,
                      MatchSpace& space);
