@@ -168,8 +168,9 @@ struct DockingPolicy {
     double staging_gap = 4.0;
     // m [0, 1e3]. An agent whose turn it is not waits beside the owner, at rest relative to its
     // centre and not turning with it, on a sphere so large that nobody who leaves a corridor in
-    // a hurry comes near: outside the farthest a retreat ends by the gap two agents keep and by
-    // this much. Several waiting at one owner stand on spheres a berth apart.
+    // a hurry comes near: outside the farthest a retreat from ANY socket of that owner ends, by
+    // the gap two agents keep and by this much. Several waiting at one owner stand on spheres a
+    // berth apart.
     double waiting_distance = 4.0;
     // On station, to be let into the corridor: m (0, 10], m/s (0, 10], rad (0, 0.1], rad/s
     // (0, 0.1].
@@ -192,14 +193,22 @@ struct DockingPolicy {
     // s [0, 600]. Time the host is given to latch: a corridor is entered only if no body is
     // predicted to come through it until this long after the arrival.
     double latch_time = 10.0;
-    // s [0, 3600]. An agent that is next for a corridor and could not enter for this long
-    // lets the one behind it try.
+    // s [0, 3600]. A turn is counted from the moment it is given, whatever the agent is doing. One
+    // that has come no nearer to its staging point for this long, or is there and could not enter,
+    // lets the next one try, and tries again after as long. With nobody else at that owner it keeps
+    // the turn on station, and three times as long on the way there. An agent in the corridor
+    // that comes no nearer to the socket for this long backs out and steps back likewise.
     double turn_time = 20.0;
     // (0, 1]. An owner that spins faster than this share of the agent's turn_rate is not
     // approached (Reason::SpinTooFast): the rest of the rate is what it corrects errors with.
     double turn_share = 0.8;
+    // (0, 1]. Nor one at which staying at the staging point, r from the owner's centre, would take
+    // more than this share of the agent's planning acceleration (spin^2 * r) or of its speed cap
+    // (spin * r): the rest is what it gets there with. At 0.87 not every agent arrived.
+    double station_share = 0.7;
     // m [0, 1e3]. By how much more than the required gap the way out of an agent that is still
-    // locked must be clear of everybody else before Phase::ReadyToRelease. It covers what the
+    // locked must be clear of everybody else, and of the ways out granted before it on the same
+    // tick, before Phase::ReadyToRelease. It covers what the
     // others may change in the one tick until the host has let go.
     double release_margin = 1.0;
 };

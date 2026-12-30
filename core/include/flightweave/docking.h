@@ -21,12 +21,25 @@
 //      Guidance then reports Phase::ReadyToRelease on every tick on which the way out is clear.
 //      On the next tick the host lets go: FlightState::Active, command and socket as they were.
 //      (Letting go unasked is accepted too; the agent then does the best it can.)
+//      A grant holds for the NEXT snapshot and lapses with it: an agent that is still locked
+//      there is asked about afresh, and only the phase of the last step() counts. Several agents
+//      may be granted on one tick; their ways out are clear of each other, so the host may let
+//      go any of them. Of two that would be in each other's way the one with the higher
+//      priority, then the lower id, is granted, the other once the first is out of the way. An
+//      agent that has the grant and is not let go keeps those behind it waiting: take its
+//      command back (None) if it is to stay.
 //
-// THE OWNER'S SIZE. A contact counts as large enough to cover every socket of it that an agent
-// is committed to or locked in, with that agent docked: the library works that out from the slot
-// pose, so the host leaves the proxy as it is when it latches. While that is more than the proxy
-// covers, the contact is one sphere, also if its proxy is a compound one. An agent whose socket
-// is no longer in the snapshot must be covered by the proxy.
+// THE OWNER'S SIZE. A contact counts as large enough to cover, docked, every agent that is
+// locked in a socket of it, in the corridor of one, or let in next. The library works that out
+// from the slot pose, so the host leaves the proxy as it is when it latches. A commitment alone
+// changes nothing: the contact grows when the agent is on its way in, and only at a moment at
+// which every other agent's way of stopping keeps clear of the larger sphere. Agents whose
+// station is too near for that are led out first (Reason::MakingRoom); while somebody does not
+// leave, the agent that wants in waits with Reason::OwnerCrowded and that one as the limiting
+// body. While the size is more than the proxy covers, the contact is one sphere, also if its
+// proxy is a compound one. An agent whose socket is no longer in the snapshot must be covered by
+// the proxy. An agent the host locks although the library had not let it in counts from that
+// tick on; then the sphere may grow over somebody, and that is the host's doing.
 //
 // THE CORRIDOR. Release A keeps the bounding spheres of two bodies a gap apart, which no
 // latching can. So one pair of bodies, an agent and the owner of the socket it is committed
@@ -36,11 +49,16 @@
 //
 //      x >= -capture.position      |side| <= funnel_radius + funnel_slope * max(x, 0)
 //
-// Every other pair, and this pair everywhere else, keeps the gap release A keeps. THE HOST
-// PROMISES that the hull of an agent whose shoe is in the funnel, turned as `orientation`
-// says to within capture.angle * (1 + min(x, 1 m) / 1 m), touches nothing that is fixed to the
-// owner, docked neighbours included. The library cannot see hulls; it only sees spheres. An agent
-// that is off by more, in place or in attitude, is taken out again (Reason::OffApproach).
+// Every other pair, and this pair everywhere else, keeps the gap release A keeps. The axis must
+// lead away from the owner: with s the place of the body origin when docked (owner axes), a
+// socket with s . axis < 0 is refused (Reason::AxisInward), because its funnel would lead
+// through the owner. THE HOST PROMISES that the hull of an agent whose shoe is in the funnel,
+// turned as `orientation` says to within capture.angle * (1 + min(x, 1 m) / 1 m), touches nothing
+// that is fixed to the owner, DOCKED NEIGHBOURS INCLUDED. The library cannot see hulls, and it
+// does not check an agent in the corridor against agents locked in other sockets of that owner:
+// their spheres may overlap where the hulls have room (seats 7 m apart leave spheres of 3.3 m
+// 0.4 m). An agent that is off by more, in place or in attitude, is taken out again
+// (Reason::OffApproach).
 #pragma once
 
 #include <cstdint>
@@ -62,9 +80,13 @@ enum class SocketState : std::uint8_t {
 // When an agent is ready to be latched: all four at once, for hold_time without a break,
 // measured on the real shoe against the real socket. The defaults are those of B01.
 struct CaptureTolerance {
-    double position = 0.05;                // m, > 0
+    // m (0, funnel_radius]. The end of the funnel lies this far past the socket, and the way out
+    // is certified with the shoe swung by `angle` about the body origin: with a control point
+    // |c| from the origin, angle * |c| must stay clearly below `position`, or nobody gets in
+    // (Reason::NoWayOut).
+    double position = 0.05;
     double speed = 0.05;                   // m/s, > 0; of the two points, spin included
-    double angle = 0.017453292519943295;   // rad, > 0; 1 degree
+    double angle = 0.017453292519943295;   // rad (0, 0.1]; 1 degree
     double rate = 0.008726646259971648;    // rad/s, > 0; 0.5 degrees per second
     double hold_time = 0.5;                // s, >= 0
 
@@ -79,8 +101,14 @@ struct Socket {
     Entity owner_kind = Entity::Contact;
     Id owner = no_id;
 
-    // The local slot pose, in the owner's axes. A socket is where these say: one that is given
-    // other numbers has moved, and an agent in its corridor leaves by the old ones.
+    // The local slot pose, in the owner's axes. An agent in the corridor flies by the pose of the
+    // tick it entered on. A socket has MOVED, and the agent leaves by the old pose, when it names
+    // another owner, or its position is more than 0.01 * capture.position from that pose, or its
+    // axis or its orientation differs by more than 0.01 * capture.angle (q and -q are the same
+    // orientation). Less than that is rounding and is ignored. Of the rest, corridor,
+    // approach_speed, funnel_radius, funnel_slope, capture.position as the funnel's end, and
+    // motion_uncertainty are those of the entry until the agent is out; state and the capture
+    // tolerances count as the snapshot has them. staging matters only outside.
     Vec3 position{};         // m: where the control point belongs
     Vec3 axis{1, 0, 0};      // unit: the way OUT. The approach is flown against it.
     Quat orientation{};      // unit; the docked agent's body axes to the owner's axes
@@ -100,7 +128,7 @@ struct Socket {
     // there is not used: Reason::StagingTooClose.
     double staging = 0;
     double approach_speed = 0.5;  // m/s, > 0. Fastest closing speed inside the corridor.
-    double funnel_radius = 0.10;  // m, > 0
+    double funnel_radius = 0.10;  // m (0, 1]
     double funnel_slope = 0.25;   // [0, 1]
     // m/s^2, >= 0. How far the owner's motion may depart from constant velocity and constant
     // angular velocity, at the distance of an approaching agent: its linear acceleration plus
@@ -127,7 +155,9 @@ struct Docking {
     DockingCommand command = DockingCommand::None;
     // The rest is for assign() only; step() does not read it.
     bool seeking = false;      // assign() may give this agent a socket
-    bool pinned = false;       // assign() must keep `socket` for this agent
+    // assign() keeps `socket` for this agent, unless somebody with a better claim to it is there:
+    // locked, then in its corridor, then pinned, then the lower id.
+    bool pinned = false;
     std::uint64_t traits = 0;  // what it can offer; see Socket::needs
 
     constexpr bool operator==(const Docking&) const = default;

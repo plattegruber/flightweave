@@ -8,20 +8,26 @@
 //   (FlightState::Excluded with a socket) or committed (command Approach). Sockets: all of the
 //   snapshot.
 //   WHAT IT MINIMISES, exactly, in this order:
-//     1. the number of required sockets left empty;
-//     2. the sum, in milliseconds, of the estimated arrival times of the matched agents, plus
+//     1. the number of open required sockets left empty;
+//     2. the number of agents taken from a socket that is shut (below);
+//     3. the sum, in milliseconds, of the estimated arrival times of the matched agents, plus
 //        MatchPolicy::keep_price for every committed pair that is broken, whether its agent
 //        goes to another socket or to none, plus MatchPolicy::empty_price for every optional
 //        socket left empty;
-//     3. among equal sums, the list (agent of the lowest socket id, of the next, ...) that is
+//     4. among equal sums, the list (agent of the lowest socket id, of the next, ...) that is
 //        smallest, an empty socket counting as larger than any agent.
 //   The sums are integers, so no rounding decides between two matches, and the array order of the
 //   input never matters. (The estimates themselves are doubles, rounded to milliseconds: identical
 //   for one build, like everything else in the library.)
-//   WHAT IS FIXED. A locked agent keeps its socket. So does one that is in the corridor of its
-//   socket or holds a pinned one. An occupied or closed socket is offered to nobody new, but
-//   the agent committed to it keeps it unless an open required socket needs that agent: a seat
-//   that is shut for a while does not send its agent away.
+//   WHAT IS FIXED. Each socket goes, before the match, to the agent with the best claim to it:
+//   locked in it, then in its corridor, then pinned to it, then the lowest id. An agent is in the
+//   corridor when Memory has it in stage Inside or Leaving of that socket and its command is still
+//   Approach for it. Who loses a socket this way takes part in the match for the others and has
+//   its reason: SeatLost, or PinUnusable if it was pinned.
+//   SHUT SOCKETS. An occupied or closed socket is offered to nobody new. An agent committed to it
+//   keeps it (of several the best claim, then the lowest id) unless an open REQUIRED socket would
+//   stay empty without it; it is never moved to an optional one, however near: a seat that is shut
+//   for a while does not send its agent away.
 //   FEASIBLE means that every required socket is open and has an agent, or has one locked in it.
 //   When it is not, AssignResult says so and marks a least cause: a set of sockets and the agents
 //   that could fill them, one fewer than the sockets.
@@ -82,13 +88,19 @@ enum class MatchReason : std::uint8_t {
     Moved,           // is better off, or more needed, at another one
     Pinned,          // the host said so
     Locked,          // is latched there
-    InCorridor,      // is in its corridor: never sent elsewhere from there
+    InCorridor,      // is in its corridor, on the way in or backing out to try again: never sent
+                     // elsewhere from there
     // Unmatched:
     NotEligible,     // no open socket accepts it (Socket::needs, PairCost, turn ability)
     NoSocketLeft,    // every socket that accepts it went to an agent better placed
     NotWorthIt,      // an optional socket was free, but costs more than empty_price
-    PinUnusable,     // pinned to a socket that is missing or has another agent locked in it
+    // Not at the socket it was pinned to: that is missing or shut to it, or somebody with a better
+    // claim has it. Match::socket is what it got instead, or no_id.
+    PinUnusable,
     NotAvailable,    // Uncontrolled, no authority, or Excluded without a socket
+    // Not at the socket whose corridor it is in, because somebody is locked there or with a lower
+    // id in that corridor too. Match::socket is what it got instead, or no_id.
+    SeatLost,
 };
 
 // One per agent that takes part, ascending agent id.

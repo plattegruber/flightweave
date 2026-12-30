@@ -235,10 +235,42 @@ TEST_CASE("docking: a socket is validated field by field", "[docking][validate]"
     CHECK(found([](Socket& s) { s.capture.angle = 0; }) == range);
     CHECK(found([](Socket& s) { s.capture.rate = 0; }) == range);
     CHECK(found([](Socket& s) { s.capture.hold_time = -1; }) == range);
+    // Not metres for centimetres, nor degrees for radians: the largest that are taken, and the
+    // next number after each.
+    const auto above = [](double x) { return std::nextafter(x, 2 * x); };
+    CHECK(found([](Socket& s) { s.funnel_radius = 1.0; }) == none);
+    CHECK(found([&](Socket& s) { s.funnel_radius = above(1.0); }) == range);
+    CHECK(found([](Socket& s) { s.capture.angle = 0.1; }) == none);
+    CHECK(found([&](Socket& s) { s.capture.angle = above(0.1); }) == range);
+    CHECK(found([](Socket& s) { s.capture.angle = 1.05; }) == range);
+    CHECK(found([](Socket& s) { s.capture.position = s.funnel_radius; }) == none);
+    CHECK(found([&](Socket& s) { s.capture.position = above(s.funnel_radius); }) == range);
+    CHECK(found([](Socket& s) { s.funnel_radius = 0.02; }) == range);  // position is 0.05
+    // The bound follows the radius only when that is a number.
+    CHECK(found([](Socket& s) { s.funnel_radius = std::nan(""); }) ==
+          std::vector<ProblemReport>{{Problem::NotFinite, Entity::Socket, 5}});
     CHECK(found([](Socket& s) { s.position.x = std::nan(""); }) ==
           std::vector<ProblemReport>{{Problem::NotFinite, Entity::Socket, 5}});
     CHECK(found([](Socket& s) { s.orientation = {2, 0, 0, 0}; }) ==
           std::vector<ProblemReport>{{Problem::OrientationNotUnit, Entity::Socket, 5}});
+}
+
+TEST_CASE("docking: the policy is validated", "[docking][validate]") {
+    const auto found = [](auto&& change) {
+        Config config;
+        change(config.docking);
+        Validation v;
+        d::check_config(config, 0.05, v);
+        return problems(v);
+    };
+    const std::vector<ProblemReport> none;
+    const std::vector<ProblemReport> range{{Problem::ConfigOutOfRange, Entity::Config, no_id}};
+    CHECK(found([](DockingPolicy&) {}) == none);
+    CHECK(found([](DockingPolicy& p) { p.station_share = 1.0; }) == none);
+    CHECK(found([](DockingPolicy& p) { p.station_share = 0.0; }) == range);
+    CHECK(found([](DockingPolicy& p) { p.station_share = 1.01; }) == range);
+    CHECK(found([](DockingPolicy& p) { p.turn_share = 0.0; }) == range);
+    CHECK(found([](DockingPolicy& p) { p.turn_time = -1.0; }) == range);
 }
 
 TEST_CASE("docking: ids of sockets and double locks are reported in order", "[docking][validate]") {
@@ -326,13 +358,13 @@ TEST_CASE("docking: turned is a rotation", "[docking]") {
 
 TEST_CASE("docking: every new enumerator has a name of its own", "[docking]") {
     CHECK(std::string(describe(AssignStatus::NotImplemented)) != "unknown");
-    for (int i = 0; i <= static_cast<int>(MatchReason::NotAvailable); ++i) {
+    for (int i = 0; i <= static_cast<int>(MatchReason::SeatLost); ++i) {
         CHECK(std::string(describe(static_cast<MatchReason>(i))) != "unknown");
     }
     for (int i = 0; i <= static_cast<int>(SeatReason::LeftEmpty); ++i) {
         CHECK(std::string(describe(static_cast<SeatReason>(i))) != "unknown");
     }
-    for (int i = 0; i <= static_cast<int>(Reason::Withdrawing); ++i) {
+    for (int i = 0; i <= static_cast<int>(Reason::MakingRoom); ++i) {
         CHECK(std::string(describe(static_cast<Reason>(i))) != "unknown");
     }
     CHECK(std::string(describe(Phase::Withdraw)) == "withdraw");

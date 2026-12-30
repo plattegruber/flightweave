@@ -173,7 +173,7 @@ figures from before the speed-up.
   the 70 ms is not shown ([benchmark.md](benchmark.md#results)). At 2 ms a tick 256 agents do not fit
   in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
-- **Memory:** 367,672 bytes of `Memory` at the default capacity (you keep two; 106,496 of them are
+- **Memory:** 371,768 bytes of `Memory` at the default capacity (you keep two; 110,592 of them are
   for release B and unused without it), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
 - The 30-drone school of A01 costs 0.17 ms median, 0.26 ms p95 and at most 0.6 ms (GCC; the baseline

@@ -5,9 +5,9 @@ compared again, line for line, with a fresh run of the code at the commit that l
 page, with g++ 13.3.0, Release, on Linux x86-64. clang++ 18.1.3 prints the same lines, state
 hashes included, for every case. Wall-clock lines are left out
 because they vary. The cases are those of [brief/Acceptance.md](brief/Acceptance.md).
-A state hash covers `Memory`, so it changes with `memory_version`: those here are of version 7, the
-ones in [design.md](design.md) and [benchmark.md](benchmark.md) of the versions before it. Between
-version 6 and 7 every other line was the same.
+A state hash covers `Memory`, so it changes with `memory_version`: those here are of version 8, the
+ones in [design.md](design.md) and [benchmark.md](benchmark.md) of the versions before 7. Between
+versions 6 and 7, and between 7 and 8, every other line was the same.
 
 The verdicts come from the reference host ([host/README.md](../host/README.md)), not from the
 library:
@@ -102,7 +102,7 @@ blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 age
 tracking error  0.1379 m at most (agent 108)
 slot changes    0
 status counts   valid=32940
-state hash      e690eb0c1853b85c
+state hash      be074a004bb49428
 result          PASS
 
 --- intruder swept through the baseline paths ---
@@ -126,7 +126,7 @@ blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 age
 tracking error  0.1399 m at most (agent 110)
 slot changes    0
 status counts   valid=32940
-state hash      352d5c5b1296ba19
+state hash      f567b37db9caa7c4
 result          PASS
 
 note: the nominal crossing already intercepts the baseline; no shifted run is needed
@@ -202,7 +202,7 @@ peak speed      8.7658 m/s (agent 1, t=8.600 s)
 peak accel      1.8000 m/s^2 (agent 1, t=1.600 s)
 blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 agent-ticks
 status counts   valid=1112
-state hash      d97f1f5ade7a78a7
+state hash      ea437ad75a6f75e3
 result          PASS
 ```
 
@@ -295,7 +295,7 @@ arrived         30 of 30, last at 54.883 s
 peak speed      13.3000 m/s (agent 106, t=31.400 s)
 peak accel      1.8000 m/s^2 (agent 129, t=4.550 s)
 saturation      0 agent physics ticks
-state hash      544d17853bead078
+state hash      41f99db686d519ed
 result          PASS
 bodies          30 rigid bodies, 98790 jetselect::step calls (one per body per physics tick; 0 ticks without one)
 jetselect status ok=98790 saturated=0 underactuated=0 iteration limit=0 invalid input=0
@@ -315,7 +315,7 @@ min swept gap   3.048 m (agent 104 vs agent 110, t=39.067 s, tick 2344); require
   intruder      4.773 m (agent 111 vs intruder 902, t=33.128 s, tick 1988)
 arrived         30 of 30, last at 54.883 s
 saturation      0 agent physics ticks
-state hash      b4550638033c9165
+state hash      8cd95b613b14a42c
 result          PASS
 jetselect status ok=98790 saturated=0 underactuated=0 iteration limit=0 invalid input=0
 station (Hold)  0.1399 m from the point to keep at most (agent 110), 0.280 position tolerances (certified: 1.50)
@@ -345,18 +345,18 @@ the same run at full ability.
 min swept gap   3.106 m (agent 106 vs agent 112, t=23.750 s, tick 1426); required 1.000 m
 arrived         30 of 30, last at 101.117 s
 status counts   valid=60690
-state hash      e85fe56f69d796e3
+state hash      88d961adbab78408
 result          PASS
 --- A02 crossing, agent 107 limited ---
 min swept gap   3.106 m (agent 106 vs agent 112, t=23.750 s, tick 1426); required 1.000 m
   intruder      4.746 m (agent 111 vs intruder 902, t=33.127 s, tick 1988)
 arrived         30 of 30, last at 101.117 s
-state hash      bb61aeb2ceff9243
+state hash      8c227bd65738f4ed
 result          PASS
 --- A02 crossing, intruder timed to meet agent 107 ---
   intruder      19.031 m (agent 107 vs intruder 902, t=59.797 s, tick 3588)
 arrived         30 of 30, last at 101.117 s
-state hash      6e2cde6cf0d2139d
+state hash      49ae470e271da5b2
 result          PASS
   ok    [a02 limits] baseline, agent 107 never exceeded 0.50 m/s^2: realised peak 0.4500
   ok    [a02 slower] baseline, agent 107 flies slower: selected 7.746 against 13.300 m/s, realised peak 7.745 against 13.226 m/s
@@ -386,12 +386,12 @@ brief gives no limits for this case; the school's are used (14 m/s, 2 m/s²).
 
 | Scene | Smallest swept gap | Arrival (alone: 27.767 s) | State hash |
 |---|---|---|---|
-| Head-on, both cooperating | 4.521 m | 27.767 s both | `d97f1f5ade7a78a7` |
-| Second body ballistic, not participating | 4.681 m | 27.900 s | `e45b694e41b42c3a` |
-| Vertical (axes permuted), both cooperating | 4.531 m | 27.867 s and 27.767 s | `3bd1f0538a4204ad` |
-| Third permutation, both cooperating | 4.534 m | 27.867 s and 27.767 s | `fa238120161b4116` |
-| Vertical, ballistic | 4.681 m | 27.900 s | `0de36fb0976c997c` |
-| Third permutation, ballistic | 4.681 m | 27.900 s | `8e07234d08476c04` |
+| Head-on, both cooperating | 4.521 m | 27.767 s both | `ea437ad75a6f75e3` |
+| Second body ballistic, not participating | 4.681 m | 27.900 s | `8754092f9327bf7c` |
+| Vertical (axes permuted), both cooperating | 4.531 m | 27.867 s and 27.767 s | `0150b8ce074b53d7` |
+| Third permutation, both cooperating | 4.534 m | 27.867 s and 27.767 s | `6d5cacfee7132bef` |
+| Vertical, ballistic | 4.681 m | 27.900 s | `67bf1ced0fee8796` |
+| Third permutation, ballistic | 4.681 m | 27.900 s | `d65215aad20bde96` |
 
 In each: blocked 0.000 s, waiting 0.000 s, no host assistance, and
 
@@ -445,7 +445,7 @@ largest step    0.2544 m in one physics step
 saturation      45 agent physics ticks
 blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 agent-ticks
 status counts   valid=28785 limited authority=15
-state hash      fe88b867674dba79 (Memory), commands 5fe32239c876ab3c
+state hash      42cee927acddb2fe (Memory), commands 5fe32239c876ab3c
 result          PASS
   ok    [a04 cross-group] smallest swept gap between an escort and the second swarm 5.515 m (agent 202 vs agent 302, t=27.881 s); required 1.000 m
   ok    [a04 cross-group] the encounter is real: flown without seeing each other, the two swarms would have come to -3.819 m (agent 201 vs agent 305, t=29.730 s)
@@ -469,7 +469,7 @@ build/examples/flightweave_school --case a05
 ```
   ok    [a05 replay] saved at 12.000 s (physics tick 720) and restored into a second host
   ok    [determinism] restored run against the run it was saved from: 2574 physics ticks and 859 coordination ticks compared, state hashes and per-id commands identical
-  ok    [a05 replay] final state hash of the restored run e690eb0c1853b85c, of the reference run e690eb0c1853b85c
+  ok    [a05 replay] final state hash of the restored run be074a004bb49428, of the reference run be074a004bb49428
   ok    [determinism] agent, group and contact arrays shuffled every tick: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
   ok    [determinism] driven from a 24 Hz render loop: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
   ok    [determinism] driven from a 60 Hz render loop: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
@@ -494,7 +494,7 @@ middle of the flight, at 12 s:
 | A single drone | Flies to its berth and holds it |
 
 ```
-  ok    [a05 bad input] a rejected tick leaves Memory intact: after 10 rejected snapshots at 12 s the flight ends with state hash e690eb0c1853b85c (reference e690eb0c1853b85c), 3294 ticks identical
+  ok    [a05 bad input] a rejected tick leaves Memory intact: after 10 rejected snapshots at 12 s the flight ends with state hash be074a004bb49428 (reference be074a004bb49428), 3294 ticks identical
   ok    [a05 bad input] three ticks rejected in flight (3): the orders in force carried the school, it arrives and keeps 3.276 m
   ok    [a05 bad input] target lost for 2 s: 1200 agent-ticks report a missing target (40 ticks x 30 agents), every agent kept on toward its berth meanwhile (the least gained 24.901 m), smallest swept gap 3.157 m, arrived 30 of 30 by 54.883 s
 ```

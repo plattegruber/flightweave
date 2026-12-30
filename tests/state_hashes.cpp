@@ -14,7 +14,8 @@
 // MEANT to alter decisions changes them too: then fly the acceptance cases and the crowded
 // distribution first, and record the new values with --print.
 // (The first column alone was recorded again with memory_version 7, when Memory gained the fields
-// of release B; hashed without them it was still the old one.)
+// of release B, and with 8, when DockMemory gained three more; hashed without them, or with the
+// old version number, it was still the old one.)
 //
 //   flightweave_state_hashes                every scene that is not slow, against its pins
 //   flightweave_state_hashes --all          the slow ones (256 agents) as well
@@ -490,110 +491,110 @@ std::vector<Entry> table() {
         // clang-format off
         {"acceptance", "a01-baseline", [] {
              return fly(fwhost::with_crossing(school(), false));
-         }, { 1098, 0x6070bd3cbe9e7978ULL, 0x85c1e88157532270ULL, 0x6578101415462edcULL}},
+         }, { 1098, 0xca1de8b752a78474ULL, 0x85c1e88157532270ULL, 0x6578101415462edcULL}},
         {"acceptance", "a01-crossing", [] {
              return fly(fwhost::with_crossing(school(), true));
-         }, { 1098, 0xc9435366231dcfc9ULL, 0x6729136a1099f9f9ULL, 0x93012111cbab41e6ULL}},
+         }, { 1098, 0x495f52004e942a71ULL, 0x6729136a1099f9f9ULL, 0x93012111cbab41e6ULL}},
         {"acceptance", "a01-crossing-later", [] {
              return fly(fwhost::with_crossing(school(), true, 0.6167));
-         }, { 1098, 0xe15cfbb243b11996ULL, 0xf205d327b9a673ddULL, 0x754d5ee19aa808e2ULL}},
+         }, { 1098, 0x2ca01e28a169380eULL, 0xf205d327b9a673ddULL, 0x754d5ee19aa808e2ULL}},
         {"acceptance", "a01-crossing-uncertain", [] {
              return fly(fwhost::with_crossing(school(), true), uncertain_track());
-         }, { 1098, 0xa42ba30d99a5d0deULL, 0x256255b7fa406959ULL, 0xe5fe1cfb4bbe6574ULL}},
+         }, { 1098, 0xfea4289872038ee4ULL, 0x256255b7fa406959ULL, 0xe5fe1cfb4bbe6574ULL}},
         {"acceptance", "a02-weak", [] {
              return fly(weak_school(false));
-         }, { 2023, 0x30dd49f15f10cc27ULL, 0xb87679374ded3e07ULL, 0x6556b29d68a2a3bfULL}},
+         }, { 2023, 0xb797e198dc921c99ULL, 0xb87679374ded3e07ULL, 0x6556b29d68a2a3bfULL}},
         {"acceptance", "a02-weak-crossing", [] {
              return fly(weak_school(true));
-         }, { 2023, 0xbc6eacda1faacb86ULL, 0x8c6cf1929d85a290ULL, 0x87a77aee5721c3c4ULL}},
+         }, { 2023, 0x569c60583496bd73ULL, 0x8c6cf1929d85a290ULL, 0x87a77aee5721c3c4ULL}},
         {"acceptance", "a03-head-on", [] {
              return fly(fwhost::head_on_pair());
-         }, {  556, 0xf7901793d639ba7cULL, 0xaef9279f62d1bdd4ULL, 0x5df9871a46f24979ULL}},
+         }, {  556, 0xd7c17d7e6938c4b8ULL, 0xaef9279f62d1bdd4ULL, 0x5df9871a46f24979ULL}},
         {"acceptance", "a03-ballistic", [] {
              return fly(fwhost::head_on_ballistic());
-         }, {  558, 0x1488d19ade435fe4ULL, 0x89233ef4e64f3fffULL, 0x2ab4baa28da55240ULL}},
+         }, {  558, 0xd3385305a62cea03ULL, 0x89233ef4e64f3fffULL, 0x2ab4baa28da55240ULL}},
         {"acceptance", "a03-vertical", [] {
              return fly(fwhost::head_on_vertical(false));
-         }, {  558, 0x0c703640decdd714ULL, 0x384139b945669d0dULL, 0x7e3031c9e45e7eeaULL}},
+         }, {  558, 0x46959fc00304fdeeULL, 0x384139b945669d0dULL, 0x7e3031c9e45e7eeaULL}},
         {"acceptance", "a03-vertical-ballistic", [] {
              return fly(fwhost::head_on_vertical(true));
-         }, {  558, 0xc36c013c5c2cbd17ULL, 0x382f076eb9044858ULL, 0x80f53534acb2d004ULL}},
+         }, {  558, 0x27897d27c2128a8cULL, 0x382f076eb9044858ULL, 0x80f53534acb2d004ULL}},
         {"acceptance", "a03-permuted", [] {
              return fly(fwhost::with_axes_permuted(fwhost::head_on_pair(), {2, 0, 1}));
-         }, {  558, 0x20d4699da8a4bd7aULL, 0x9c6ce98962dc8c68ULL, 0xea06ff1c0631139dULL}},
+         }, {  558, 0x3c6cd7ff4808be34ULL, 0x9c6ce98962dc8c68ULL, 0xea06ff1c0631139dULL}},
         {"acceptance", "a03-unavoidable", [] {
              return fly(fwhost::head_on_unavoidable());
-         }, {  200, 0x2a64be0b9d2f8f0dULL, 0x6f1d52fcf3b7d92dULL, 0x61bd280276e6e299ULL}},
+         }, {  200, 0x82a0f8961f5b1a49ULL, 0x6f1d52fcf3b7d92dULL, 0x61bd280276e6e299ULL}},
         {"acceptance", "a04-moving-home", [] {
              return fly_a04(0);
-         }, { 2400, 0x2330f7939cc6017dULL, 0xaa8118d5774bd7c3ULL, 0x8451c98266b2c8f1ULL}},
+         }, { 2400, 0x746356835efbd574ULL, 0xaa8118d5774bd7c3ULL, 0x8451c98266b2c8f1ULL}},
         {"acceptance", "a04-shuffled", [] {
              return fly_a04(0x5eedULL);
-         }, { 2400, 0x2330f7939cc6017dULL, 0xaa8118d5774bd7c3ULL, 0x8451c98266b2c8f1ULL}},
+         }, { 2400, 0x746356835efbd574ULL, 0xaa8118d5774bd7c3ULL, 0x8451c98266b2c8f1ULL}},
         {"acceptance", "a05-shuffled", [] {
              return fly(fwhost::with_crossing(school(), true), shuffled());
-         }, { 1098, 0xc9435366231dcfc9ULL, 0x6729136a1099f9f9ULL, 0x93012111cbab41e6ULL}},
+         }, { 1098, 0x495f52004e942a71ULL, 0x6729136a1099f9f9ULL, 0x93012111cbab41e6ULL}},
         {"acceptance", "a05-origin-shift", [] {
              return fly(fwhost::with_origin_shift(fwhost::with_crossing(school(), true),
                                                  {1e5, -2e5, 3e4}));
-         }, { 1098, 0xbd895e656a8b0042ULL, 0x3eef8d57f5f413d9ULL, 0x060bf691e1bfdfd7ULL}},
+         }, { 1098, 0x72edfca9f4649895ULL, 0x3eef8d57f5f413d9ULL, 0x060bf691e1bfdfd7ULL}},
         {"crowds", "sparse-30", [] {
              return fly(sparse_scene(30));
-         }, { 1079, 0x4220490fa0f47137ULL, 0x6ae1b9c650044f02ULL, 0x16ce0dfa4b2e45b0ULL}},
+         }, { 1079, 0xe89c29c6de0b6667ULL, 0x6ae1b9c650044f02ULL, 0x16ce0dfa4b2e45b0ULL}},
         {"crowds", "sparse-84", [] {
              return fly(sparse_scene(84));
-         }, { 1081, 0x0609140c9d01548bULL, 0xbacd4b32ad1ab1f3ULL, 0x685d5a136c6fc872ULL}},
+         }, { 1081, 0x731b4afa4af1dc32ULL, 0xbacd4b32ad1ab1f3ULL, 0x685d5a136c6fc872ULL}},
         {"crowds", "crowded-30", [] {
              return fly(crowded_scene(30));
-         }, {  966, 0xa86ca514e3a99544ULL, 0xb7ab20265ff87853ULL, 0x81601b84da3001e5ULL}},
+         }, {  966, 0x7942feac82dc5d12ULL, 0xb7ab20265ff87853ULL, 0x81601b84da3001e5ULL}},
         {"crowds", "crowded-84", [] {
              return fly(crowded_scene(84));
-         }, { 1191, 0xd47f2f86ab203756ULL, 0x51dc2ade49bc49ccULL, 0x6188470401ebc9d7ULL}},
+         }, { 1191, 0x24c99d2b8dd07a23ULL, 0x51dc2ade49bc49ccULL, 0x6188470401ebc9d7ULL}},
         {"crowds", "crowded-84-shifted", [] {
              return fly(crowded_scene(84, 0.001));
-         }, { 1177, 0x44bbe25ad515cf78ULL, 0xf5999d226c17ff44ULL, 0x918464d70596828fULL}},
+         }, { 1177, 0x7af8878ac393f275ULL, 0xf5999d226c17ff44ULL, 0x918464d70596828fULL}},
         {"crowds", "crowded-86-stranded", [] {
              return fly(crowded_scene(86, -0.01));
-         }, { 3600, 0xcb0475dfa3da7ae3ULL, 0x455090f98f944671ULL, 0xf6e3827712c5dbb2ULL}},
+         }, { 3600, 0x593bd52b2261ee20ULL, 0x455090f98f944671ULL, 0xf6e3827712c5dbb2ULL}},
         {"mixed", "compound", [] {
              return fly_compound();
-         }, {  900, 0x7c9d30af97509237ULL, 0xacb1d82c08ce3be7ULL, 0x9463b564d89154a9ULL}},
+         }, {  900, 0xde08c92ad0009506ULL, 0xacb1d82c08ce3be7ULL, 0x9463b564d89154a9ULL}},
         {"mixed", "routes", [] {
              return fly_routes();
-         }, { 1400, 0xf74dd01151153efdULL, 0xb4b8c404856e0b03ULL, 0x5466207a85377312ULL}},
+         }, { 1400, 0x808c9a2117e880dbULL, 0xb4b8c404856e0b03ULL, 0x5466207a85377312ULL}},
         {"mixed", "mixed-1", [] {
              return fly_mixed(1);
-         }, {  800, 0xb214dc0d0c1bafcdULL, 0x86598df8f26d2570ULL, 0x23a39f7b78ec45ceULL}},
+         }, {  800, 0x6f31e3b098dd08ceULL, 0x86598df8f26d2570ULL, 0x23a39f7b78ec45ceULL}},
         {"mixed", "mixed-2", [] {
              return fly_mixed(2);
-         }, {  800, 0x748f96cefd62c970ULL, 0x606410ea458c2c86ULL, 0x20702182ee937c5fULL}},
+         }, {  800, 0xf668a480cd203dfdULL, 0x606410ea458c2c86ULL, 0x20702182ee937c5fULL}},
         {"mixed", "mixed-3", [] {
              return fly_mixed(3);
-         }, {  800, 0x44d1c4591bda74a6ULL, 0x52b660037c90aec7ULL, 0x608ac7e58b330842ULL}},
+         }, {  800, 0x700fb2070e173fc3ULL, 0x52b660037c90aec7ULL, 0x608ac7e58b330842ULL}},
         {"mixed", "mixed-4", [] {
              return fly_mixed(4);
-         }, {  800, 0x6bf8463518ad3c9fULL, 0x7019d16426a3f607ULL, 0xf78cdb448026aa82ULL}},
+         }, {  800, 0x74f2a004b3ce43a0ULL, 0x7019d16426a3f607ULL, 0xf78cdb448026aa82ULL}},
         {"mixed", "mixed-weak-5", [] {
              return fly_mixed(5, 0.1);
-         }, {  800, 0xcbbf06ade432f4fcULL, 0xdd0e1a10ad4c01e8ULL, 0x680846812f5a6290ULL}},
+         }, {  800, 0x9c43af91fead2573ULL, 0xdd0e1a10ad4c01e8ULL, 0x680846812f5a6290ULL}},
         {"mixed", "mixed-weak-6", [] {
              return fly_mixed(6, 0.25);
-         }, {  800, 0x0649c8cb41d307f6ULL, 0xcd0a8e4624303b8cULL, 0x94306f92a952205eULL}},
+         }, {  800, 0xef22f9b3a6764974ULL, 0xcd0a8e4624303b8cULL, 0x94306f92a952205eULL}},
         {"mixed", "mixed-far-7", [] {
              return fly_mixed(7, 1.0, {3e8, -1e8, 2e7});
-         }, {  800, 0xc748ccffe7be37a1ULL, 0xfeadac5b6829bfacULL, 0xac0a52df207c014eULL}},
+         }, {  800, 0xbf7141dd3102266bULL, 0xfeadac5b6829bfacULL, 0xac0a52df207c014eULL}},
         {"mixed", "mixed-fine-8", [&] {
              return fly_mixed(8, 1.0, {}, tolerance(1e-9));
-         }, {  800, 0xa5ca8ef3cfe0e0adULL, 0x85c0a6c4c929d340ULL, 0x57a46f759f869934ULL}},
+         }, {  800, 0xc4f23d235069ce25ULL, 0x85c0a6c4c929d340ULL, 0x57a46f759f869934ULL}},
         {"mixed", "mixed-coarse-9", [&] {
              return fly_mixed(9, 1.0, {}, tolerance(0.05));
-         }, {  800, 0x76ea48c3fd7b2ca3ULL, 0xde60544c4c8e9958ULL, 0x1e3257de5f2fd0a9ULL}},
+         }, {  800, 0xd1b962f92da6dca5ULL, 0xde60544c4c8e9958ULL, 0x1e3257de5f2fd0a9ULL}},
         {"slow", "sparse-256", [] {
              return fly(sparse_scene(256));
-         }, { 1082, 0x960718b9af8d3a08ULL, 0xbd987f386b278f01ULL, 0x53cf7c9ff30d792aULL}},
+         }, { 1082, 0xd24934318dff7c1eULL, 0xbd987f386b278f01ULL, 0x53cf7c9ff30d792aULL}},
         {"slow", "crowded-256", [] {
              return fly(crowded_scene(256));
-         }, { 1496, 0x409cc7ef629bbaf7ULL, 0x9d8dfb950da7cbbdULL, 0xec7432c6f4dc049cULL}},
+         }, { 1496, 0x4e2a352327a60a3fULL, 0x9d8dfb950da7cbbdULL, 0xec7432c6f4dc049cULL}},
         // clang-format on
     };
 }

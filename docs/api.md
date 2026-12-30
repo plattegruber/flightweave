@@ -263,7 +263,7 @@ tick to the next, and no pointer.
 | Compare | `operator==`, or `hash(memory)` |
 | Move the origin, or change the frame velocity | `rebase(memory, {translation, velocity, new_revision})`, then send `Clock::frame_revision = new_revision` from the next snapshot on |
 
-- **Size:** `sizeof(Memory)` is 367,672 bytes at the default capacity of 256 agents and 32 groups,
+- **Size:** `sizeof(Memory)` is 371,768 bytes at the default capacity of 256 agents and 32 groups,
   about 1.4 kB per agent, a third of it for release B. Keep it off small stacks.
 - **Capacity** is fixed at compile time by `FLIGHTWEAVE_MAX_AGENTS` and `FLIGHTWEAVE_MAX_GROUPS`.
   Every translation unit of a program must agree on them; the CMake target exports them.
@@ -364,6 +364,6 @@ The interface of release B is in the headers so that it can be read and built ag
 you: `step()` refuses a snapshot that has a socket, or an agent with a `docking.command` or a
 `docking.socket`, with `Problem::NotImplemented`; `assign()` returns
 `AssignStatus::NotImplemented`, never `feasible`. `Approach` orders and `has_orientation` are never
-produced and `GroupReport::unmatched` is always 0. `reference()` does evaluate an `Approach` order
+produced, and `GroupReport::unmatched` and `required_missing` are always 0. `reference()` does evaluate an `Approach` order
 already. The design is in [design-b.md](design-b.md). There is no assembly adapter. See
 [limitations.md](limitations.md#left-for-releases-b-and-c).

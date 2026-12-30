@@ -1227,8 +1227,8 @@ investigate, not a tolerated event: it means an assumption was broken.
 - **Memory.** A plain value: `Memory{}` is reset; copying is save and restore; `operator==`
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
-  `rebase()` transforms together. Sizes at default capacity: 367,672 bytes, of which 106,496 are
-  release B's `docks` (416 each, unused by a host without sockets); before `memory_version` 7
+  `rebase()` transforms together. Sizes at default capacity: 371,768 bytes, of which 110,592 are
+  release B's `docks` (432 each, unused by a host without sockets); before `memory_version` 7
   261,168 bytes (1,016 per agent;
   257,072 and 1,000 before the stand-off of section 4.9; `last_to_target` of version 6 fits in
   what was padding;

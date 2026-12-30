@@ -159,9 +159,12 @@ void add_dock(detail::Hasher& h, const DockMemory& d) {
     add_word(h, d.corridor);
     add_word(h, d.stage);
     add_word(h, d.front);
+    add_word(h, d.cleared);
     add_word(h, d.stepped_back);
     add_word(h, d.waiting_since);
     add_word(h, d.front_since);
+    add_word(h, d.turn_tick);
+    h.add(d.turn_best);
     h.add(d.station);
     h.add(d.waiting_direction);
 

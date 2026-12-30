@@ -61,11 +61,14 @@ struct GroupReport {
     Id id = no_id;
     std::uint32_t members = 0;    // agents naming this group, every flight state
     std::uint32_t guided = 0;     // of those, the ones that received an order
-    std::uint32_t arrived = 0;    // guided members inside the ArrivalPolicy for its hold_time
+    // Guided members inside the ArrivalPolicy for its hold_time, and members locked in a socket,
+    // unless their command is Withdraw.
+    std::uint32_t arrived = 0;
     std::uint32_t waiting = 0;
     std::uint32_t blocked = 0;
     std::uint32_t conflicts = 0;
-    // Every guided member has arrived. False for a group with no guided member.
+    // Every guided and every locked member has arrived, there is at least one of them, and
+    // unmatched and required_missing are 0. False for a group with no guided and no locked member.
     bool ready = false;
     bool target_missing = false;
     bool target_stale = false;
@@ -85,8 +88,12 @@ struct GroupReport {
     std::uint32_t waypoint_index = 0;  // route position of the least advanced guided member
     // Release B: members with docking.seeking that have no docking.socket. (Who is missing where,
     // and why, is what assign() reports.) A member with a socket counts as arrived while it is
-    // Phase::ReadyToLatch, and not before.
+    // Phase::ReadyToLatch or locked, and not before.
     std::uint32_t unmatched = 0;
+    // Release B: the crew is not complete. Of the owners that a member is committed to (command
+    // Approach) or locked in, the required sockets in which nobody is locked and for which nobody
+    // is ReadyToLatch. Whose member that would be does not matter.
+    std::uint32_t required_missing = 0;
 };
 
 struct Event {

@@ -363,6 +363,7 @@ Findings config_findings(const Config& config, double dt) {
     f.range(d.latch_time, 0.0, 600.0, bad);
     f.range(d.turn_time, 0.0, 3600.0, bad);
     f.range(d.turn_share, 0.0, 1.0, bad, open);
+    f.range(d.station_share, 0.0, 1.0, bad, open);
     f.range(d.release_margin, 0.0, 1e3, bad);
     return f;
 }
@@ -563,12 +564,15 @@ Findings socket_findings(const Socket& socket) {
     f.add_if(!enumerator_at_most(socket.state, SocketState::Closed), bad);
     f.non_negative(socket.staging, bad);
     f.positive(socket.approach_speed, bad);
-    f.positive(socket.funnel_radius, bad);
+    f.range(socket.funnel_radius, 0.0, 1.0, bad, open);
     f.range(socket.funnel_slope, 0.0, 1.0, bad);
     f.non_negative(socket.motion_uncertainty, bad);
-    f.range(socket.capture.position, 0.0, max_magnitude, bad, open);
+    // No deeper past the socket than the funnel is wide. If the radius itself is no number, that
+    // is what is reported, and the bound here is the largest a radius may have.
+    const double deepest = is_finite(socket.funnel_radius) ? socket.funnel_radius : 1.0;
+    f.range(socket.capture.position, 0.0, deepest, bad, open);
     f.range(socket.capture.speed, 0.0, max_magnitude, bad, open);
-    f.range(socket.capture.angle, 0.0, max_magnitude, bad, open);
+    f.range(socket.capture.angle, 0.0, 0.1, bad, open);  // shoe_state() is exact enough to 0.2
     f.range(socket.capture.rate, 0.0, max_magnitude, bad, open);
     f.non_negative(socket.capture.hold_time, bad);
     return f;

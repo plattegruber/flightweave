@@ -68,7 +68,9 @@ struct Ability {
     Vec3 axis_negative{};
     // s, >= 0. Turn response: how long the pilot takes to swing its thrust to a new demand.
     // Planned as a delay before the braking of every contingency, and allowed for before an
-    // achieved acceleration is compared with a changed order (Feedback).
+    // achieved acceleration is compared with a changed order (Feedback). Release B certifies the
+    // way out of a corridor for a retreat that begins at once and for one that begins this much
+    // later: with about 0.5 s and more an agent is not let in (Reason::NoWayOut).
     double response_time = 0;
     // s, >= 0. Wake-up latency from issuing an order to thrust changing. Planned in whole
     // coordination ticks, rounded up together with Clock::snapshot_age; at most
@@ -116,7 +118,8 @@ enum class FlightState : std::uint8_t {
     // Parked, locked or otherwise part of another body. No order, and not traffic: its
     // geometry must be covered by its owner's Contact proxy. With docking.socket set it is
     // LOCKED in that socket, the change to this state is the host's lock acknowledgement, and
-    // the owner is made large enough by the library (docking.h, THE OWNER'S SIZE).
+    // the owner is made large enough by the library (docking.h, THE OWNER'S SIZE). If the
+    // library had let it into the corridor, the owner has that size already.
     Excluded,
 };
 

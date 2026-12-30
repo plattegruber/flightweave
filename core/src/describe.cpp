@@ -70,6 +70,10 @@ const char* describe(Reason reason) {
         case Reason::CannotDock: return "cannot dock";
         case Reason::OffApproach: return "off the approach";
         case Reason::Withdrawing: return "withdrawing";
+        case Reason::NoWayOut: return "no way out";
+        case Reason::AxisInward: return "axis inward";
+        case Reason::OwnerCrowded: return "owner crowded";
+        case Reason::MakingRoom: return "making room";
     }
     return "unknown";
 }
@@ -179,6 +183,7 @@ const char* describe(MatchReason reason) {
         case MatchReason::NotWorthIt: return "not worth it";
         case MatchReason::PinUnusable: return "pinned socket cannot be used";
         case MatchReason::NotAvailable: return "not available";
+        case MatchReason::SeatLost: return "socket went to another in its corridor";
     }
     return "unknown";
 }

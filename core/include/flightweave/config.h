@@ -54,6 +54,8 @@ inline constexpr std::size_t max_problems = 32;
 // 6: AgentMemory gained last_to_target, by which a target that was moved is noticed; hold_since
 //    now follows the three flags of the arrival (the size is unchanged).
 // 7: Memory gained dock_count and docks, what release B carries of a docking.
-inline constexpr std::uint32_t memory_version = 7;
+// 8: DockMemory gained cleared, turn_tick and turn_best, and stepped_back became the reason for it
+//    (16 bytes more per agent).
+inline constexpr std::uint32_t memory_version = 8;
 
 }  // namespace flightweave

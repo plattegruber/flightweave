@@ -645,10 +645,14 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     CHECK(changed([](Memory& m) { m.docks[0].corridor = 8; }));
     CHECK(changed([](Memory& m) { m.docks[0].stage = DockStage::Leaving; }));
     CHECK(changed([](Memory& m) { m.docks[0].front = true; }));
-    CHECK(changed([](Memory& m) { m.docks[0].stepped_back = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].stepped_back = Reason::Stalled; }));
     CHECK(changed([](Memory& m) { m.docks[0].waiting_since = 9; }));
     CHECK(changed([](Memory& m) { m.docks[0].front_since = 9; }));
     CHECK(changed([](Memory& m) { m.docks[0].station = 17.5; }));
+    // Of memory_version 8: the turn that is counted, and who counts for the owner's size.
+    CHECK(changed([](Memory& m) { m.docks[0].cleared = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].turn_tick = 9; }));
+    CHECK(changed([](Memory& m) { m.docks[0].turn_best = 12.5; }));
     CHECK(changed([](Memory& m) { m.docks[0].waiting_direction.y = 1.0; }));
     CHECK(changed([](Memory& m) { m.docks[0].position.x = 5.0; }));
     CHECK(changed([](Memory& m) { m.docks[0].axis.x = 0.5; }));

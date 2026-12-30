@@ -22,6 +22,9 @@
 //   [expiry, expiry + retreat_time)   EXPIRED: `retreat_acceleration`, out of the corridor
 //   [expiry + retreat_time, ...)  brake to `rest_velocity` at `fallback_brake`, and keep it
 //
+// This is, second for second, the path that was certified. (Ability::response_time is no part of
+// it: the way out holds for a retreat that begins that much later, too.)
+//
 // and the attitude is `orientation` turning at `angular_velocity` from second 0 on, through every
 // stage: the shoe must not swing while it is near the socket.
 //

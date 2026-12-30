@@ -16,7 +16,7 @@
 //   Rebasing   Memory holds a few positions and velocities in the reference frame. When
 //              the host moves the origin or changes the frame velocity it must call rebase(),
 //              which transforms them together; step() rejects a frame_revision mismatch.
-//   Size       sizeof(Memory) is about 1.4 kB per agent of capacity (368 kB at the default
+//   Size       sizeof(Memory) is about 1.4 kB per agent of capacity (372 kB at the default
 //              256). Keep it off small stacks.
 //
 // The fields are documented for trace tools and tests. Treat them as read-only; their layout
@@ -163,10 +163,17 @@ struct DockMemory {
     Id owner = no_id;     // a contact
     Id corridor = no_id;  // Socket::corridor
     DockStage stage = DockStage::Transit;
-    bool front = false;         // next for its corridor
-    bool stepped_back = false;  // was next, could not enter, and lets others try for turn_time
-    Tick waiting_since = 0;     // when it was committed to this socket, or last stepped back
-    Tick front_since = 0;       // when it was on station as the next one, or stepped back
+    bool front = false;    // it has the turn: next for its corridor
+    bool cleared = false;  // and is counted in the owner's size: nobody is in the way of that
+    // Why it gave up its turn or its corridor and lets others try for turn_time; None: it did not.
+    Reason stepped_back = Reason::None;
+    Tick waiting_since = 0;  // when it was committed to this socket, or last stepped back
+    Tick front_since = 0;    // when it was given the turn, or stepped back
+    // The clock of a turn, and in the corridor of the way in: when it last came nearer, and how
+    // near that was, m. In a turn the distance to the staging point, 0 once it has been on it; in
+    // the corridor the depth.
+    Tick turn_tick = 0;
+    double turn_best = 0;
     // m, how far from the owner's centre the station is that it was last sent to; 0: none yet.
     // Another value is another leg, like a new slot.
     double station = 0;
@@ -174,7 +181,8 @@ struct DockMemory {
     // has to wait.
     Vec3 waiting_direction{};
 
-    // The socket as it was when the corridor was entered, owner axes.
+    // The socket as it was when the corridor was entered, owner axes. Flown by until the agent is
+    // out (docking.h, the slot pose).
     Vec3 position{};            // m
     Vec3 axis{};
     Quat orientation{};
@@ -182,7 +190,8 @@ struct DockMemory {
     double funnel_slope = 0;
     double funnel_depth = 0;    // m, CaptureTolerance::position
     double uncertainty = 0;     // m/s^2, the socket's and the pilot's
-    double approach_speed = 0;  // m/s, the largest at which every point of the way in had a way out
+    // m/s, the largest at which every depth looked at had a way out; 0: not looked at yet, or none.
+    double approach_speed = 0;
     double full_radius = 0;     // m, of the owner, every other socket filled
 
     // The owner at Memory::tick, reference frame.
