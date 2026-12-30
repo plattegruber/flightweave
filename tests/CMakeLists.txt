@@ -116,6 +116,30 @@ if(TARGET flightweave_host)
   crowded_test(exchange_140 "crowded;slow" 3600 140 --exchange)
 endif()
 
+# No result changes (state_hashes.cpp): Memory, orders and decisions of every tick of a broad
+# set of scenes, hashed and compared with values pinned in the source. An optimisation of the
+# core must pass; a change that is meant to alter decisions records new pins, after the
+# acceptance cases and the crowded distribution have been flown. Off x86-64 GCC and Clang the
+# scenes are flown and reported as skipped (exit code 77): the library promises identical bits
+# for one build only.
+if(TARGET flightweave_host)
+  add_executable(flightweave_state_hashes state_hashes.cpp
+    ${PROJECT_SOURCE_DIR}/bench/scenarios.cpp)
+  target_include_directories(flightweave_state_hashes PRIVATE ${PROJECT_SOURCE_DIR}/bench)
+  target_link_libraries(flightweave_state_hashes PRIVATE flightweave_host flightweave_warnings)
+  target_compile_definitions(flightweave_state_hashes PRIVATE
+    FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
+  if(MSVC)
+    target_compile_options(flightweave_state_hashes PRIVATE /EHsc)
+  endif()
+  foreach(set acceptance crowds mixed slow)
+    add_test(NAME state_hashes.${set} COMMAND flightweave_state_hashes --set ${set})
+    set_tests_properties(state_hashes.${set} PROPERTIES
+      LABELS "state_hashes" TIMEOUT 3600 SKIP_RETURN_CODE 77)
+  endforeach()
+  set_tests_properties(state_hashes.slow PROPERTIES LABELS "state_hashes;slow")
+endif()
+
 # The JetSelect example has its own test program, built with it
 # (-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON): the drone loader, the rigid-body integration
 # and the pilot. It is the only test code that links jetselect.
