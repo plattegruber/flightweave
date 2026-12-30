@@ -1,6 +1,8 @@
 // Module "progress": the stall ladder and the arrival latch. Specified in progress.h.
 #include "progress.h"
 
+#include <array>
+
 #include "arrival.h"
 #include "route.h"
 #include "sides.h"
@@ -11,6 +13,12 @@ namespace {
 
 // How long an agent backs out of a stand-off, in units of Progress::flip_cooldown.
 constexpr double stand_off_cooldowns = 2.0;
+// How far: until the two centres are this many times both radii apart.
+constexpr double stand_off_reach = 3.0;
+// How long after Progress::blocked_after an agent stops trying, in the same units: the last
+// thing tried, the senior's stand-off, begins at blocked_after and lasts two, and there is one
+// more to use the room it made.
+constexpr double last_try_cooldowns = stand_off_cooldowns + 1.0;
 
 // Index of the agent with this id, npos if it is not in the snapshot. Agents are in
 // ascending id.
@@ -66,6 +74,11 @@ bool flip_against_limiter(AgentMemory& memory) {
         flipped = true;
     }
     return flipped;
+}
+
+// Whether the agent is as good as at its berth: its body covers it.
+bool at_berth(const AgentView& agent) {
+    return length_squared(agent.point - agent.target.position) < agent.radius * agent.radius;
 }
 
 // `v` without its part along unit vector `e`, normalised; zero if nothing is left.
@@ -136,6 +149,19 @@ double run_to_go(const AgentView& agent, Vec3 to_aim, Vec3 aim_velocity) {
     return away > 0 ? distance + away * away / brake : distance;
 }
 
+// The largest acceleration of the agent and its target relative to one another, m/s^2: the
+// agent's own limits plus the target's feedforward.
+double largest_acceleration(const AgentView& agent) {
+    double a = agent.planning.acceleration;
+    if (agent.planning.contingency_brake > a) {
+        a = agent.planning.contingency_brake;
+    }
+    if (agent.planning.arrival_brake > a) {
+        a = agent.planning.arrival_brake;
+    }
+    return a + length(agent.target.acceleration);
+}
+
 // The most that what is left to fly can grow in one tick of `dt` through the motion of the
 // agent and of its target, as opposed to the target being put somewhere else. With w the
 // relative velocity, a the largest relative acceleration (the agent's own limits plus the
@@ -155,14 +181,7 @@ double largest_growth(const AgentView& agent, Vec3 relative_velocity, double dis
     if (!(brake > 0)) {
         return infinity;
     }
-    double a = agent.planning.acceleration;
-    if (agent.planning.contingency_brake > a) {
-        a = agent.planning.contingency_brake;
-    }
-    if (brake > a) {
-        a = brake;
-    }
-    a += length(agent.target.acceleration);
+    const double a = largest_acceleration(agent);
     const double speed = length(relative_velocity);
     const double dw = a * dt;
     const double dr = speed * dt + 0.5 * dw * dt;
@@ -177,6 +196,33 @@ double largest_growth(const AgentView& agent, Vec3 relative_velocity, double dis
 }
 
 }  // namespace
+
+void notice_moved_target(const AgentView& agent, AgentMemory& memory, const Config& config,
+                         std::uint32_t elapsed_ticks, double dt) {
+    if (!can_stall(agent, memory)) {
+        memory.last_to_target = AgentMemory{}.last_to_target;
+        return;
+    }
+    const std::array<float, 3> last = memory.last_to_target;
+    const Vec3 now = agent.target.position - agent.point;
+    memory.last_to_target = {static_cast<float>(now.x), static_cast<float>(now.y),
+                             static_cast<float>(now.z)};
+    if (!(static_cast<double>(last[0]) < infinity)) {
+        return;  // not measured at the last tick
+    }
+    const Vec3 before{static_cast<double>(last[0]), static_cast<double>(last[1]),
+                      static_cast<double>(last[2])};
+    const double t = static_cast<double>(elapsed_ticks) * dt;
+    const double a = largest_acceleration(agent);
+    const Vec3 flown = now - (agent.target.velocity - agent.point_velocity) * t;
+    // Single precision holds `before` to about one part in 10^7.
+    const double bound = config.progress.progress_epsilon + a * t * t + 1e-6 * length(before);
+    if (length_squared(flown - before) > bound * bound) {
+        memory.best_remaining = infinity;
+        memory.stand_off_id = no_id;
+        memory.stand_off_tick = 0;
+    }
+}
 
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
                           Tick tick, double dt, const RouteAim* aim) {
@@ -208,15 +254,14 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
                                       : path_to_go(agent, to_target) +
                                                 static_cast<double>(memory.berth_extra);
 
-    // A target that was moved. Nothing tells the library that a destination or a slot was
-    // given a new value, a frame put somewhere else or given another velocity: a group's
-    // revision need not change for it and an agent without a group has none. But what is
-    // left to fly can only grow so fast by flying (largest_growth); when it has grown by
-    // more than that since the last tick, the target is not where or what it was, and the
-    // record set against the old one says nothing about the way to the new one. Without
-    // this an agent sent on from a destination it had reached was "without progress" for the
-    // whole flight to the next: Waiting after 2 s, Blocked with host_assist after 15 s, in
-    // open space at cruise. The record starts afresh, exactly as on a new leg; the route
+    // A target that was moved, once more (notice_moved_target sees one that was put somewhere
+    // else): a frame given another velocity, or a way round taken berths that appeared or
+    // ended. What is left to fly can only grow so fast by flying (largest_growth); when it
+    // has grown by more than that since the last tick, the target or the way to it is not
+    // what it was, and the record set against the old one says nothing about the new one.
+    // Without this an agent sent on from a destination it had reached was "without progress"
+    // for the whole flight to the next: Waiting after 2 s, Blocked with host_assist after
+    // 15 s, in open space at cruise. The record starts afresh, exactly as on a new leg; the route
     // position and the leg length stay (the route was not changed).
     {
         const double before = static_cast<double>(memory.last_remaining);
@@ -286,6 +331,13 @@ std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Con
     return stage;
 }
 
+bool has_given_up(const World& world, const AgentMemory& memory) {
+    const Progress& progress = world.config->progress;
+    return memory.stall_stage >= 4 &&
+           seconds_since(world.tick, memory.progress_tick, world.dt) >=
+                   progress.blocked_after + last_try_cooldowns * progress.flip_cooldown;
+}
+
 bool backing_out(const World& world, const AgentMemory& memory) {
     return memory.stand_off_id != no_id &&
            seconds_since(world.tick, memory.stand_off_tick, world.dt) <
@@ -314,9 +366,18 @@ void update_stand_off(const World& world, std::uint32_t agent, AgentMemory& memo
         !(them.rest_velocity == self.rest_velocity)) {
         return;
     }
-    const bool junior = them.in->priority != self.in->priority
-                                ? them.in->priority > self.in->priority
-                                : them.in->id < self.in->id;
+    // One that is as good as at its berth is not what has to move: the other one is, however
+    // the two rank. But only if the other one is held up by it in turn and so will move.
+    const bool here = at_berth(self);
+    const bool there = at_berth(them);
+    if (here && !there && theirs.limiter_kind == Entity::Agent &&
+        theirs.limiter_id == self.in->id) {
+        return;
+    }
+    const bool outranked = them.in->priority != self.in->priority
+                                   ? them.in->priority > self.in->priority
+                                   : them.in->id < self.in->id;
+    const bool junior = here == there ? outranked : there;
     const Progress& progress = world.config->progress;
     const double after = junior ? 0.5 * (progress.flip_after + progress.blocked_after)
                                 : progress.blocked_after;
@@ -336,6 +397,18 @@ Vec3 stand_off_away(const World& world, std::uint32_t agent, const AgentMemory& 
         return {};
     }
     return normalized(world.agents[agent].position - world.agents[other].position);
+}
+
+double stand_off_room(const World& world, std::uint32_t agent, const AgentMemory& memory) {
+    const std::uint32_t other = find_agent_view(world, memory.stand_off_id);
+    if (other == npos) {
+        return 0;
+    }
+    const AgentView& self = world.agents[agent];
+    const AgentView& them = world.agents[other];
+    const double room = stand_off_reach * (self.radius + them.radius) -
+                        length(self.position - them.position);
+    return room > 0 ? room : 0.0;
 }
 
 Vec3 stall_sidestep(const World& world, std::uint32_t agent, const AgentMemory& memory,

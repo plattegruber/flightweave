@@ -401,6 +401,9 @@ void clear_plan(AgentMemory& memory) {
     // record stays, so the cooldown still holds if control comes back.
     memory.best_remaining = blank.best_remaining;
     memory.last_remaining = blank.last_remaining;
+    memory.last_to_target = blank.last_to_target;
+    memory.stand_off_id = no_id;
+    memory.stand_off_tick = 0;
     memory.berth_blocked = false;
     memory.berth_direction = 0;
     memory.berth_extra = 0;

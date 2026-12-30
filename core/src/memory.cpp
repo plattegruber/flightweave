@@ -100,13 +100,14 @@ void add_agent(detail::Hasher& h, const AgentMemory& a) {
     add_word(h, a.flip_tick);
     add_word(h, a.stand_off_id);
     add_word(h, a.stand_off_tick);
+    for (const float part : a.last_to_target) h.add(static_cast<double>(part));
     add_word(h, a.limiter_kind);
     add_word(h, a.limiter_id);
 
     add_word(h, a.holding);
-    add_word(h, a.hold_since);
     add_word(h, a.inside);
     add_word(h, a.arrived);
+    add_word(h, a.hold_since);
 
     h.add(a.authority_scale);
     h.add(a.tracking_error);

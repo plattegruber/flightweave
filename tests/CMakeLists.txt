@@ -76,12 +76,12 @@ endif()
 #   arrives_*   flights in which members used to strand, before the route round taken berths
 #               or (the shifted ones) with it but before the stand-off: all arrive.
 #   honest_*    flights in which members still strand: each must say so (Blocked, host_assist,
-#               the agent in its way), and clearance must hold.
+#               the agent in its way) and have stopped, and clearance must hold.
 #   exchange_*  the same flights with the host's remedy, handing berths on: all arrive.
 # If a change to the core moves a flight from one kind to the other, fly the distribution again
 # (crowded_flight N --honest --shift S) before touching the list.
 #
-# The label "slow" marks the scenes of 120 agents and more (up to two minutes each in a Release
+# The label "slow" marks the scenes of 120 agents and more (up to three minutes each in a Release
 # build; ctest -LE slow leaves them out). The timeouts are for a sanitizer build on a slow
 # machine.
 if(TARGET flightweave_host)
@@ -105,11 +105,14 @@ if(TARGET flightweave_host)
   # the squeeze as well: flown again with the snapshot arrays shuffled every tick.
   crowded_test(shuffled_88 crowded 1800 88 --shuffle)
   crowded_test(shuffled_88_shifted crowded 1800 88 --shuffle --shift 0.001)
+  # An agent that is backing out of a stand-off is sent somewhere else: it goes there.
+  crowded_test(retarget_88_shifted crowded 1800 88 --retarget --shift 0.001)
   foreach(count 120 200 256)
     crowded_test(arrives_${count} "crowded;slow" 3600 ${count})
   endforeach()
   crowded_test(arrives_256_shifted "crowded;slow" 3600 256 --shift 0.01)
   crowded_test(honest_140 "crowded;slow" 3600 140 --honest)
+  crowded_test(honest_240 "crowded;slow" 3600 240 --honest)
   crowded_test(exchange_140 "crowded;slow" 3600 140 --exchange)
 endif()
 

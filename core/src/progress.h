@@ -28,11 +28,11 @@ namespace flightweave::detail {
 // through its target at speed does not leave a record it cannot improve on.
 // An agent that is holding, has no goal or no valid target never stalls, and its
 // best_remaining is forgotten: it starts afresh from wherever it is when it flies again.
-// So does one whose target was moved: when what is left to fly has grown since the last tick
-// (memory.last_remaining) by more than the agent's and the target's own motion can account
-// for (largest_growth in progress.cpp: about |w| dt + 3 |w| a dt / b), the target was given
-// a new place or velocity, and the record against the old one is dropped. A jump smaller
-// than that bound (a few metres at cruise) is not noticed and needs no new record.
+// So does one whose target was put somewhere else (notice_moved_target), and one that has more
+// left to fly than at the last tick (memory.last_remaining) by more than the agent's and the
+// target's own motion can account for (largest_growth in progress.cpp: about
+// |w| dt + 3 |w| a dt / b): its target was given another velocity, or its way round taken
+// berths changed.
 // Without progress for t seconds ((tick - progress_tick) * dt):
 //   t >= waiting_after   stage 1: Status::Waiting, Reason::Stalled
 //   t >= sidestep_after  stage 2: the preference gains a sidestep (stall_sidestep)
@@ -54,20 +54,44 @@ namespace flightweave::detail {
 std::uint8_t update_stall(const AgentView& agent, AgentMemory& memory, const Config& config,
                           Tick tick, double dt, const RouteAim* aim = nullptr);
 
+// A MOVED TARGET. Once per tick per guided agent, before update_stall. Nothing tells the library
+// that a destination or a slot was given a new value, or a frame put somewhere else: a group's
+// revision need not change for it, and an agent without a group has none. With r the vector
+// from the agent to its target and w its velocity relative to the target's, r changes by
+// -w dt in a tick, up to a dt^2 (a: the agent's limits plus the target's feedforward). If it
+// is further than that and progress_epsilon from where it should be, the target was moved (or
+// the body was): the record against the old one is dropped, as on a new leg, and with it a
+// stand-off, which was about the way to the old one. A smaller jump is not noticed.
+void notice_moved_target(const AgentView& agent, AgentMemory& memory, const Config& config,
+                         std::uint32_t elapsed_ticks, double dt);
+
+// Whether the agent has been Blocked so long that everything the ladder has to offer was tried:
+// blocked_after + 3 flip_cooldown without progress (the senior's stand-off begins at
+// blocked_after and lasts two; the third is to use the room it made). From here on the
+// preference is the way to its berth and nothing else: no sidestep, and the comfort gap to
+// other agents counts again. So it comes to rest in front of what blocks it and moves on when
+// that has gone, instead of being flown to and fro beside it for as long as it stands there.
+// A stand-off it has not had yet in this stall is still taken, once.
+bool has_given_up(const World& world, const AgentMemory& memory);
+
 // STAND-OFF. Two stalled agents can shut each other in: one stopped short of its berth because
 // another waits beside it, and that one cannot leave because of the first. Neither sidestep nor
 // flip ends that, both keep the agent where the trouble is. So one of them backs out: for twice
-// Progress::flip_cooldown it flies straight away from the other at the sidestep speed, and its
-// berth does not count as about to be taken meanwhile (berth.cpp), which opens the way past it.
+// Progress::flip_cooldown it flies straight away from the other at the sidestep speed, until
+// the two centres are three times both radii apart (it then waits there), and its berth does
+// not count as about to be taken meanwhile (berth.cpp), which opens the way past it.
 //
 // update_stand_off, once per tick per guided agent, after update_stall of ALL agents (it reads
 // the other's stage and writes only the agent's own memory, so the order does not matter).
 // Begins when this agent and the agent that limits it are both at stage 3 or above, have the
 // same rest velocity, and this one has been without progress for half way between flip_after
 // and blocked_after (the junior: lower priority, then higher id) or for blocked_after (the
-// other, if that did not help). Once per stall, and not twice running for the same agent: what
+// other, if that did not help). If just one of them is as good as at its berth (nearer than its
+// own radius) the other is the junior, and that one stays, unless the other is held up by a
+// third and so will not move. Once per stall, and not twice running for the same agent: what
 // one retreat did not solve is left to the host, and the agent stays Blocked. Forgotten when
-// the agent holds or has no goal. It changes the preference only, never a check.
+// the agent holds, has no goal or is given another target or leg (notice_moved_target,
+// begin_leg). It changes the preference only, never a check.
 void update_stand_off(const World& world, std::uint32_t agent, AgentMemory& memory);
 
 // Whether the agent with this memory is backing out on this tick.
@@ -77,12 +101,16 @@ bool backing_out(const World& world, const AgentMemory& memory);
 // if that agent has left the snapshot, or if the two centres coincide.
 Vec3 stand_off_away(const World& world, std::uint32_t agent, const AgentMemory& memory);
 
+// m, how much further it has to back out. Zero if it is far enough or that agent has left.
+double stand_off_room(const World& world, std::uint32_t agent, const AgentMemory& memory);
+
 // The sidestep of stage 2 and above: sidestep_fraction * cruise along the latched side
 // against memory.limiter, made perpendicular to the direction of the aim (the unit of that
 // perpendicular part; the agent's lateral axis if the side lies along the aim). If no side is
 // latched and the limiter is the detour obstacle, the side the detour plane implies is used.
-// Zero below stage 2 or without a limiter or side. At stage 4 with the route blocked the
-// preference drops it again and asks for rest (preferred_velocity, after the detour).
+// Zero below stage 2 or without a limiter or side. The preference shortens it to the speed
+// asked for toward the aim, and drops it when the agent has given up (has_given_up) and at
+// stage 4 with the route blocked, where it asks for rest (preferred_velocity).
 Vec3 stall_sidestep(const World& world, std::uint32_t agent, const AgentMemory& memory,
                     Vec3 aim_direction, double cruise);
 

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -1088,6 +1089,77 @@ TEST_CASE("composition: a moving frame is the rest frame of the cap and of the a
     CHECK(scene.prefer(a).wants_hold);
     scene.agents[a].position = scene.agents[a].point = {0.0, 499.2, 0.0};
     CHECK_FALSE(scene.prefer(a).wants_hold);
+}
+
+TEST_CASE("the sidestep is no faster than the way to the berth, and ends", "[preference][compose]") {
+    // 102, stalled 1.2 m short of its berth beside 101, which is in its way.
+    Scene scene;
+    const std::uint32_t group = scene.add_group(1, {}, plain_style());
+    scene.add_agent(101, {12, 0, 0}, {12, 40, 0}, group);
+    const std::uint32_t agent = scene.add_agent(102, {0, 0, 0}, {0, 1.2, 0}, group);
+    scene.link();
+    AgentMemory& m = scene.memory[agent];
+    m.leg_length = 400.0;
+    m.stall_stage = 4;
+    m.limiter_kind = Entity::Agent;
+    m.limiter_id = 101;
+    m.progress_tick = 100;
+    m.side_count = 1;
+    m.sides[0].kind = Entity::Agent;
+    m.sides[0].other = 101;
+    m.sides[0].side = {-1, 0, 0};
+    const Progress& progress = scene.config.progress;
+    const Tick tried = static_cast<Tick>(
+            (progress.blocked_after + 3.0 * progress.flip_cooldown) / tick_dt + 0.5);
+
+    // It was 0.3 of cruise, 4 m/s, where the arrival curve asks for well under one.
+    scene.world.tick = 100 + tried - 1;
+    const Preference tries = scene.prefer(agent);
+    REQUIRE(tries.cruise > 13.0);
+    REQUIRE(length(tries.goal_velocity) < 1.0);
+    CHECK_THAT(length(tries.sidestep), WithinRel(length(tries.goal_velocity), 1e-12));
+    CHECK(tries.sidestep.x < 0.0);
+    CHECK(tries.squeeze);
+
+    // Everything was tried: the way to the berth is all that is left of the preference.
+    scene.world.tick = 100 + tried;
+    const Preference rests = scene.prefer(agent);
+    CHECK(rests.sidestep == Vec3{});
+    CHECK_FALSE(rests.squeeze);
+    CHECK(length(rests.goal_velocity) > 0.0);
+
+    // Far from the berth it is the share of cruise it always was.
+    scene.world.tick = 100 + tried - 1;
+    scene.agents[agent].target.position = {0, 300, 0};
+    const Preference far = scene.prefer(agent);
+    CHECK_THAT(length(far.sidestep), WithinRel(progress.sidestep_fraction * far.cruise, 1e-12));
+}
+
+TEST_CASE("an agent that makes room stops when it has made enough", "[preference][compose]") {
+    Scene scene;
+    const std::uint32_t group = scene.add_group(1, {}, plain_style());
+    scene.add_agent(101, {0, 0, 0}, {0, 40, 0}, group);
+    const std::uint32_t agent = scene.add_agent(102, {10, 0, 0}, {10, 30, 0}, group);
+    scene.link();
+    AgentMemory& m = scene.memory[agent];
+    m.leg_length = 400.0;
+    m.stand_off_id = 101;
+    m.stand_off_tick = 100;
+    scene.world.tick = 100;
+    const Preference first = scene.prefer(agent);
+    CHECK(first.velocity.x > 2.0);
+    CHECK(std::fabs(first.velocity.y) < 1e-9);
+    // Ten seconds at the sidestep speed took it 37 m away.
+    const Tick last = 100 + static_cast<Tick>(2.0 * scene.config.progress.flip_cooldown / tick_dt);
+    double furthest = 0.0;
+    while (scene.world.tick + 1 < last) {
+        scene.fly(agent, scene.prefer(agent));
+        furthest = std::max(furthest, length(scene.agents[agent].position));
+    }
+    INFO("furthest " << furthest << " m");
+    CHECK(furthest > 18.0);
+    CHECK(furthest < 3.0 * 6.6 + 1.0);  // the velocity lags the curve by the response time
+    CHECK(length(scene.agents[agent].velocity) < 0.2);
 }
 
 TEST_CASE("the lateral axis is carried perpendicular to the heading", "[preference][compose]") {

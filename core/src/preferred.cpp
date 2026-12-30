@@ -249,8 +249,10 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         cruise < self.planning.speed_cap * out.traits.speed_factor) {
         out.reason = Reason::SpeedCap;
     }
-    // Comfort is a wish. Among agents that shut each other in it closes the last way out.
-    out.squeeze = memory.stall_stage >= 3 || berth.through_gap;
+    // Comfort is a wish. Among agents that shut each other in it closes the last way out. Not
+    // for ever: without it nothing keeps an agent in one place among others that stand still.
+    const bool given_up = has_given_up(world, memory);
+    out.squeeze = (memory.stall_stage >= 3 && !given_up) || berth.through_gap;
     if (berth.active) {
         out.phase = Phase::Detour;
         out.reason = Reason::Detour;
@@ -266,13 +268,27 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
         velocity = velocity + flock.total;
     }
 
-    // --- 3. Stall sidestep (zero until the ladder has reached it).
-    out.sidestep = stall_sidestep(world, agent, memory, direction, cruise);
+    // --- 3. Stall sidestep (zero until the ladder has reached it, and once it has given up).
+    // Never faster than the agent is asked to fly at its aim. A share of cruise, it was
+    // several times that near the berth, and an agent held up a metre short of it was flown
+    // to and fro beside it, a new way with every change of what limited it.
+    if (!given_up) {
+        const double toward = length(out.goal_velocity - rest);
+        out.sidestep = stall_sidestep(world, agent, memory, direction, cruise);
+        const double across = length(out.sidestep);
+        if (across > toward) {
+            out.sidestep = out.sidestep * (toward / across);
+        }
+    }
     velocity = velocity + out.sidestep;
 
-    // --- 3b. Making room in a stand-off (progress.h): straight away from the other one.
+    // --- 3b. Making room in a stand-off (progress.h): straight away from the other one, as
+    // far as it takes, and waiting there for the rest of the time.
     if (const Vec3 away = stand_off_away(world, agent, memory); length_squared(away) > 0.0) {
-        velocity = rest + away * (config.progress.sidestep_fraction * cruise);
+        const double full = config.progress.sidestep_fraction * cruise;
+        const double curve = arrival_speed(stand_off_room(world, agent, memory),
+                                           self.planning.arrival_brake, 1.0 / style.stiffness);
+        velocity = rest + away * (curve < full ? curve : full);
         out.feedforward = {};
         out.sidestep = {};
     }

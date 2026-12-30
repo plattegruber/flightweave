@@ -107,16 +107,24 @@ struct AgentMemory {
     Tick flip_tick = 0;
     Entity limiter_kind = Entity::None;  // what limited the last choice
     Id limiter_id = no_id;
-    // The last stand-off this agent backed out of since it last held: the stalled agent it
-    // made room for, and when it began to (progress.h, update_stand_off).
+    // The last stand-off this agent backed out of since it last held or was given another
+    // target: the stalled agent it made room for, and when it began to (progress.h,
+    // update_stand_off).
     Id stand_off_id = no_id;
     Tick stand_off_tick = 0;
+    // m, x, y and z of the vector from its guided point to its target at the last tick;
+    // infinity: not measured then. Where that vector should have got to by flying and where it
+    // is tell a target that was put somewhere else (progress.h). A difference of positions, so
+    // rebase() leaves it alone; compared against half a metre, so single precision is enough.
+    std::array<float, 3> last_to_target{std::numeric_limits<float>::infinity(),
+                                        std::numeric_limits<float>::infinity(),
+                                        std::numeric_limits<float>::infinity()};
 
     // --- Arrival.
     bool holding = false;  // on station under a Hold order
-    Tick hold_since = 0;   // start of the present stay inside the arrival tolerances
     bool inside = false;   // inside the arrival tolerances at the last tick
     bool arrived = false;  // stayed inside for ArrivalPolicy::hold_time
+    Tick hold_since = 0;   // start of the present stay inside the arrival tolerances
 
     // --- Authority.
     double authority_scale = 1.0;  // [Authority::floor, 1]

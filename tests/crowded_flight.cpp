@@ -9,11 +9,15 @@
 //
 //   crowded_flight N            every agent must arrive
 //   crowded_flight N --honest   an agent that does not arrive must have been told so: its
-//                               last order is Blocked with host_assist, naming an agent
+//                               last order is Blocked with host_assist, naming an agent; and
+//                               it must have stopped: under a metre flown in the last 30 s
 //   crowded_flight N --exchange the host hands berths on (flightweave_host/reassign.h), and
 //                               every agent must arrive
 //   crowded_flight N --shuffle  flown a second time with the snapshot arrays shuffled every
 //                               tick: every agent must arrive and the state hashes agree
+//   crowded_flight N --retarget the first agent seen backing out of a stand-off is given a
+//                               berth in open space, once by its value alone and once with a
+//                               new Group::revision as well: it must turn to it at once
 //   ... --shift METRES          the scene shifted by that much (bench/scenarios.h)
 #include <cstdio>
 #include <cstdlib>
@@ -27,9 +31,90 @@
 #include "flightweave_host/simulator.h"
 #include "scenarios.h"
 
+namespace {
+
+// An agent that is backing out of a stand-off (docs/design.md 4.9) is flown straight away from
+// the other one, whatever its goal. A berth it was given meanwhile was ignored until that was
+// over: 5 s after it was sent 150 m away it had 141.8 m to go and was flying away from it.
+int fly_retarget(const fwhost::Scenario& scenario) {
+    using flightweave::Vec3;
+    fwhost::SimOptions options;
+    options.record = false;
+    fwhost::CoreCoordinator coordinator(fwhost::scenario_config(scenario),
+                                        fwhost::scenario_limits(scenario));
+    fwhost::Simulator simulator(scenario, coordinator, options);
+    std::size_t who = scenario.agents.size();
+    while (who == scenario.agents.size() && simulator.step()) {
+        const flightweave::Memory& memory = coordinator.memory();
+        for (std::uint32_t k = 0; k < memory.agent_count; ++k) {
+            const flightweave::AgentMemory& agent = memory.agents[k];
+            // Some time in it, and well before its end at 10 s.
+            const double since = agent.stand_off_id == flightweave::no_id
+                                         ? 0.0
+                                         : static_cast<double>(memory.tick - agent.stand_off_tick) *
+                                                   memory.dt;
+            const std::size_t i = fwhost::find_agent(scenario, agent.id);
+            if (since >= 1.0 && since < 3.0 && i < scenario.agents.size() &&
+                scenario.agents[i].grouped &&
+                flightweave::length(simulator.bodies()[i].velocity) > 0.5) {
+                who = i;
+                break;
+            }
+        }
+    }
+    if (who == scenario.agents.size()) {
+        std::printf("no agent backed out of a stand-off: this flight shows nothing\nFAILED\n");
+        return 1;
+    }
+    const Vec3 from = simulator.bodies()[who].position;
+    const Vec3 berth = from + Vec3{0, 0, from.z >= 0 ? 150.0 : -150.0};
+    const fwhost::Checkpoint checkpoint = simulator.save();
+    bool ok = true;
+    for (const bool new_revision : {false, true}) {
+        if (new_revision) {
+            options.tamper = [](flightweave::Tick, fwhost::SnapshotBuffers& buffers) {
+                for (flightweave::Group& group : buffers.groups) {
+                    group.revision += 1;
+                }
+                buffers.snapshot.groups = buffers.groups;
+            };
+        }
+        fwhost::CoreCoordinator again(fwhost::scenario_config(scenario),
+                                      fwhost::scenario_limits(scenario));
+        fwhost::Simulator sent(scenario, again, options);
+        if (!sent.restore(checkpoint)) {
+            std::printf("restore failed\nFAILED\n");
+            return 1;
+        }
+        sent.set_finish(who, berth);
+        const double end = sent.time() + 5.0;
+        bool stalled = false;
+        while (sent.time() < end && sent.step()) {
+            // A second for the order that was in force and the first progress.
+            stalled = stalled ||
+                      (sent.time() > end - 4.0 &&
+                       sent.recording().coordination.back().orders[who].status !=
+                               flightweave::Status::Valid);
+        }
+        const Vec3 to_go = berth - sent.bodies()[who].position;
+        const double left = flightweave::length(to_go);
+        const double toward = flightweave::dot(sent.bodies()[who].velocity, to_go) / left;
+        std::printf("agent %u, backing out at %.2f s, given a berth 150 m away%s: after 5 s "
+                    "%.1f m to go, %.1f m/s toward it%s\n",
+                    static_cast<unsigned>(scenario.agents[who].id), simulator.time(),
+                    new_revision ? " and a new revision" : "", left, toward,
+                    stalled ? ", reported as stalled" : "");
+        ok = ok && left < 135.0 && toward > 4.0 && !stalled;
+    }
+    std::printf("%s\n", ok ? "ok" : "FAILED");
+    return ok ? 0 : 1;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: crowded_flight AGENTS [--honest | --exchange | --shuffle] "
+        std::printf("usage: crowded_flight AGENTS [--honest | --exchange | --shuffle | --retarget] "
                     "[--shift METRES]\n");
         return 2;
     }
@@ -37,6 +122,7 @@ int main(int argc, char** argv) {
     bool honest = false;
     bool exchange = false;
     bool shuffle = false;
+    bool retarget = false;
     double shift = 0.0;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -46,6 +132,8 @@ int main(int argc, char** argv) {
             exchange = true;
         } else if (arg == "--shuffle") {
             shuffle = true;
+        } else if (arg == "--retarget") {
+            retarget = true;
         } else if (arg == "--shift" && i + 1 < argc) {
             shift = std::strtod(argv[++i], nullptr);
         } else {
@@ -58,6 +146,9 @@ int main(int argc, char** argv) {
     }
     const fwhost::Scenario scenario =
             fwbench::crowded_scene(static_cast<std::uint32_t>(agents), shift);
+    if (retarget) {
+        return fly_retarget(scenario);
+    }
     fwhost::CoreCoordinator coordinator(fwhost::scenario_config(scenario),
                                         fwhost::scenario_limits(scenario));
     fwhost::Simulator simulator(scenario, coordinator);
@@ -100,11 +191,21 @@ int main(int argc, char** argv) {
         const fwhost::OrderRecord& order = last.orders[i];
         const bool told = order.status == flightweave::Status::Blocked && order.host_assist &&
                           order.limiting_kind == flightweave::Entity::Agent;
-        std::printf("agent %u did not arrive: %.2f m short, last order %s%s\n",
+        // Blocked says that there is nothing left to try. Agent 1091 of crowded-240 flew 25 m
+        // to and fro beside its berth in these 30 s, under that order.
+        double flown = 0.0;
+        const std::size_t frames = recording.frames.size();
+        const std::size_t window = 30 * static_cast<std::size_t>(recording.physics_hz);
+        for (std::size_t k = frames > window ? frames - window : 1; k < frames; ++k) {
+            flown += flightweave::length(recording.frames[k].agents[i].position -
+                                         recording.frames[k - 1].agents[i].position);
+        }
+        std::printf("agent %u did not arrive: %.2f m short, last order %s%s, %.2f m flown in the "
+                    "last 30 s\n",
                     static_cast<unsigned>(summary.agents[i].id), summary.agents[i].final_distance,
                     order.status == flightweave::Status::Blocked ? "Blocked" : "not Blocked",
-                    order.host_assist ? " with host_assist" : "");
-        if (!honest || !told) {
+                    order.host_assist ? " with host_assist" : "", flown);
+        if (!honest || !told || flown > 1.0) {
             ok = false;
         }
     }

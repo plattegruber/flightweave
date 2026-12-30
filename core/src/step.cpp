@@ -220,6 +220,7 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
         model.decided[k] = 0;
         const detail::RouteAim aim = detail::route_peek(model, agent, mine);
+        detail::notice_moved_target(agent, mine, config, model.elapsed_ticks, dt);
         detail::update_stall(agent, mine, config, tick, dt, &aim);
     }
     // Reads the stall stages of the others, so only when all are known.

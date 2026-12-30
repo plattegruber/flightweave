@@ -633,6 +633,10 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     // The stand-off of memory_version 5.
     CHECK(changed([](Memory& m) { m.agents[2].stand_off_id = 102; }));
     CHECK(changed([](Memory& m) { m.agents[2].stand_off_tick = 10; }));
+    // How a moved target is noticed, of memory_version 6.
+    CHECK(changed([](Memory& m) { m.agents[2].last_to_target[0] = 1.5f; }));
+    CHECK(changed([](Memory& m) { m.agents[2].last_to_target[1] = 1.5f; }));
+    CHECK(changed([](Memory& m) { m.agents[2].last_to_target[2] = 1.5f; }));
     CHECK(changed([](Memory& m) { m.agents[2].phase = Phase::Transit; }));
     CHECK(changed([](Memory& m) { m.agents[2].status = Status::Valid; }));
     CHECK(changed([](Memory& m) { m.agents[2].reason = Reason::Detour; }));

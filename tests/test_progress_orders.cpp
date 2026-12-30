@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -623,6 +624,152 @@ TEST_CASE("stand-off: only between two stalled agents in one frame", "[progress]
     CHECK_FALSE(begins([](Scene& s) { s.memory[1].limiter_kind = Entity::Contact; }));
     CHECK_FALSE(begins([](Scene& s) { s.memory[1].limiter_id = 900; }));  // not there
     CHECK_FALSE(begins([](Scene& s) { s.agents[0].rest_velocity = {1, 0, 0}; }));
+}
+
+TEST_CASE("stand-off: the one that is as good as at its berth stays", "[progress][stand-off]") {
+    // 102 is the junior and would back out first. 0.83 m from its berth it went 37 m away from
+    // it for an agent that had its own berth 27 m off, and never got back in.
+    Scene s;
+    for (std::size_t k = 0; k < 2; ++k) {
+        s.memory[k].stall_stage = 3;
+        s.memory[k].limiter_kind = Entity::Agent;
+        s.memory[k].limiter_id = k == 0 ? 102 : 101;
+        s.memory[k].progress_tick = 100;
+    }
+    const Progress& progress = s.config.progress;
+    const auto at = [&](double seconds) {
+        s.world.tick = 100 + static_cast<Tick>(seconds / dt + 0.5);
+        for (std::uint32_t k = 0; k < 2; ++k) {
+            update_stand_off(s.world, k, s.memory[k]);
+        }
+    };
+    const double early = 0.5 * (progress.flip_after + progress.blocked_after);
+
+    SECTION("the senior backs out for it, and as early as a junior would") {
+        s.agents[1].target.position = s.agents[1].point + Vec3{0, 0.83, 0};
+        at(early - dt);
+        CHECK_FALSE(backing_out(s.world, s.memory[0]));
+        at(early);
+        CHECK(backing_out(s.world, s.memory[0]));
+        CHECK_FALSE(backing_out(s.world, s.memory[1]));
+        at(progress.blocked_after + 60.0);
+        CHECK(s.memory[1].stand_off_id == no_id);
+    }
+    SECTION("but not for one that a third keeps where it is") {
+        // The other one's limiter is somebody else (a holder, say): it will not make room.
+        s.agents[1].target.position = s.agents[1].point + Vec3{0, 0.83, 0};
+        s.memory[0].limiter_id = 900;
+        at(progress.blocked_after - dt);
+        CHECK_FALSE(backing_out(s.world, s.memory[1]));
+        at(progress.blocked_after);
+        CHECK(backing_out(s.world, s.memory[1]));
+        CHECK_FALSE(backing_out(s.world, s.memory[0]));
+    }
+    SECTION("both of them: rank decides") {
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.agents[k].target.position = s.agents[k].point + Vec3{0, 0.83, 0};
+        }
+        at(early);
+        CHECK_FALSE(backing_out(s.world, s.memory[0]));
+        CHECK(backing_out(s.world, s.memory[1]));
+    }
+    SECTION("further than its own radius is not at its berth") {
+        s.agents[1].target.position = s.agents[1].point + Vec3{0, 3.4, 0};
+        at(early);
+        CHECK_FALSE(backing_out(s.world, s.memory[0]));
+        CHECK(backing_out(s.world, s.memory[1]));
+    }
+}
+
+TEST_CASE("stand-off: it backs out as far as it takes and no further", "[progress][stand-off]") {
+    Scene s;
+    AgentMemory& m = s.memory[1];
+    m.stand_off_id = 101;
+    m.stand_off_tick = 100;
+    s.world.tick = 110;
+    // Three times both radii, centre to centre: 19.8 m. They are 12 m apart.
+    CHECK(stand_off_room(s.world, 1, m) == Approx(7.8));
+    s.agents[1].position.x = 30.0;
+    CHECK(stand_off_room(s.world, 1, m) == 0.0);
+    CHECK(backing_out(s.world, m));  // and waits there: the way it opened stays open
+    m.stand_off_id = 900;            // not in the snapshot
+    CHECK(stand_off_room(s.world, 1, m) == 0.0);
+}
+
+TEST_CASE("stall: an agent gives up when everything has been tried", "[progress]") {
+    Scene s;
+    AgentMemory& m = s.memory[0];
+    const Progress& progress = s.config.progress;
+    m.progress_tick = 100;
+    m.stall_stage = 4;
+    // The senior's stand-off begins at blocked_after and lasts two cooldowns; one more to use
+    // the room: 30 s with the defaults.
+    const double last = progress.blocked_after + 3.0 * progress.flip_cooldown;
+    s.world.tick = 100 + static_cast<Tick>(last / dt + 0.5) - 1;
+    CHECK_FALSE(has_given_up(s.world, m));
+    ++s.world.tick;
+    CHECK(has_given_up(s.world, m));
+    m.stall_stage = 3;  // not Blocked: no
+    CHECK_FALSE(has_given_up(s.world, m));
+    m.stall_stage = 4;
+    m.progress_tick = s.world.tick;  // it has moved on
+    CHECK_FALSE(has_given_up(s.world, m));
+}
+
+TEST_CASE("moved target: noticed by where it is, not by what is left to fly",
+          "[progress][retarget]") {
+    Scene s;
+    AgentView& a = s.agents[0];
+    AgentMemory& m = s.memory[0];
+    // It flies at 8 m/s relative to the target, across the line to it.
+    a.point_velocity = a.target.velocity + Vec3{8, 0, 0};
+    m.best_remaining = 3.0;
+    m.stand_off_id = 102;
+    m.stand_off_tick = 90;
+    const auto fly_on = [&](std::uint32_t ticks) {
+        a.point = a.point + a.point_velocity * (ticks * dt);
+        a.target.position = a.target.position + a.target.velocity * (ticks * dt);
+        notice_moved_target(a, m, s.config, ticks, dt);
+    };
+    notice_moved_target(a, m, s.config, 1, dt);  // nothing to compare with yet
+    for (int i = 0; i < 40; ++i) {
+        fly_on(1);
+    }
+    fly_on(4);  // three ticks were missed
+    CHECK(m.best_remaining == 3.0);
+    REQUIRE(m.stand_off_id == 102);
+
+    SECTION("a berth just as far away, on the other side") {
+        // What is left to fly does not change by a millimetre.
+        const Vec3 to = a.target.position - a.point;
+        a.target.position = a.point + Vec3{-to.x, to.y, to.z};
+        REQUIRE(std::fabs(2.0 * to.x) > 1.0);
+        fly_on(1);
+        CHECK(m.stand_off_id == no_id);
+        CHECK(m.stand_off_tick == 0);
+        CHECK(m.best_remaining == infinity);
+    }
+    SECTION("0.7 m, with the defaults") {
+        a.target.position.z += 0.7;
+        fly_on(1);
+        CHECK(m.stand_off_id == no_id);
+        CHECK(m.best_remaining == infinity);
+    }
+    SECTION("0.4 m is not noticed") {
+        a.target.position.z += 0.4;
+        fly_on(1);
+        CHECK(m.stand_off_id == 102);
+        CHECK(m.best_remaining == 3.0);
+    }
+    SECTION("nothing is carried over a hold") {
+        m.holding = true;
+        fly_on(1);
+        CHECK(m.last_to_target == AgentMemory{}.last_to_target);
+        m.holding = false;
+        a.target.position.z += 100.0;
+        fly_on(1);
+        CHECK(m.best_remaining == 3.0);  // no last tick to compare with
+    }
 }
 
 TEST_CASE("arrival: holding follows the choice; arrived drops off station", "[progress]") {

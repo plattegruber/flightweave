@@ -604,6 +604,9 @@ TEST_CASE("world: fresh agent memory", "[world][membership]") {
 
 TEST_CASE("world: a new leg resets the leg and keeps the motion", "[world][membership]") {
     AgentMemory m = busy_memory(1, 2, 3);
+    m.stand_off_id = 7;
+    m.stand_off_tick = 90;
+    m.last_to_target = {1.0f, 2.0f, 3.0f};
     const AgentMemory before = m;
     begin_leg(m);
 
@@ -620,6 +623,11 @@ TEST_CASE("world: a new leg resets the leg and keeps the motion", "[world][membe
     CHECK(m.flip_tick == 0);
     CHECK(m.limiter_kind == Entity::None);
     CHECK(m.limiter_id == no_id);
+    // An agent that was backing out of a stand-off flew on away from the other one for up to
+    // ten seconds after it had been sent somewhere else.
+    CHECK(m.stand_off_id == no_id);
+    CHECK(m.stand_off_tick == 0);
+    CHECK(m.last_to_target == AgentMemory{}.last_to_target);
     CHECK_FALSE(m.holding);
     CHECK(m.hold_since == 0);
     CHECK_FALSE(m.inside);
@@ -640,6 +648,9 @@ TEST_CASE("world: a new leg resets the leg and keeps the motion", "[world][membe
     expected.flip_tick = 0;
     expected.limiter_kind = Entity::None;
     expected.limiter_id = no_id;
+    expected.stand_off_id = no_id;
+    expected.stand_off_tick = 0;
+    expected.last_to_target = AgentMemory{}.last_to_target;
     expected.holding = false;
     expected.hold_since = 0;
     expected.inside = false;

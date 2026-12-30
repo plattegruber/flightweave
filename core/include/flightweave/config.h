@@ -49,6 +49,10 @@ inline constexpr std::size_t max_problems = 32;
 // 3: AgentMemory gained last_remaining (in what was padding: the size is unchanged).
 // 4: AgentMemory gained berth_blocked, berth_direction and berth_extra, the route round
 //    taken berths (in what was padding: the size is unchanged).
-inline constexpr std::uint32_t memory_version = 5;
+// 5: AgentMemory gained stand_off_id and stand_off_tick, the last stand-off it backed out of
+//    (16 bytes more per agent).
+// 6: AgentMemory gained last_to_target, by which a target that was moved is noticed; hold_since
+//    now follows the three flags of the arrival (the size is unchanged).
+inline constexpr std::uint32_t memory_version = 6;
 
 }  // namespace flightweave

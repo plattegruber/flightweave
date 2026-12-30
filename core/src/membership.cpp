@@ -77,12 +77,16 @@ void begin_leg(AgentMemory& memory) {
     // on the new leg count as progress, which also restarts progress_tick.
     memory.best_remaining = infinity;
     memory.last_remaining = AgentMemory{}.last_remaining;
+    memory.last_to_target = AgentMemory{}.last_to_target;
     memory.progress_tick = 0;
     memory.stall_stage = 0;
     memory.has_flipped = false;
     memory.flip_tick = 0;
     memory.limiter_kind = Entity::None;
     memory.limiter_id = no_id;
+    // A stand-off was about the way to the old target.
+    memory.stand_off_id = no_id;
+    memory.stand_off_tick = 0;
     // Arrival.
     memory.holding = false;
     memory.hold_since = 0;
