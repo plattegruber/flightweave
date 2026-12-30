@@ -153,27 +153,6 @@ TEST_CASE("docking: step refuses an agent that has a command or a socket", "[doc
           hash(std::span<const Guidance>(scene.orders)));
 }
 
-TEST_CASE("docking: assign says that it is not implemented and is never feasible",
-          "[docking][stub]") {
-    Scene scene;
-    scene.sockets = {seat(5)};
-    std::vector<std::byte> scratch(assign_bytes(2, 1));
-    std::array<Match, 2> matches{};
-    std::array<Seat, 1> seats{};
-    const AssignResult result = assign(scene.snapshot(), scene.config, *scene.previous,
-                                       MatchPolicy{}, scratch, matches, seats);
-    CHECK(result.status == AssignStatus::NotImplemented);
-    CHECK_FALSE(result.feasible);
-    CHECK(result.match_count == 0);
-    CHECK(result.seat_count == 0);
-    CHECK(matches[0] == Match{});
-    CHECK(seats[0] == Seat{});
-    CHECK(result.required_matches == 2);
-    CHECK(result.required_seats == 1);
-    CHECK(result.required_scratch_bytes == assign_bytes(2, 1));
-    CHECK(assign_bytes(256, 256) == 315392);
-}
-
 TEST_CASE("docking: a host without sockets needs the workspace it always needed", "[docking]") {
     Limits limits;
     limits.agents = 40;
@@ -357,7 +336,7 @@ TEST_CASE("docking: turned is a rotation", "[docking]") {
 }
 
 TEST_CASE("docking: every new enumerator has a name of its own", "[docking]") {
-    CHECK(std::string(describe(AssignStatus::NotImplemented)) != "unknown");
+    CHECK(std::string(describe(AssignStatus::CapacityExceeded)) != "unknown");
     for (int i = 0; i <= static_cast<int>(MatchReason::SeatLost); ++i) {
         CHECK(std::string(describe(static_cast<MatchReason>(i))) != "unknown");
     }

@@ -165,7 +165,6 @@ const char* describe(AssignStatus status) {
         case AssignStatus::Infeasible: return "infeasible";
         case AssignStatus::InvalidInput: return "invalid input";
         case AssignStatus::CapacityExceeded: return "capacity exceeded";
-        case AssignStatus::NotImplemented: return "not implemented";
     }
     return "unknown";
 }
