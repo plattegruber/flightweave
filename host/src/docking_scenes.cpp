@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <numeric>
 #include <utility>
 
@@ -159,6 +160,12 @@ CaseReport judge(const DockingScene& scene, const DockingResult& r) {
 
 CaseReport fly(const DockingScene& scene) { return judge(scene, fly_docking(scene)); }
 
+// One line of the report for something the brief asks for, and a failure if it is not so.
+void require(CaseReport& c, bool holds, const std::string& what) {
+    c.text += (holds ? "  ok    " : "  FAIL  ") + what + "\n";
+    if (!holds) c.failures.push_back({"brief", what});
+}
+
 // Several flights as one case.
 CaseReport fly_all(const std::string& name, const std::vector<DockingScene>& scenes) {
     CaseReport all;
@@ -173,10 +180,12 @@ CaseReport fly_all(const std::string& name, const std::vector<DockingScene>& sce
     return all;
 }
 
-CaseReport cut_everywhere(const DockingScene& scene, Id drone, int stride = 1) {
+CaseReport cut_everywhere(const DockingScene& scene, Id drone, int stride = 1,
+                          CutOffReport* out = nullptr) {
     CoreCoordinator core(scene.config, docking_limits(scene));
     core.enable_debug();
     const CutOffReport cuts = cut_off_everywhere(scene, core, drone, 15.0, stride);
+    if (out != nullptr) *out = cuts;
     CaseReport c = judge(scene, cuts.flight);
     char line[256];
     std::snprintf(line, sizeof line,
@@ -290,6 +299,7 @@ DockingScene scene_b01() {
              const BodyState& o = sim.vessel_body(docking_owner);
              const Vec3 arm = rotate(o.orientation, sim.socket(1)->position);
              const Vec3 v = o.velocity + cross(o.angular_velocity, arm);
+             sim.set_mark("socket speed error", length(v - Vec3{3, 1, 0}));
              sim.expect(length(v - Vec3{3, 1, 0}) <= 1e-12, "the socket moves at (3, 1, 0) m/s");
          }},
         {"latched for ten seconds",
@@ -323,8 +333,50 @@ DockingScene scene_b01() {
 }
 
 CaseReport run_b01(const CaseOptions&) {
-    CaseReport c = cut_everywhere(scene_b01(), 1);
+    CutOffReport cuts;
+    CaseReport c = cut_everywhere(scene_b01(), 1, 1, &cuts);
     c.name = "B01";
+    const DockingResult& r = cuts.flight;
+    if (r.refused) return c;
+    // What docs/brief/Acceptance.md asks for, sentence by sentence. The checker judges the
+    // tolerances on every tick on which ready is claimed and for hold_time before it.
+    const DroneOutcome& d = *r.find(1);
+    const flightweave::CaptureTolerance asked;
+    const double degree = std::numbers::pi / 180.0;
+    const DockingReport& seen = r.check;
+    const auto rule = [&seen](DockingRule which) { return seen.broken(which) == 0; };
+    require(c, r.mark("socket speed error") >= 0 && r.mark("socket speed error") <= 1e-12,
+            "socket velocity at t = 0 is (3, 1, 0) m/s, off by " +
+                num(r.mark("socket speed error"), 15));
+    require(c, d.ready >= 0 && rule(DockingRule::Funnel) && rule(DockingRule::Tilt) &&
+                   rule(DockingRule::Closing) && rule(DockingRule::OwnerGap),
+            "the shoe, offset included, follows the socket down its funnel; ready at " +
+                num(d.ready) + " s");
+    require(c, asked.position <= 0.05 && asked.speed <= 0.05 && asked.angle <= degree + 1e-15 &&
+                   asked.rate <= 0.5 * degree + 1e-15 && asked.hold_time >= 0.5 &&
+                   rule(DockingRule::Ready) && seen.ready_ticks > 0,
+            "ready only after 0.5 s within 5 cm, 0.05 m/s, 1 degree, 0.5 degrees/s; at most " +
+                num(1000 * seen.ready_position, 1) + " mm, " + num(1000 * seen.ready_speed, 1) +
+                " mm/s, " + num(seen.ready_angle / degree, 3) + " degrees, " +
+                num(seen.ready_rate / degree, 3) + " degrees/s on " +
+                std::to_string(seen.ready_ticks) + " ticks");
+    require(c, d.latched >= d.ready + 5.0 - 1e-6 && seen.ready_ticks >= 100,
+            "without the host's acknowledgement it stays ready and flies: latched by the host at " +
+                num(d.latched) + " s, " + num(d.latched - d.ready) + " s after it was ready");
+    require(c, d.granted >= d.latched + 10.0 - 1e-6 && d.released >= d.granted,
+            "it is let go only when the way out is clear: granted at " + num(d.granted) +
+                " s, let go at " + num(d.released) + " s");
+    require(c, r.mark("release speed") >= 0 && r.mark("release speed") <= 1e-9 &&
+                   rule(DockingRule::Release),
+            "at unlock the shoe keeps V + w x r of the socket, off by " +
+                num(r.mark("release speed"), 15) + " m/s");
+    require(c, d.left > d.released && seen.clean() && d.conflicts == 0,
+            "it is outside again at " + num(d.left) + " s; no rule broken in " +
+                std::to_string(seen.steps) + " steps, no conflict");
+    require(c, cuts.cuts > 0 && cuts.broken == 0,
+            "orders cut at each of " + std::to_string(cuts.cuts) +
+                " ticks from entry to latch: " + std::to_string(cuts.broken) +
+                " flights broke a rule");
     return c;
 }
 
@@ -456,6 +508,15 @@ DockingScene scene_b02() {
         sim.expect(!a.result.feasible && three != nullptr && three->agent == waits(sim) &&
                        three->missing,
                    "it names who waits for seat 3 and still says not feasible");
+        bool same = true;
+        for (Id id = 11; id <= 15; ++id) {
+            const flightweave::Match* m = a.match(id);
+            same = same && m != nullptr && m->socket == sim.agent(id).docking.socket;
+        }
+        sim.set_mark("same seats", same ? 1 : 0);
+        const flightweave::GroupReport* group = sim.group_report(1);
+        const bool reported = group != nullptr && group->required_missing >= 1 && !group->ready;
+        sim.set_mark("missing reported", reported && three != nullptr && three->missing ? 1 : 0);
     }});
     main.push_back({"the first one at 0.10 m is called back",
                     [](DockingSim& sim) {
@@ -541,7 +602,48 @@ DockingScene scene_b02() {
     return s;
 }
 
-CaseReport run_b02(const CaseOptions&) { return fly(scene_b02()); }
+CaseReport run_b02(const CaseOptions&) {
+    const DockingScene s = scene_b02();
+    const DockingResult r = fly_docking(s);
+    CaseReport c = judge(s, r);
+    if (r.refused) return c;
+    // The answers of assign() are asserted while it flies (sim.expect in the scene): r.failures.
+    const Id waiter = static_cast<Id>(std::max(r.mark("waits"), 0.0));
+    const Id called = static_cast<Id>(std::max(r.mark("called back"), 0.0));
+    const DroneOutcome* w = r.find(waiter);
+    const DroneOutcome* b = r.find(called);
+    if (w == nullptr || b == nullptr) {
+        require(c, false, "somebody waits for the shut seat, and somebody is called back");
+        return c;
+    }
+    int latched = 0;
+    for (const DroneOutcome& d : r.drones) latched += d.latched >= 0;
+    const DroneOutcome& pinned = *r.find(12);
+    const DroneOutcome& ineligible = *r.find(16);
+    require(c, r.failures.empty(),
+            "every answer of assign(): no seat twice, nobody twice, the same in any order of its "
+            "input, who is latched stays");
+    require(c, r.mark("same seats") > 0, "asked again after 1 s it moves nobody");
+    require(c, pinned.latched >= 0 && pinned.entries == 1, "12 is pinned to seat 2 and docks there");
+    require(c, ineligible.entries == 0, "16 is not eligible and gets no seat");
+    require(c, r.mark("missing reported") > 0,
+            "seat 3 is occupied: assign() names it as missing, and the group is reported not ready");
+    require(c, r.mark("too near") < 0 && w->count(Reason::SocketTaken) > 0 &&
+                   (w->entered < 0 || w->entered > 40.0),
+            std::to_string(waiter) + " waits for it outside the corridor, SocketTaken on " +
+                std::to_string(w->count(Reason::SocketTaken)) + " ticks");
+    require(c, w->latched > 40.0,
+            "seat 3 is free at 40 s: " + std::to_string(waiter) + " goes in at " +
+                num(w->entered) + " s and is latched at " + num(w->latched) + " s");
+    require(c, r.mark("way out") >= 0 && r.mark("way out") <= 10.0 && r.check.clean(),
+            std::to_string(called) + " is called back 0.10 m before the seat at " +
+                num(r.mark("called back at")) + " s, outside " + num(r.mark("way out")) +
+                " s later, no rule broken");
+    require(c, latched == 4 && r.mark("complete") > 0,
+            "four different seats are filled at " + num(r.mark("complete")) + " s");
+    require(c, r.conflicts() == 0, "no conflict on any tick");
+    return c;
+}
 
 // --- The others --------------------------------------------------------------------------------
 

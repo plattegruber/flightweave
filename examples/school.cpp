@@ -1,8 +1,8 @@
 // flightweave_school: the 30-drone school (Acceptance A01) and the acceptance cases A02 to
-// A05 on the reference host, headless.
+// A05, B01 and B02 on the reference host, headless.
 //
 //   flightweave_school [scenario.json] [options]
-//   flightweave_school [scenario.json] --case a02|a03|a04|a05 [--out <dir>]
+//   flightweave_school [scenario.json] --case a02|a03|a04|a05|b01|b02 [--out <dir>]
 //
 // It prints a summary per run and exits 0 only if every acceptance assertion of every run
 // it made holds (1: an assertion failed; 2: bad usage or unreadable scenario).
@@ -22,6 +22,7 @@
 #include "flightweave_host/cases.h"
 #include "flightweave_host/clearance.h"
 #include "flightweave_host/coordinator.h"
+#include "flightweave_host/docking_scenes.h"
 #include "flightweave_host/intercept.h"
 #include "flightweave_host/scenario.h"
 #include "flightweave_host/simulator.h"
@@ -70,7 +71,8 @@ void usage() {
         "  --case <name>        a whole acceptance case with all its runs and assertions:\n"
         "                       a02 (weaker member), a03 (encounters), a04 (membership and moving\n"
         "                       home), a05 (replay and bad inputs); a02 and a05 fly the scenario\n"
-        "  --out <dir>          with --case: write the traces of its main runs into <dir>\n"
+        "                       b01 (rotating socket), b02 (assignment and contention)\n"
+        "  --out <dir>          with --case a02 to a05: write the traces of its main runs into <dir>\n"
         "  --builtin <name>     an A03 scene instead of a file: head-on, ballistic, vertical,\n"
         "                       vertical-ballistic, unavoidable\n"
         "  --crossing           A01: run the baseline, then the run with the crossing intruder\n"
@@ -462,6 +464,10 @@ int main(int argc, char** argv) {
             report = run_a03(options);
         } else if (o.acceptance_case == "a04") {
             report = run_a04(options);
+        } else if (o.acceptance_case == "b01") {
+            report = run_b01(options);
+        } else if (o.acceptance_case == "b02") {
+            report = run_b02(options);
         } else if (o.acceptance_case == "a02" || o.acceptance_case == "a05") {
             const LoadResult loaded = load_scenario(o.scenario_path);
             if (!loaded.ok) {

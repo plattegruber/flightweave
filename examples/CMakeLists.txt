@@ -63,6 +63,13 @@ if(TARGET flightweave_host)
     acceptance.a02_weak_member acceptance.a03_encounters
     acceptance.a04_membership_moving_home acceptance.a05_replay_bad_inputs
     PROPERTIES LABELS acceptance TIMEOUT 900)
+
+  # B01 and B02, release B: docking at a turning body, and a crew of four with one seat shut
+  # (host/include/flightweave_host/docking_scenes.h). B01 also cuts the orders off at every tick.
+  add_test(NAME acceptance.b01_rotating_socket COMMAND flightweave_school --case b01)
+  add_test(NAME acceptance.b02_assignment_contention COMMAND flightweave_school --case b02)
+  set_tests_properties(acceptance.b01_rotating_socket acceptance.b02_assignment_contention
+    PROPERTIES LABELS acceptance TIMEOUT 600)
 endif()
 
 # The JetSelect-driven repeat of A01 (rigid bodies, real nozzle forces). Needs jetselect.
