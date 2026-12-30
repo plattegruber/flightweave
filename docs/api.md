@@ -181,7 +181,7 @@ library checked against every neighbour.
 | `Velocity` | From `velocity`, accelerate at `acceleration` for `commit_time` (one coordination period), then hold the velocity reached | Follow that ramp |
 | `Hold` | Keep the control point on a point that moves with the group's frame. Only issued to an agent that has arrived | Keep station on `target_position + target_velocity * t + target_acceleration * t² / 2`, with `t` counted from receipt like the rest of the timeline. The point is issued as it will be then: the slot of the snapshot, advanced by the agent's declared command latency in whole coordination periods. The order carries the group's `position_tolerance` and `velocity_tolerance` |
 | `Stop` | Null the velocity relative to `rest_velocity` at `fallback_brake` | Brake so |
-| `Approach` | Release B, not implemented yet | Never issued |
+| `Approach` | In the corridor of a socket: go in, stay, or leave. A path of the body origin with an attitude, and a certified way out behind it in case no further order comes. Only for an agent with `docking.command` or on its way out | Follow `reference()`, attitude included, and keep following it when orders stop: it leaves |
 
 You do not have to implement that table. `pilot.h` does:
 
@@ -356,14 +356,36 @@ The limits:
 `hash(memory)` and `hash(orders)` are the canonical state and command hashes for replay tests.
 Neither is cryptographic.
 
-## What is declared but not implemented
+## Docking
 
-The interface of release B is in the headers so that it can be read and built against:
-`docking.h` (sockets, `Agent::docking`), `assign.h`, `OrderKind::Approach`, the `Phase` values from
-`Staging` on, `Config::docking`. **Nothing behind it works yet**, and it says so instead of ignoring
-you: `step()` refuses a snapshot that has a socket, or an agent with a `docking.command` or a
-`docking.socket`, with `Problem::NotImplemented`; `assign()` returns
-`AssignStatus::NotImplemented`, never `feasible`. `Approach` orders and `has_orientation` are never
-produced, and `GroupReport::unmatched` and `required_missing` are always 0. `reference()` does evaluate an `Approach` order
-already. The design is in [design-b.md](design-b.md). There is no assembly adapter. See
-[limitations.md](limitations.md#left-for-releases-b-and-c).
+Release B. A host without sockets needs none of it: leave `Snapshot::sockets` empty and every order
+is what it was. The rules are in the comments of `docking.h` and `assign.h`, the reasons for them in
+[design-b.md](design-b.md).
+
+**What the host does**, tick by tick:
+
+1. Describe the sockets (`Snapshot::sockets`: owner, pose and outward axis in the owner's axes,
+   funnel, tolerances, state), the owner's attitude, `angular_velocity` and, if it manoeuvres, its
+   accelerations, and what the drone can turn (`Ability::turn_rate`, `turn_acceleration`). Bind the
+   workspace with `Limits::sockets` and `Limits::docking` above 0.
+2. Ask `assign()` who should go where, whenever you like. It proposes and changes nothing.
+3. Commit: `agent.docking = {socket, DockingCommand::Approach}`. A drone that is not let in yet waits
+   outside and says why (`SocketTaken`, `CorridorTaken`, `OwnerCrowded`, `NoWayOut`, `SpinTooFast`).
+4. Fly the orders. `Approach` orders are steered by the body origin and carry an attitude;
+   `reference()` gives both.
+5. At `Phase::ReadyToLatch` latch it: set the drone's state to `Excluded` and keep `docking.socket`.
+   Nothing happens until you do; ready stays true while it is true. Now it gets the order `None` and
+   its body is yours.
+6. To let it go, set the command to `Withdraw` and wait for `Phase::ReadyToRelease`. It holds for the
+   next snapshot only. Then set the state back to `Active`, with the velocity its seat has.
+7. To call it back before the latch, set the command to `Withdraw` or `None`, at any depth.
+
+`GroupReport::ready` is true only when `required_missing` and `unmatched` are 0 as well.
+
+```sh
+build/examples/flightweave_school --case b01     # a socket that turns, from commit to release
+build/examples/flightweave_school --case b02     # six drones, four seats, one of them shut
+```
+
+`host/src/docking.cpp` is a complete host of this kind. There is no assembly adapter (release C). What
+docking does not do is in [limitations.md](limitations.md) and [design-b.md](design-b.md#15-known-risks).

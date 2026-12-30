@@ -1,12 +1,13 @@
 // Release B through JetSelect: attitude and Approach orders flown by the real nozzles of the drone
 // of fixtures/hardware.json, judged by the same independent checker as on the reference host and
-// at the same limits. The stand-in coordinates; the scene of docs/design-b.md at the end waits for
-// a step() that takes sockets.
+// at the same limits. The first flights are coordinated by the stand-in, to tell a fault of the pilot
+// from one of the library; the last ones by step().
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <memory>
 
+#include "flightweave_host/coordinator.h"
 #include "flightweave_host/docking.h"
 #include "flightweave_host/docking_scenes.h"
 #include "flightweave_jetselect/drone.h"
@@ -181,9 +182,27 @@ TEST_CASE("jetselect docking: a seat of the cassette with the stand-in", "[jetse
 }
 
 TEST_CASE("jetselect docking: B01", "[jetselect][docking][scene]") {
+    // Flown to the end, and cut off at every tick from entry to latch.
     const auto log = std::make_shared<PilotLog>();
-    const DockingResult r = fly_docking(through_jets(scene_b01(), provided_drone(), log));
+    const DockingScene s = through_jets(scene_b01(), provided_drone(), log);
+    CoreCoordinator core(s.config, docking_limits(s));
+    core.enable_debug();
+    const CutOffReport cuts = cut_off_everywhere(s, core, 1);
+    INFO(format_docking(cuts.flight, true));
+    INFO(cuts.cuts << " cut-offs, least room " << cuts.least_room << " m, hulls " << cuts.least_hull
+                   << " m, longest inside " << cuts.longest_inside << " s");
+    CHECK(cuts.flight.passed());
+    CHECK(cuts.cuts > 300);
+    CHECK(cuts.broken == 0);
+    healthy(*log);
+}
+
+TEST_CASE("jetselect docking: a seat of the cassette", "[jetselect][docking][scene]") {
+    const auto log = std::make_shared<PilotLog>();
+    const DockingResult r = fly_docking(through_jets(cassette_seat(), provided_drone(), log));
     INFO(format_docking(r, true));
     CHECK(r.passed());
+    CHECK(r.find(1)->latched > 0);
+    CHECK(r.find(1)->left > r.find(1)->released);
     healthy(*log);
 }

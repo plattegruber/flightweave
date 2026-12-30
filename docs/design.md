@@ -1810,10 +1810,9 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 
 ## 13. Left for releases B and C
 
-**Release B is designed and not implemented: [design-b.md](design-b.md).** Its interface is in the
-public headers (`docking.h`, `assign.h`), its modules are specified in `core/src/` and are stubs
-(`FLIGHTWEAVE_STUB`): `step()` refuses a snapshot that uses sockets, `assign()` says
-`NotImplemented`. The hooks release A had reserved for it are taken up as follows; for release C no
+**Release B is built, and has a record of its own: [design-b.md](design-b.md).** Its interface is in
+the public headers (`docking.h`, `assign.h`). A snapshot without sockets is flown as before, bit for
+bit. The hooks release A had reserved for it are taken up as follows; for release C no
 function is declared.
 
 | Hook | Where | For |
@@ -1875,8 +1874,8 @@ and changed only by agreement.
 | pilot | `pilot.cpp` | hashing |
 | step | `step.cpp` | everything |
 
-No stub of release A is left; those that `grep -rn FLIGHTWEAVE_STUB core/src` finds are release B's
-([design-b.md](design-b.md#13-modules-and-integration) has its modules). Tests may include
+No stub is left. The modules of release B are in
+[design-b.md](design-b.md#13-modules-and-integration). Tests may include
 internal headers (`core/src` on the include path), as jetselect's do; that is why the
 planning-limits header is not called `limits.h`, which would hide the C header of that name.
 

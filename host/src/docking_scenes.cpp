@@ -1780,7 +1780,9 @@ DockingScene scene_crowd(std::uint64_t seed) {
         VesselSpec b = docking_ball(between(7, 14), {});
         b.id = static_cast<Id>(100 + v);
         b.start.position = {v * 70.0, between(-10, 10), between(-10, 10)};
-        b.start.angular_velocity = direction() * (next() < 0.2 ? 0.0 : between(0, 0.16));
+        // One after the other: the operands of one expression are drawn in no fixed order.
+        const double rate = next() < 0.2 ? 0.0 : between(0, 0.16);
+        b.start.angular_velocity = direction() * rate;
         std::vector<Vec3> axes;
         const auto sockets = static_cast<std::size_t>(count(4));
         for (int k = 0; k < 200 && axes.size() < sockets; ++k) {
