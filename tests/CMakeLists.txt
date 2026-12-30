@@ -146,6 +146,21 @@ if(TARGET flightweave_host)
   set_tests_properties(state_hashes.slow PROPERTIES LABELS "state_hashes;slow")
 endif()
 
+# The certified way out of a corridor (core/src/retreat.h) against densely sampled truth, with
+# everything done that it allows for (retreat_property.cpp). honest and calm must find nothing. In
+# the others the certificate is told something better than the truth, and must be found out: they
+# test the test.
+add_executable(flightweave_retreat_property retreat_property.cpp)
+target_include_directories(flightweave_retreat_property PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
+target_link_libraries(flightweave_retreat_property PRIVATE
+  flightweave::flightweave flightweave_warnings)
+add_test(NAME retreat_property.honest COMMAND flightweave_retreat_property --cases 5000)
+add_test(NAME retreat_property.calm COMMAND flightweave_retreat_property --cases 5000 --calm)
+foreach(belief less-uncertainty no-tilt prompt-pilot no-spin wider-funnel stronger-brake)
+  add_test(NAME retreat_property.finds_${belief}
+    COMMAND flightweave_retreat_property --cases 4000 --belief ${belief})
+endforeach()
+
 # The JetSelect example has its own test program, built with it
 # (-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON): the drone loader, the rigid-body integration
 # and the pilot. It is the only test code that links jetselect.

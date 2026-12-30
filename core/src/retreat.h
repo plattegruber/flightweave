@@ -60,11 +60,13 @@ struct RetreatQuery {
 
 struct Retreat {
     bool certified = false;
-    // m, the least funnel_room - lost along the path; infinity if it is never in the funnel.
+    // m, the least funnel_room - lost along the path; infinity if it is outside all the time. If it
+    // does not end outside, no more than what is missing there, < 0: certified exactly when this
+    // is >= 0.
     double margin = -infinity;
     Vec3 coast{};             // m/s^2, ac
     Vec3 retreat{};           // m/s^2, A
-    double retreat_time = 0;  // s, T
+    double retreat_time = 0;  // s, T; of plan_retreat() 0 for the plain plan and for no other
     Path path{};
 };
 
@@ -89,8 +91,9 @@ struct Retreat {
 // "outside", which is not convex, and lies in the funnel when its ends do, because the funnel is
 // convex on either side of depth 0. An interval that begins in the funnel and ends outside has to
 // pass one of the two as a whole.
-// Certified: every room >= 0, outside from some interval on without a break, and at rest_time +
-// dwell still |d| >= S + growth. At most 400 intervals: a path that has not been walked to its end
+// Certified: every room >= 0, outside from some interval on without a break, and through the dwell
+// (again the chord: a plan made for an older velocity of the owner drifts) |d| >= S + growth(
+// rest_time + dwell). At most 400 intervals: a path that has not been walked to its end
 // by then is not certified.
 // With query.response > 0 all of this holds for two paths, the plan and the plan with coast_time
 // + response; margin is the smaller of the two, `path` and the times are those of the first.
@@ -114,9 +117,10 @@ Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, doubl
 //        d = N + (w x N) (2/3) q T
 //        a = the larger root of |ff + a d| = L;  none, or below 1e-3: next lead
 //      give A = ff + a d. T is then lengthened in steps of 0.25 s, at most 24, from where the
-//      path is outside for good, until the brake after it keeps outside too, for both beginnings
-//      of the retreat (query.response).
-//   Of the certified leads the one with the largest margin wins, the earlier one on a tie.
+//      path is outside for good (0.05 s at least), until the brake after it keeps outside too, for
+//      both beginnings of the retreat (query.response).
+//   The lead with the largest margin wins, the earlier one on a tie. If no lead has a push at all:
+//   the coast, and 0.05 s of no acceleration in place of the retreat.
 // Not certified: `margin` is the best that was found and `path` belongs to it, so that the
 // callers can still take the least bad.
 Retreat plan_retreat(const RetreatQuery& query);
