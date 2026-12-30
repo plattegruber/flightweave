@@ -15,7 +15,8 @@ prototype inside a copy of `step()`, and flown against a 60 Hz point mass with a
 loop and a checker that reads only that truth. Figures marked **(P)** are from it. They say what the
 implementation should reach; they are not results of the code in this repository, and none of them
 is an acceptance result. Figures marked **(E)** were measured by the authors of the three competing
-designs with other prototypes and not repeated.
+designs with other prototypes and not repeated. Figures marked **(C)** were measured with the code
+in this repository, module by module; the whole of `step()` is not in them.
 
 **Revised once.** A later review found nine major and eight minor defects in the first version of
 this page. The rules that answer them were flown in the prototype too, except where section 14 says
@@ -193,6 +194,12 @@ the while, because if orders stopped it would go out. If the forecast finds a bo
 agent is still outside S, it gives the corridor up and is an ordinary agent, which can go round.
 **(P)** The same scenes: 0 steps too close, 0 contacts, and the random flights unchanged.
 
+The prototype asked for tier 4 only, and flew it with obstacles. A body of kind `Traffic` is only
+predicted and never makes more than tier 3: with one across its way the agent still backed out into
+it **(C, before: 1.8 m deep)**. The rule now holds for tier 3 and 4, and for one that is leaving for
+any tier but 0 if that body stands between it and the edge of S. A body that is a little nearer
+than required already, and comes no nearer, does not end it.
+
 ### 4.3 The way out, and its certificate (`retreat.h`)
 
     orders in flight | commit, dt | coast ac, Tc | retreat A, T | brake at b to V | V for ever
@@ -214,7 +221,8 @@ the shoe.
 In every interval between two nodes the body is outside S + growth, or its shoe is in the funnel,
 with room to spare for
 
-- growth(t) = uncertainty · t²/2: what the owner's motion and the pilot may be wrong by,
+- growth(t) = slip + drift · t + uncertainty · t²/2: what the owner's motion and the pilot may be
+  wrong by; slip and drift are 0 unless ticks were lost (below),
 - the bow of the true path from its chord, from the actual accelerations and spin,
 - the present attitude error times |c|.
 
@@ -227,7 +235,16 @@ same times, except the cassette about x at 0.15 rad/s, which is now refused.
 **Orders that were lost** (`ApproachHead`). A release A pilot holds its velocity when nothing new
 comes, so release A counts periods without an order as zero. A pilot with an `Approach` order flies
 its coast and then its retreat. The head of the next plan, the remainder and the bias therefore take
-what that order says for such periods.
+what that order says for such periods. Three things about that were wrong at first, and each let a
+certified agent leave both regions **(C)**:
+
+- The order was read off `approach_head()` after the new coast and retreat had been written over the
+  old ones. It is read off the certified path, and `approach_schedule()` puts the same path into the
+  schedule. **`step()` has to call it after `commit_plan()` of every `Approach` order.**
+- An old order brakes from the velocity *it* has reached, not from the body's. What the body was
+  pushed to besides stays: 0.08 m/s, 0.25 m at the end. The head follows the order; what it is off
+  by now is `drift`, because a pilot may also take it off.
+- A period with two stages in it is flown as their mean: at most A dt²/3 off, `slip`.
 
 **`brake` and `keep` as orders** (table at `approach_order`). `brake`, "leave now", is a plan like
 the others: the first period of the retreat is its committed acceleration, commit_time = dt, and a
@@ -236,6 +253,23 @@ ran out, or this tick if that is past.
 
 Worst cases **(P)**: B01 is inside S for at most 1.85 s after the last order, the cassette 4.05 s,
 top speed relative to the centre 6.4 m/s. The way out ends at about twice the depth of S.
+
+**Tried to break it (C).** `tests/retreat_property.cpp`, a program of its own, against densely
+sampled truth, with everything used up that the certificate allows for:
+
+| What | Judged | Left both regions |
+|---|---|---|
+| Single plans; random owners, spins, arms, axes, abilities, latencies | 40,000 situations, 30,202 certified, 538,800 flights | 0; nearest to the limit under 1 µm |
+| Whole approaches, orders cut at random, no tick lost | 2,500 flights, 216,201 cuts | 0 |
+| 15 % and 25 % of the ticks lost | 5,000 flights, 801,495 cuts | 0 |
+| 40 %, 55 % and 75 % lost | 7,500 flights, 948,381 cuts | 0; 8,609 of 6.7 million plans say themselves that they are not certified, and are not judged |
+
+It can fail: told less uncertainty, no tilt, a prompt pilot, no spin, a wider funnel or a stronger
+brake than there is, it finds flights that leave, each time; so it does when the pilot is pushed 1.1
+times as hard as declared, or answers 0.3 s later. These runs are tests too, in smaller numbers.
+
+Not covered: an order that is already flying when the orders stop is taken to be flown without
+delay; only the last one is certified for a late pilot.
 
 ### 4.4 Entry (`entry_test`, `corridor_forecast`)
 
@@ -251,11 +285,14 @@ The forecast watches other contacts and agents that are **not guided**. A guided
 and N, and gives way.
 
 Cost **(P)**: about 1.1 ms per agent, once or twice in a turn; the average tick is unchanged.
+**(C)**: 0.22 ms in the median, 0.98 ms at most, over 150 random sockets.
 
 Limits found **(P)**: B01's sphere up to w = 0.24 rad/s (turn_share · turn_rate), the cassette
 turning about its x axis up to 0.135 rad/s, there at a lowered approach speed (ready after 124 s,
 not 44). At 0.14 rad/s it is refused; the first version let it in, because its eight depths left out
-those at which there was no way out.
+those at which there was no way out. **(C)**: at 0.14 rad/s it is let in at a quarter of the speed
+and arrives; orders cut at each of 2,261 ticks, none left both regions. At 0.15 it is refused. From
+0.13 on it takes the quarter (124 s), where the prototype still took half (70 s).
 
 ---
 
@@ -584,6 +621,9 @@ Measured with the interface alone, best of 20 alternating runs, GCC: 4.65 µs ag
 agents, 90.5 against 89.7 µs for 30, 2.446 against 2.435 ms for 256; the 30-drone benchmark flight
 0.135 against 0.133 ms (single runs of it spread far more than that). With sockets **(P)**: a whole
 `step()` with one drone in a corridor 54 µs at best, with four 167 µs, on a busy machine.
+**(C)**, one core, nothing else running, GCC: checking one given way out 3.1 µs in the
+median (at most 14), finding one 17 µs (59), and one whole decision in a corridor 11 µs (99 % under
+37, most 0.17 ms), over 135,000 ticks of random flights.
 
 ---
 
@@ -749,7 +789,8 @@ only by agreement of all.
 - `preferred.cpp`, `cruise_for`: for an agent with a dock the leg is `leg + riding` in place of the
   larger of the two; else it trails a turning staging point for ever at a speed equal to the point's
   own.
-- `orders.cpp`: `approach_order()` and `dock_order()` after the order is made.
+- `orders.cpp`: `approach_order()` and `dock_order()` after the order is made, and
+  `approach_schedule()` after `commit_plan()` of an `Approach` order.
 - `diagnostics.cpp`: `GroupReport::unmatched`, `required_missing` and `ready` as in section 10; the
   debug fields.
 - `validate.cpp`: remove `refuse_docking` and its call. `Problem::NotImplemented` keeps its number.
@@ -849,7 +890,8 @@ hosts with a period of 0.5 s. The law limits the gain itself.
     the larger sphere reaches it.
 13. **Lost orders.** With three lost in a row, again and again, nobody docks: each time the pilot
     has begun to leave. With one lost in seven, latency 2 or 4 and w = 0.2 it does not dock either.
-    Safe, and without end if the losses are.
+    Safe, and without end if the losses are. **(C)**, ticks lost at random, 120 s: of those let in
+    98 % arrive with none lost, 94 % with 15 %, 19 % with 25 %, 1 % with 40 %, none with 55 %.
 14. **Shut in.** An agent whose way out is blocked stays in the corridor, and holds it, for as long
     as the body is there. The host sees `UnavoidableConflict` and who it is.
 
