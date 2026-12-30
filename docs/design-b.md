@@ -186,8 +186,8 @@ but the owner.
 
 **When the way out is blocked** by a body that nobody guides, no plan is certified, and the least
 bad by release A's order was to leave: a drone 7 m clear of a body that had stopped across its way
-out flew out into it and stayed there **(P, before: 1,689 steps closer than 1 m, hull contact in one
-variant)**. Now, if nobody is forecast to come where it is going, it goes on in, or stays where it
+out flew out into it and stayed there **(P, before: 1,689 steps closer than 1 m; hull contact in
+three of the variants flown)**. Now, if nobody is forecast to come where it is going, it goes on in, or stays where it
 is when it is to leave, and leaves when the way is free. The status is `UnavoidableConflict` all
 the while, because if orders stopped it would go out. If the forecast finds a body coming while the
 agent is still outside S, it gives the corridor up and is an ordinary agent, which can go round.
