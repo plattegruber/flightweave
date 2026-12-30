@@ -508,7 +508,31 @@ double contingency_end(const ActiveBody& body, const Path& mine, const Path& oth
     return body.horizon;
 }
 
-// Lists the bodies; no cull sweeps. See collect_bodies.
+// anticipation_time() for a caller that has this agent's share, responsibility(), already.
+double pair_anticipation(const World& world, std::uint32_t agent, BodyRef other,
+                         double closing_speed, double share) {
+    const Selection& selection = world.config->selection;
+    const double closing = closing_speed > 0 ? closing_speed : 0.0;
+    // The weaker of the parties that can dodge, each weighted by its share.
+    double pair = infinity;
+    if (share > 0 && can_dodge(world, agent)) {
+        pair = smaller(pair, world.agents[agent].planning.acceleration / share);
+    }
+    if (other.kind == Entity::Agent && can_dodge(world, other.index)) {
+        const double theirs = responsibility(world, other.index, BodyRef{Entity::Agent, agent});
+        if (theirs > 0) {
+            pair = smaller(pair, world.agents[other.index].planning.acceleration / theirs);
+        }
+    }
+    double tau = selection.anticipation_max;
+    if (pair > 0) {
+        tau = selection.anticipation_min +
+              closing / (2.0 * selection.anticipation_brake_fraction * pair);
+    }
+    return smaller(tau, selection.anticipation_max);
+}
+
+// Lists the bodies; no culls. See collect_bodies.
 std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFrame& frame,
                           AgentMemory& memory, std::span<ActiveBody> out,
                           std::uint32_t& evictions) {
@@ -536,8 +560,8 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
         }
         body.comfort_gap = body.required_gap + selection.comfort_margin +
                            selection.closing_time_margin * closing;
-        body.anticipation = anticipation_time(world, agent, ref, closing);
         body.share = responsibility(world, agent, ref);
+        body.anticipation = pair_anticipation(world, agent, ref, closing, body.share);
 
         // Which check its contingency falls under.
         double other_rest_time = 0;
@@ -779,7 +803,8 @@ void note_failure(const World& world, Running& run, const ActiveBody& body,
 }
 
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
-// returns false as soon as it cannot (the evaluation is then incomplete and must be dropped).
+// returns false as soon as it cannot (the evaluation is then incomplete and must be dropped;
+// only `failed`, the check it was turned down by, is still read of it).
 bool run_contingency(const World& world, const Shape& mine, const Candidate& candidate,
                      const Motion& motion, std::span<const ActiveBody> bodies, bool covered,
                      bool shortcut, const Evaluation* best, Running& run,
@@ -954,7 +979,16 @@ bool run_intent(const World& world, const Shape& mine, const Candidate& candidat
         }
 
         if (c.gap < body.required_gap) {
-            // Predicted loss of the required gap. A second sweep finds when it begins.
+            // Predicted loss of the required gap.
+            const std::uint8_t at_best =
+                    run.clean_stop_failed ? tier::conflict : tier::correct_later;
+            if (best != nullptr && best->tier < at_best) {
+                if (run.e.failed == Check::None) {
+                    run.e.failed = Check::Intent;
+                }
+                return false;
+            }
+            // A second sweep finds when it begins.
             const Clearance loss = pair_sweep(world, mine, intent, theirs, other,
                                               body.anticipation, body.required_gap, shortcut,
                                               pair_checks);
@@ -964,11 +998,6 @@ bool run_intent(const World& world, const Shape& mine, const Candidate& candidat
             note_failure(world, run, body, report, Check::Intent,
                          Checked{mine, intent, theirs, other, body.anticipation,
                                  body.required_gap});
-            const std::uint8_t at_best =
-                    run.clean_stop_failed ? tier::conflict : tier::correct_later;
-            if (best != nullptr && best->tier < at_best) {
-                return false;
-            }
         } else {
             note_limiter(run, body, c);
         }
@@ -1309,29 +1338,8 @@ double responsibility(const World& world, std::uint32_t agent, BodyRef other) {
 
 double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
                          double closing_speed) {
-    const Selection& selection = world.config->selection;
-    const double closing = closing_speed > 0 ? closing_speed : 0.0;
-    // The weaker of the parties that can dodge, each weighted by its share.
-    double pair = infinity;
-    const BodyRef me{Entity::Agent, agent};
-    if (can_dodge(world, agent)) {
-        const double share = responsibility(world, agent, other);
-        if (share > 0) {
-            pair = smaller(pair, world.agents[agent].planning.acceleration / share);
-        }
-    }
-    if (other.kind == Entity::Agent && can_dodge(world, other.index)) {
-        const double share = responsibility(world, other.index, me);
-        if (share > 0) {
-            pair = smaller(pair, world.agents[other.index].planning.acceleration / share);
-        }
-    }
-    double tau = selection.anticipation_max;
-    if (pair > 0) {
-        tau = selection.anticipation_min +
-              closing / (2.0 * selection.anticipation_brake_fraction * pair);
-    }
-    return smaller(tau, selection.anticipation_max);
+    return pair_anticipation(world, agent, other, closing_speed,
+                             responsibility(world, agent, other));
 }
 
 std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
