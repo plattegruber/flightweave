@@ -22,7 +22,7 @@ namespace {
 // gives the reports of one entity a fixed order (that of the enumeration).
 
 constexpr unsigned bit_of(Problem problem) { return static_cast<unsigned>(problem); }
-static_assert(bit_of(Problem::OutputTooSmall) < 64, "Problem must fit the findings mask");
+static_assert(bit_of(last_problem) < 64, "Problem must fit the findings mask");
 
 constexpr bool is_nan(double value) {
     constexpr std::uint64_t mantissa = 0x000F'FFFF'FFFF'FFFFULL;
@@ -96,7 +96,7 @@ void flush(Validation& out, const Findings& findings, Entity entity, Id id) {
     if (findings.mask == 0) {
         return;
     }
-    for (unsigned bit = 1; bit <= bit_of(Problem::OutputTooSmall); ++bit) {
+    for (unsigned bit = 1; bit <= bit_of(last_problem); ++bit) {
         if ((findings.mask & (std::uint64_t{1} << bit)) != 0) {
             report(out, static_cast<Problem>(bit), entity, id);
         }
@@ -246,7 +246,7 @@ constexpr bool latency_too_long(double seconds, double dt) {
 // True if `memory` is one this build could have written: only then may it be read.
 constexpr bool memory_is_readable(const Memory& memory) {
     return memory.version == memory_version && memory.agent_count <= max_agents &&
-           memory.group_count <= max_groups;
+           memory.group_count <= max_groups && memory.dock_count <= max_agents;
 }
 
 Findings clock_findings(const Clock& clock, const Config& config, const Memory& previous) {
@@ -347,6 +347,23 @@ Findings config_findings(const Config& config, double dt) {
     f.range(p.blocked_after, p.flip_after, 3600.0, bad);
     f.range(p.flip_cooldown, 0.0, 3600.0, bad);
     f.range(p.sidestep_fraction, 0.0, 1.0, bad, open);
+
+    const DockingPolicy& d = config.docking;
+    f.range(d.staging_gap, 0.0, 1e3, bad);
+    f.range(d.waiting_distance, 0.0, 1e3, bad);
+    f.range(d.entry_position, 0.0, 10.0, bad, open);
+    f.range(d.entry_speed, 0.0, 10.0, bad, open);
+    f.range(d.entry_angle, 0.0, 0.1, bad, open);
+    f.range(d.entry_rate, 0.0, 0.1, bad, open);
+    f.range(d.approach_brake_fraction, 0.0, 1.0, bad, open);
+    f.range(d.position_gain, 0.0, 10.0, bad, open);
+    f.range(d.speed_gain, 0.0, 10.0, bad, open);
+    f.range(d.pilot_uncertainty, 0.0, 1.0, bad);
+    f.range(d.withdraw_speed, 0.0, 100.0, bad, open);
+    f.range(d.latch_time, 0.0, 600.0, bad);
+    f.range(d.turn_time, 0.0, 3600.0, bad);
+    f.range(d.turn_share, 0.0, 1.0, bad, open);
+    f.range(d.release_margin, 0.0, 1e3, bad);
     return f;
 }
 
@@ -440,6 +457,10 @@ Findings agent_findings(const Agent& agent, const Snapshot& world, double dt) {
     f.non_negative(ability.response_time, bad_ability);
     f.non_negative(ability.command_latency, bad_ability);
     f.range(ability.authority, 0.0, 1.0, bad_ability);
+    f.non_negative(ability.turn_rate, bad_ability);
+    f.non_negative(ability.turn_acceleration, bad_ability);
+    f.add_if(!enumerator_at_most(agent.docking.command, DockingCommand::Withdraw),
+             Problem::SocketOutOfRange);
 
     // Zero means "the group's"; anything else is divided by, like Style::spacing.
     f.non_negative(agent.spacing, bad);
@@ -522,7 +543,98 @@ Findings contact_findings(const Contact& contact, const Snapshot& world) {
     // Used for Traffic only, but the documented range is the same for both kinds.
     f.non_negative(contact.velocity_uncertainty, bad);
     f.non_negative(contact.acceleration_bound, bad);
+    f.bounded(contact.acceleration, bad);
+    f.bounded(contact.angular_acceleration, bad);
     return f;
+}
+
+Findings socket_findings(const Socket& socket) {
+    constexpr Problem bad = Problem::SocketOutOfRange;
+    constexpr bool open = true;
+    Findings f;
+    f.add_if(socket.owner_kind != Entity::Contact, bad);
+    f.bounded(socket.position, bad);
+    f.bounded(socket.axis, bad);
+    if (is_finite(socket.axis)) {
+        const double excess = length_squared(socket.axis) - 1.0;
+        f.add_if(!(excess <= 2e-6 && excess >= -2e-6), bad);  // unit to 1e-6, as is_unit
+    }
+    f.unit(socket.orientation);
+    f.add_if(!enumerator_at_most(socket.state, SocketState::Closed), bad);
+    f.non_negative(socket.staging, bad);
+    f.positive(socket.approach_speed, bad);
+    f.positive(socket.funnel_radius, bad);
+    f.range(socket.funnel_slope, 0.0, 1.0, bad);
+    f.non_negative(socket.motion_uncertainty, bad);
+    f.range(socket.capture.position, 0.0, max_magnitude, bad, open);
+    f.range(socket.capture.speed, 0.0, max_magnitude, bad, open);
+    f.range(socket.capture.angle, 0.0, max_magnitude, bad, open);
+    f.range(socket.capture.rate, 0.0, max_magnitude, bad, open);
+    f.non_negative(socket.capture.hold_time, bad);
+    return f;
+}
+
+bool is_locked(const Agent& agent) {
+    return agent.state == FlightState::Excluded && agent.docking.socket != no_id;
+}
+
+// One SocketLockedTwice per socket that two locked agents name, by ascending socket id. By
+// selection: one pass over the agents per socket in use, so it is only asked of a snapshot
+// that Memory could hold.
+void report_locked_twice(std::span<const Agent> agents, Validation& out) {
+    if (agents.size() > max_agents) {
+        return;  // TooManyAgents already
+    }
+    bool have_previous = false;
+    Id previous = no_id;
+    for (;;) {
+        Id next = no_id;
+        std::uint32_t count = 0;
+        for (const Agent& agent : agents) {
+            const Id socket = agent.docking.socket;
+            if (!is_locked(agent) || (have_previous && socket <= previous)) {
+                continue;
+            }
+            if (count == 0 || socket < next) {
+                next = socket;
+                count = 1;
+            } else if (socket == next) {
+                ++count;
+            }
+        }
+        if (count == 0) {
+            return;
+        }
+        if (count > 1) {
+            report(out, Problem::SocketLockedTwice, Entity::Socket, next);
+        }
+        previous = next;
+        have_previous = true;
+    }
+}
+
+// FLIGHTWEAVE_STUB. Release B's step() is not written yet: a snapshot that uses it is refused,
+// ahead of anything else, instead of being flown as if the sockets were not there. Remove this
+// function and its call when step() reads sockets.
+void refuse_docking(const Snapshot& world, Validation& out) {
+    Id lowest = no_id;
+    if (!world.sockets.empty()) {
+        for (const Socket& socket : world.sockets) {
+            lowest = socket.id < lowest ? socket.id : lowest;
+        }
+        report(out, Problem::NotImplemented, Entity::Socket, lowest);
+        return;
+    }
+    bool used = false;
+    for (const Agent& agent : world.agents) {
+        if (agent.docking.command != DockingCommand::None || agent.docking.socket != no_id) {
+            used = true;
+            lowest = agent.id < lowest ? agent.id : lowest;
+        }
+    }
+    if (used) {
+        report(out, Problem::NotImplemented, Entity::Agent, lowest);
+    }
 }
 
 Findings waypoint_findings(const Waypoint& waypoint) {
@@ -579,7 +691,8 @@ void report_storage(const Snapshot& world, const Workspace& scratch, std::size_t
         const Limits& bound = scratch.limits();
         if (bound.agents < required.agents || bound.groups < required.groups ||
             bound.contacts < required.contacts ||
-            bound.proxy_spheres < required.proxy_spheres) {
+            bound.proxy_spheres < required.proxy_spheres || bound.sockets < required.sockets ||
+            bound.docking < required.docking) {
             report(out, Problem::WorkspaceTooSmall, Entity::Workspace, no_id);
         }
     }
@@ -636,6 +749,10 @@ void check_contact(const Contact& contact, const Snapshot& world, Validation& ou
     flush(out, contact_findings(contact, world), Entity::Contact, contact.id);
 }
 
+void check_socket(const Socket& socket, Validation& out) {
+    flush(out, socket_findings(socket), Entity::Socket, socket.id);
+}
+
 void check_waypoint(const Waypoint& waypoint, std::uint32_t index, Validation& out) {
     flush(out, waypoint_findings(waypoint), Entity::Waypoint, Id{index});
 }
@@ -652,13 +769,16 @@ void check_style(const Style& style, Id group, Validation& out) {
 
 void check_ids(const Snapshot& world, std::span<std::uint32_t> agent_order,
                std::span<std::uint32_t> group_order, std::span<std::uint32_t> contact_order,
-               Validation& out, Thoroughness thoroughness) {
+               Validation& out, Thoroughness thoroughness,
+               std::span<std::uint32_t> socket_order) {
     check_kind_ids(world.agents, agent_order, selects(world.agents.size(), thoroughness),
                    Entity::Agent, out);
     check_kind_ids(world.groups, group_order, selects(world.groups.size(), thoroughness),
                    Entity::Group, out);
     check_kind_ids(world.contacts, contact_order,
                    selects(world.contacts.size(), thoroughness), Entity::Contact, out);
+    check_kind_ids(world.sockets, socket_order, selects(world.sockets.size(), thoroughness),
+                   Entity::Socket, out);
 }
 
 Limits required_limits(const Snapshot& world, const Memory& previous) {
@@ -667,9 +787,22 @@ Limits required_limits(const Snapshot& world, const Memory& previous) {
     required.groups = saturate(world.groups.size());
     required.contacts = saturate(world.contacts.size());
     required.proxy_spheres = saturate(world.proxy_spheres.size());
-    if (memory_is_readable(previous) && previous.agent_count > required.agents) {
+    const bool readable = memory_is_readable(previous);
+    if (readable && previous.agent_count > required.agents) {
         required.agents = previous.agent_count;
     }
+    // Release B: who has something to do with a socket now, and who had.
+    required.sockets = saturate(world.sockets.size());
+    std::uint32_t docking = readable ? previous.dock_count : 0;
+    for (const Agent& agent : world.agents) {
+        // One that names a socket and has no command may just have been unlocked (dock.h).
+        const bool names = agent.docking.socket != no_id && agent.state != FlightState::Excluded;
+        if ((agent.docking.command != DockingCommand::None || names) &&
+            docking < required.agents) {
+            ++docking;
+        }
+    }
+    required.docking = docking < required.agents ? docking : required.agents;
     return required;
 }
 
@@ -688,8 +821,10 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
                     const Workspace* scratch, std::size_t output_capacity,
                     std::span<std::uint32_t> agent_order, std::span<std::uint32_t> group_order,
                     std::span<std::uint32_t> contact_order, Validation& out,
-                    Thoroughness thoroughness) {
+                    Thoroughness thoroughness, std::span<std::uint32_t> socket_order) {
     const double dt = world.clock.dt;
+
+    refuse_docking(world, out);  // FLIGHTWEAVE_STUB
 
     // 1 to 3: clock, config, memory.
     flush(out, clock_findings(world.clock, config, previous), Entity::Clock, no_id);
@@ -704,7 +839,8 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
     }
 
     // 5: ids. This also puts the canonical order into the scratch spans.
-    check_ids(world, agent_order, group_order, contact_order, out, thoroughness);
+    check_ids(world, agent_order, group_order, contact_order, out, thoroughness, socket_order);
+    report_locked_twice(world.agents, out);
 
     // 6: entities by ascending id. A span that check_ids could not use is not used here.
     const auto usable = [](std::span<std::uint32_t> order, std::size_t count) {
@@ -720,6 +856,9 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
     check_kind(world.contacts, usable(contact_order, world.contacts.size()),
                selects(world.contacts.size(), thoroughness), Entity::Contact,
                [&](const Contact& contact) { return contact_findings(contact, world); }, out);
+    check_kind(world.sockets, usable(socket_order, world.sockets.size()),
+               selects(world.sockets.size(), thoroughness), Entity::Socket,
+               [&](const Socket& socket) { return socket_findings(socket); }, out);
 
     // 7: the shared arrays by index. The id of a report is the index itself.
     for (std::size_t k = 0; k < world.waypoints.size(); ++k) {

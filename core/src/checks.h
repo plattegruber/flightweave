@@ -12,8 +12,9 @@
 //   2. config
 //   3. memory       version, and entry counts no Memory of this build could hold
 //   4. capacity     TooManyAgents, TooManyGroups, then workspace and output
-//   5. ids          duplicate ids ascending and InvalidId, for agents, groups, contacts
-//   6. entities     agents, then groups, then contacts, each by ascending id
+//   5. ids          duplicate ids ascending and InvalidId, for agents, groups, contacts,
+//                   sockets; then SocketLockedTwice by ascending socket id
+//   6. entities     agents, then groups, then contacts, then sockets, each by ascending id
 //   7. arrays       waypoints, then proxy spheres, by index
 //
 // WHAT IS NOT A PROBLEM. An agent naming a group that is not in the snapshot, a frame anchor
@@ -113,6 +114,11 @@ void check_config(const Config& config, double dt, Validation& out);
 void check_agent(const Agent& agent, const Snapshot& world, double dt, Validation& out);
 void check_group(const Group& group, const Snapshot& world, Validation& out);
 void check_contact(const Contact& contact, const Snapshot& world, Validation& out);
+// check_socket (Entity::Socket): NotFinite, OrientationNotUnit, SocketOutOfRange. An owner that is
+//   not in the snapshot is not a problem.
+// check_agent also reports SocketOutOfRange for a docking.command that is not an enumerator. An
+//   agent that names a socket the snapshot does not have is not a problem either.
+void check_socket(const Socket& socket, Validation& out);
 void check_waypoint(const Waypoint& waypoint, std::uint32_t index, Validation& out);
 void check_proxy_sphere(const ProxySphere& sphere, std::uint32_t index, Validation& out);
 void check_style(const Style& style, Id group, Validation& out);
@@ -129,14 +135,16 @@ void check_style(const Style& style, Id group, Validation& out);
 // `thoroughness` bounds the O(n^2) case (see Thoroughness).
 void check_ids(const Snapshot& world, std::span<std::uint32_t> agent_order,
                std::span<std::uint32_t> group_order, std::span<std::uint32_t> contact_order,
-               Validation& out, Thoroughness thoroughness = Thoroughness::Exact);
+               Validation& out, Thoroughness thoroughness = Thoroughness::Exact,
+               std::span<std::uint32_t> socket_order = {});
 
 // What a Workspace must be bound for to step this snapshot from this Memory, as counts:
 // the snapshot's own, except that `agents` is at least previous.agent_count, because every
 // remembered agent that is gone produces a Disappeared event and the event storage is sized
 // by the agent count. (A Memory that check_clock rejects contributes nothing.) step() must
 // lay its arena out for these counts, not for the bare snapshot counts. Counts beyond
-// 2^32 - 1 saturate.
+// 2^32 - 1 saturate. `docking` is the number of agents with a DockingCommand other than None
+// or, unless Excluded, a docking.socket, plus previous.dock_count, and never more than `agents`.
 Limits required_limits(const Snapshot& world, const Memory& previous);
 
 // Counts against Memory capacity; fills Validation::required*. Entity::Memory;
@@ -160,6 +168,7 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
                     const Workspace* scratch, std::size_t output_capacity,
                     std::span<std::uint32_t> agent_order, std::span<std::uint32_t> group_order,
                     std::span<std::uint32_t> contact_order, Validation& out,
-                    Thoroughness thoroughness = Thoroughness::Exact);
+                    Thoroughness thoroughness = Thoroughness::Exact,
+                    std::span<std::uint32_t> socket_order = {});
 
 }  // namespace flightweave::detail

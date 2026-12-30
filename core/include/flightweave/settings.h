@@ -156,12 +156,61 @@ struct Progress {
     double sidestep_fraction = 0.3;
 };
 
+// Release B: staging, the corridor and the way out. Read only for agents that have to do with a
+// socket. What belongs to one socket (speed, funnel, tolerances) is in Socket. Distances from the
+// owner are measured to its FULL size: its proxy radius or the reach of an agent like this one
+// docked in any of its other sockets, whichever is larger, so nothing moves when a neighbour is
+// latched.
+struct DockingPolicy {
+    // m [0, 1e3]. Gap between the bounding spheres of agent and full owner at the staging
+    // point the library chooses. An agent can be held beside a turning owner only from about
+    // 1.25 + comfort_margin + 0.1 * (spin * distance) on: 3.42 m in B01.
+    double staging_gap = 4.0;
+    // m [0, 1e3]. An agent whose turn it is not waits beside the owner, at rest relative to its
+    // centre and not turning with it, on a sphere so large that nobody who leaves a corridor in
+    // a hurry comes near: outside the farthest a retreat ends by the gap two agents keep and by
+    // this much. Several waiting at one owner stand on spheres a berth apart.
+    double waiting_distance = 4.0;
+    // On station, to be let into the corridor: m (0, 10], m/s (0, 10], rad (0, 0.1], rad/s
+    // (0, 0.1].
+    double entry_position = 0.25;
+    double entry_speed = 0.10;
+    double entry_angle = 0.017453292519943295;  // 1 degree
+    double entry_rate = 0.017453292519943295;   // 1 degree per second
+    // (0, 1]. Closing in is braked at this share of the planning acceleration.
+    double approach_brake_fraction = 0.35;
+    // 1/s (0, 10]. How fast a position error dies away, and how fast a velocity error does.
+    // With a long period less is used: at most 1 / (2 dt) of the second, and of the first at most
+    // half the second.
+    double position_gain = 1.0;
+    double speed_gain = 2.0;
+    // [0, 1]. The pilot's own share of the uncertainty the way out is certified against, as a share
+    // of the contingency brake; on top of Socket::motion_uncertainty.
+    double pilot_uncertainty = 0.02;
+    // m/s (0, 100]. Speed along the axis on the way out when nothing presses.
+    double withdraw_speed = 1.0;
+    // s [0, 600]. Time the host is given to latch: a corridor is entered only if no body is
+    // predicted to come through it until this long after the arrival.
+    double latch_time = 10.0;
+    // s [0, 3600]. An agent that is next for a corridor and could not enter for this long
+    // lets the one behind it try.
+    double turn_time = 20.0;
+    // (0, 1]. An owner that spins faster than this share of the agent's turn_rate is not
+    // approached (Reason::SpinTooFast): the rest of the rate is what it corrects errors with.
+    double turn_share = 0.8;
+    // m [0, 1e3]. By how much more than the required gap the way out of an agent that is still
+    // locked must be clear of everybody else before Phase::ReadyToRelease. It covers what the
+    // others may change in the one tick until the host has let go.
+    double release_margin = 1.0;
+};
+
 struct Config {
     Safety safety{};
     Authority authority{};
     Selection selection{};
     Routing routing{};
     Progress progress{};
+    DockingPolicy docking{};
 };
 
 }  // namespace flightweave

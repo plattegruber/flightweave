@@ -9,8 +9,8 @@
 
 namespace flightweave {
 
-// Persistent identifier chosen by the host. Agents, groups and contacts each have their own
-// id space: agent 7, group 7 and contact 7 may all exist. Within one kind ids must be unique
+// Persistent identifier chosen by the host. Agents, groups, contacts and sockets each have their
+// own id space: agent 7, group 7 and contact 7 may all exist. Within one kind ids must be unique
 // in a snapshot. Every tie in the library is broken by id, never by array position.
 using Id = std::uint64_t;
 inline constexpr Id no_id = ~Id{0};  // "none"; never valid as an entity's own id
@@ -31,6 +31,7 @@ enum class Entity : std::uint8_t {
     Memory,
     Workspace,
     Output,
+    Socket,  // release B; ids of their own, like agents, groups and contacts
 };
 
 // Collision proxy of one body. `radius` bounds the whole body about its body origin and is
@@ -69,6 +70,12 @@ struct Limits {
     std::uint32_t groups = 0;         // Snapshot::groups.size(); <= max_groups
     std::uint32_t contacts = 0;       // Snapshot::contacts.size()
     std::uint32_t proxy_spheres = 0;  // Snapshot::proxy_spheres.size()
+    // Release B. Both stay 0 in a host without sockets, and cost nothing then.
+    std::uint32_t sockets = 0;  // Snapshot::sockets.size()
+    // Agents that have to do with a socket on one tick: those with a DockingCommand other than
+    // None, those that name a socket and are not Excluded, and those Memory still has in a
+    // corridor. The number of agents is always enough.
+    std::uint32_t docking = 0;  // <= agents
 
     constexpr bool operator==(const Limits&) const = default;
 };

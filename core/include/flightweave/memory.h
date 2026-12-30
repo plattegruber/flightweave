@@ -16,8 +16,8 @@
 //   Rebasing   Memory holds a few positions and velocities in the reference frame. When
 //              the host moves the origin or changes the frame velocity it must call rebase(),
 //              which transforms them together; step() rejects a frame_revision mismatch.
-//   Size       sizeof(Memory) is about 1 kB per agent of capacity (a quarter megabyte at the
-//              default 256). Keep it off small stacks.
+//   Size       sizeof(Memory) is about 1.4 kB per agent of capacity (368 kB at the default
+//              256). Keep it off small stacks.
 //
 // The fields are documented for trace tools and tests. Treat them as read-only; their layout
 // and meaning change with memory_version.
@@ -147,6 +147,66 @@ struct AgentMemory {
     constexpr bool operator==(const AgentMemory&) const = default;
 };
 
+// Release B: how far an agent has come with a socket.
+enum class DockStage : std::uint8_t {
+    Transit,   // on its way to the staging or the waiting point: an ordinary agent
+    Staged,    // on the staging point, and next: an ordinary agent that may be let in
+    Inside,    // in the corridor, on the way in or waiting there
+    Leaving,   // in the corridor, on the way out
+};
+
+// One per agent that has to do with a socket. Everything it needs to leave is here, so that a
+// socket or an owner that is gone from the snapshot does not leave an agent without a way out.
+struct DockMemory {
+    Id agent = no_id;
+    Id socket = no_id;
+    Id owner = no_id;     // a contact
+    Id corridor = no_id;  // Socket::corridor
+    DockStage stage = DockStage::Transit;
+    bool front = false;         // next for its corridor
+    bool stepped_back = false;  // was next, could not enter, and lets others try for turn_time
+    Tick waiting_since = 0;     // when it was committed to this socket, or last stepped back
+    Tick front_since = 0;       // when it was on station as the next one, or stepped back
+    // m, how far from the owner's centre the station is that it was last sent to; 0: none yet.
+    // Another value is another leg, like a new slot.
+    double station = 0;
+    // Unit, reference axes, from the owner's centre: where on the sphere it waits. Zero until it
+    // has to wait.
+    Vec3 waiting_direction{};
+
+    // The socket as it was when the corridor was entered, owner axes.
+    Vec3 position{};            // m
+    Vec3 axis{};
+    Quat orientation{};
+    double funnel_radius = 0;   // m
+    double funnel_slope = 0;
+    double funnel_depth = 0;    // m, CaptureTolerance::position
+    double uncertainty = 0;     // m/s^2, the socket's and the pilot's
+    double approach_speed = 0;  // m/s, the largest at which every point of the way in had a way out
+    double full_radius = 0;     // m, of the owner, every other socket filled
+
+    // The owner at Memory::tick, reference frame.
+    Vec3 owner_position{};          // m
+    Vec3 owner_velocity{};          // m/s
+    Quat owner_orientation{};
+    Vec3 owner_angular_velocity{};  // rad/s
+
+    // What the plan in AgentMemory has beyond release A's: from the end of the schedule to
+    // brake_tick this acceleration instead of none, then the retreat, then the brake.
+    Vec3 coast_acceleration{};    // m/s^2
+    Vec3 retreat_acceleration{};  // m/s^2
+    double retreat_time = 0;      // s, counted from brake_tick (plus latency and response)
+
+    // m/s^2: acceleration relative to the owner that nobody ordered, learnt from what the last
+    // orders achieved. Never larger than `uncertainty`.
+    Vec3 bias{};
+    bool capturing = false;  // inside all four capture tolerances at the last tick
+    bool ready = false;      // for hold_time
+    Tick capture_since = 0;
+
+    constexpr bool operator==(const DockMemory&) const = default;
+};
+
 struct GroupMemory {
     Id id = no_id;
     std::uint32_t revision = 0;   // Group::revision at the last committed tick
@@ -173,6 +233,9 @@ struct Memory {
     // operator== and hash(), and copied like everything else.
     std::array<AgentMemory, max_agents> agents{};
     std::array<GroupMemory, max_groups> groups{};
+    // Release B. Ascending agent id; entries at and beyond the count are unspecified too.
+    std::uint32_t dock_count = 0;
+    std::array<DockMemory, max_agents> docks{};
 
     // Equal state: the header fields and the entries in use.
     friend FLIGHTWEAVE_API bool operator==(const Memory& a, const Memory& b);

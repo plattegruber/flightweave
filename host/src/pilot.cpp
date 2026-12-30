@@ -15,6 +15,7 @@ using flightweave::length;
 flightweave::Reference reference_model(const Guidance& order, double coordination_dt,
                                        double seconds) {
     Reference r;
+    // FLIGHTWEAVE_STUB: Approach (release B) is not modelled here yet; no step() issues it.
     if (order.kind == OrderKind::None || order.kind == OrderKind::Approach) return r;
     const double expiry =
         order.valid_until_tick > order.issued_tick

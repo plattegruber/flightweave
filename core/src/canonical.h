@@ -17,6 +17,7 @@ namespace flightweave::detail {
 void order_by_id(std::span<const Agent> agents, std::span<std::uint32_t> order);
 void order_by_id(std::span<const Group> groups, std::span<std::uint32_t> order);
 void order_by_id(std::span<const Contact> contacts, std::span<std::uint32_t> order);
+void order_by_id(std::span<const Socket> sockets, std::span<std::uint32_t> order);
 
 // Position in `order` of the first entity whose id equals its predecessor's, or npos.
 std::uint32_t first_duplicate(std::span<const Agent> agents,
@@ -32,6 +33,8 @@ std::uint32_t find_group(std::span<const GroupView> groups, Id id);
 std::uint32_t find_contact(std::span<const ContactView> contacts, Id id);
 std::uint32_t find_agent_memory(const Memory& memory, Id id);
 std::uint32_t find_group_memory(const Memory& memory, Id id);
+std::uint32_t find_socket(std::span<const SocketView> sockets, Id id);
+std::uint32_t find_dock_memory(const Memory& memory, Id agent);
 
 // The order in which guided agents decide: Agent::priority descending, then id ascending.
 // Writes indices into `agents` for guided agents only and returns how many.

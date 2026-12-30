@@ -216,7 +216,7 @@ TEST_CASE("validate: report keeps the first max_problems and counts all", "[vali
 }
 
 TEST_CASE("validate: capacity problems are exactly the five capacity causes", "[validate]") {
-    for (unsigned p = 0; p <= static_cast<unsigned>(Problem::OutputTooSmall); ++p) {
+    for (unsigned p = 0; p <= static_cast<unsigned>(last_problem); ++p) {
         const Problem problem = static_cast<Problem>(p);
         const bool expected =
                 problem == Problem::TooManyAgents || problem == Problem::TooManyGroups ||
@@ -1684,7 +1684,7 @@ TEST_CASE("validate: check_snapshot with order scratch matches validate()",
 }
 
 TEST_CASE("validate: every problem has a description", "[validate]") {
-    for (unsigned p = 0; p <= static_cast<unsigned>(Problem::OutputTooSmall); ++p) {
+    for (unsigned p = 0; p <= static_cast<unsigned>(last_problem); ++p) {
         const char* text = describe(static_cast<Problem>(p));
         REQUIRE(text != nullptr);
         CHECK(text[0] != '\0');

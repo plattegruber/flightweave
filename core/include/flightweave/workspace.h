@@ -19,19 +19,24 @@
 namespace flightweave {
 
 // The published size of the scratch block: a fixed part plus a fixed number of bytes per
-// agent, group, contact and proxy sphere. It never depends on how crowded a scene is.
+// agent, group, contact, proxy sphere, socket and docking agent. It never depends on how
+// crowded a scene is.
 // (The internal layout is checked against these budgets at compile time.)
 inline constexpr std::size_t workspace_bytes_fixed = 4096;
 inline constexpr std::size_t workspace_bytes_per_agent = 3072;
 inline constexpr std::size_t workspace_bytes_per_group = 768;
 inline constexpr std::size_t workspace_bytes_per_contact = 384;
 inline constexpr std::size_t workspace_bytes_per_proxy_sphere = 64;
+inline constexpr std::size_t workspace_bytes_per_socket = 128;
+inline constexpr std::size_t workspace_bytes_per_docking = 1024;
 
 constexpr std::size_t workspace_bytes(const Limits& limits) {
     return workspace_bytes_fixed + workspace_bytes_per_agent * limits.agents +
            workspace_bytes_per_group * limits.groups +
            workspace_bytes_per_contact * limits.contacts +
-           workspace_bytes_per_proxy_sphere * limits.proxy_spheres;
+           workspace_bytes_per_proxy_sphere * limits.proxy_spheres +
+           workspace_bytes_per_socket * limits.sockets +
+           workspace_bytes_per_docking * limits.docking;
 }
 
 namespace detail {
@@ -45,8 +50,9 @@ public:
 
     // Lays the workspace out in `storage` for snapshots within `limits`. Any alignment will
     // do. Returns false and stays unbound if storage.size() < workspace_bytes(limits), or if
-    // limits.agents > max_agents or limits.groups > max_groups. The storage must outlive
-    // every step() that uses this Workspace; binding again discards the reports.
+    // limits.agents > max_agents, limits.groups > max_groups or limits.docking > max_agents. The
+    // storage must outlive every step() that uses this Workspace; binding again discards the
+    // reports.
     FLIGHTWEAVE_API bool bind(std::span<std::byte> storage, const Limits& limits);
 
     bool bound() const { return storage_ != nullptr; }

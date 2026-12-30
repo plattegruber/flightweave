@@ -4,8 +4,10 @@
 // per agent; a pilot executes it. See docs/design.md for the algorithm and its assumptions.
 #pragma once
 
+#include "flightweave/assign.h"
 #include "flightweave/config.h"
 #include "flightweave/debug.h"
+#include "flightweave/docking.h"
 #include "flightweave/guidance.h"
 #include "flightweave/math.h"
 #include "flightweave/memory.h"

@@ -37,6 +37,10 @@ struct Arena {
     // axes (World::sphere_scratch). A range may be shared by bodies of different attitude,
     // so the rotated spheres belong to a (body, sphere) pair and are made when needed.
     std::span<SphereAt> spheres;
+    // Release B: per socket, and per agent that has to do with one.
+    std::span<std::uint32_t> socket_order;
+    std::span<SocketView> sockets;
+    std::span<DockView> docks;
     // Report storage. Written only once a tick is certain to commit.
     std::span<GroupReport> reports;       // per group
     std::span<Event> events;              // 3 per agent + 1 per group
@@ -58,6 +62,8 @@ static_assert(sizeof(std::uint32_t) + sizeof(GroupView) + sizeof(GroupReport) + 
               workspace_bytes_per_group);
 static_assert(sizeof(std::uint32_t) + sizeof(ContactView) + sizeof(ActiveBody) <=
               workspace_bytes_per_contact);
+static_assert(sizeof(std::uint32_t) + sizeof(SocketView) <= workspace_bytes_per_socket);
+static_assert(sizeof(DockView) <= workspace_bytes_per_docking);
 static_assert(spheres_per_proxy_sphere * sizeof(SphereAt) <= workspace_bytes_per_proxy_sphere);
 
 // The one door into Workspace's private state.

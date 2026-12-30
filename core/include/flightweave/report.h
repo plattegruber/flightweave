@@ -83,7 +83,10 @@ struct GroupReport {
     double remaining = 0;  // m, mean distance of guided members to their slots
     double spread = 0;     // m, largest distance of a member from the members' centroid
     std::uint32_t waypoint_index = 0;  // route position of the least advanced guided member
-    std::uint32_t unmatched = 0;       // RESERVED for release B; always 0 in release A
+    // Release B: members with docking.seeking that have no docking.socket. (Who is missing where,
+    // and why, is what assign() reports.) A member with a socket counts as arrived while it is
+    // Phase::ReadyToLatch, and not before.
+    std::uint32_t unmatched = 0;
 };
 
 struct Event {

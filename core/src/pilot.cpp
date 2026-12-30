@@ -6,6 +6,8 @@
 // that calls it every physics tick reproduces what was checked.
 #include "flightweave/pilot.h"
 
+#include <cmath>
+
 #include "hashing.h"
 
 namespace flightweave {
@@ -67,6 +69,61 @@ double expiry_seconds(const Guidance& order, double coordination_dt) {
     return static_cast<double>(order.valid_until_tick - order.issued_tick) * coordination_dt;
 }
 
+// Release B. Where the body origin is `t` seconds into an Approach order: constant acceleration
+// by constant acceleration, position and velocity integrated in closed form.
+void approach_motion(const Guidance& order, double expiry, double t, Reference& out) {
+    Vec3 p = order.position;
+    Vec3 v = order.velocity;
+    double left = t;
+    const auto run = [&](double duration, Vec3 a) {
+        // The state at the end of this stage, or at `t` if that is within it.
+        const double s = left < duration ? left : duration;
+        p = p + v * s + a * (0.5 * s * s);
+        v = v + a * s;
+        const bool here = left < duration;
+        if (here) {
+            out.acceleration = a;
+        }
+        left -= s;
+        return here;
+    };
+    const double commit = order.commit_time > 0 ? order.commit_time : 0;
+    const double ramp = commit < expiry ? commit : expiry;
+    const double retreat = order.retreat_time > 0 ? order.retreat_time : 0;
+    out.thrust = true;
+    out.has_position = true;
+    out.at_rest = false;
+    if (!run(ramp, order.acceleration) && !run(expiry - ramp, order.coast_acceleration) &&
+        !run(retreat, order.retreat_acceleration)) {
+        // The brake to the rest velocity, as brake_branch, with the position it covers.
+        const Vec3 from = v;
+        const Vec3 error = from - order.rest_velocity;
+        const double size = length(error);
+        if (size > 0 && !(order.fallback_brake > 0)) {
+            out.position = p + v * left;  // no brake: it can only keep what it has
+            out.velocity = v;
+            out.acceleration = {};
+            return;
+        }
+        const double duration = size > 0 ? size / order.fallback_brake : 0;
+        const Vec3 brake = size > 0 ? error * (-order.fallback_brake / size) : Vec3{};
+        if (left < duration) {
+            out.position = p + v * left + brake * (0.5 * left * left);
+            out.velocity = v + brake * left;
+            out.acceleration = brake;
+            return;
+        }
+        p = p + v * duration + brake * (0.5 * duration * duration);
+        out.position = p + order.rest_velocity * (left - duration);
+        out.velocity = order.rest_velocity;
+        out.acceleration = {};
+        out.at_rest = true;
+        return;
+    }
+    out.position = p;
+    out.velocity = v;
+}
+
 void add_order(detail::Hasher& hasher, const Guidance& order) {
     hasher.add(static_cast<std::uint64_t>(order.id));
     hasher.add(static_cast<std::uint64_t>(order.kind));
@@ -100,6 +157,16 @@ void add_order(detail::Hasher& hasher, const Guidance& order) {
     hasher.add(order.time_to_closest);
     hasher.add(order.closest_gap);
     hasher.add(order.time_to_violation);
+    // Release B. Only in an order that uses them, so that the orders of a flight without
+    // sockets keep the hash they had in release A.
+    if (order.has_orientation || order.kind == OrderKind::Approach) {
+        hasher.add(order.angular_velocity);
+        hasher.add(static_cast<std::uint64_t>(order.socket));
+        hasher.add(order.position);
+        hasher.add(order.coast_acceleration);
+        hasher.add(order.retreat_acceleration);
+        hasher.add(order.retreat_time);
+    }
 }
 
 }  // namespace
@@ -120,6 +187,11 @@ Reference reference(const Guidance& order, double coordination_dt, double second
     const double t = seconds > 0 ? seconds : 0;
     const double expiry = expiry_seconds(order, coordination_dt);
     out.expired = t >= expiry;
+    if (order.has_orientation) {
+        out.has_orientation = true;
+        out.orientation = turned(order.orientation, order.angular_velocity, t);
+        out.angular_velocity = order.angular_velocity;
+    }
 
     switch (order.kind) {
         case OrderKind::Coast: {
@@ -160,15 +232,73 @@ Reference reference(const Guidance& order, double coordination_dt, double second
                          t - expiry, out);
             return out;
         }
+        case OrderKind::Approach: {
+            approach_motion(order, expiry, t, out);
+            return out;
+        }
         case OrderKind::None:
         case OrderKind::Stop:
-        case OrderKind::Approach:
             break;
     }
-    // Stop is the expiry branch from second 0, whatever its validity. Approach is reserved
-    // and never issued by this release; should one arrive it is read the same, safe, way.
+    // Stop is the expiry branch from second 0, whatever its validity.
     brake_branch(order, order.velocity, t, out);
     return out;
+}
+
+// The planned track of the socket against the real one; see pilot.h. The shift is shortened, never
+// turned, to the tolerance.
+Reference reference_tracking(const Guidance& order, double coordination_dt, double seconds,
+                             const SocketTrack& now) {
+    Reference out = reference(order, coordination_dt, seconds);
+    if (order.kind != OrderKind::Approach || out.expired) {
+        return out;
+    }
+    const double t = seconds > 0 ? seconds : 0;
+    const auto within = [](Vec3 shift, double limit) {
+        const double size = length(shift);
+        return size > limit ? shift * (limit / size) : shift;
+    };
+    out.position = out.position +
+                   within(now.position - (order.target_position + order.target_velocity * t +
+                                          order.target_acceleration * (0.5 * t * t)),
+                          order.position_tolerance);
+    out.velocity = out.velocity +
+                   within(now.velocity - (order.target_velocity + order.target_acceleration * t),
+                          order.velocity_tolerance);
+    return out;
+}
+
+// The angle is halved until its half is at most 1/2 rad, sine and cosine are taken from their
+// series there (the first term left out is below 1e-13), and the quaternion is squared
+// as often as the angle was halved.
+Quat turned(const Quat& orientation, Vec3 angular_velocity, double seconds) {
+    Vec3 half = angular_velocity * (0.5 * seconds);
+    double square = length_squared(half);
+    int doublings = 0;
+    while (square > 0.25 && doublings < 32) {
+        half = half * 0.5;
+        square *= 0.25;
+        ++doublings;
+    }
+    const double cosine =
+            1 - square / 2 *
+                        (1 - square / 12 *
+                                     (1 - square / 30 *
+                                                  (1 - square / 56 *
+                                                               (1 - square / 90 *
+                                                                            (1 - square / 132)))));
+    const double sine =
+            1 - square / 6 *
+                        (1 - square / 20 *
+                                     (1 - square / 42 *
+                                                  (1 - square / 72 * (1 - square / 110))));
+    Quat spin{cosine, half.x * sine, half.y * sine, half.z * sine};
+    for (int k = 0; k < doublings; ++k) {
+        spin = spin * spin;
+    }
+    const Quat out = spin * orientation;
+    const double size = std::sqrt(norm_squared(out));
+    return {out.w / size, out.x / size, out.y / size, out.z / size};
 }
 
 // Sum (modulo 2^64) of one detail::Hasher digest per order over all of its fields in

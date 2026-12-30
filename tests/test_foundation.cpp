@@ -86,6 +86,10 @@ MemoryBox sample_memory() {
     m->groups[0].id = 1;
     m->groups[1].id = 2;
     m->groups[1].ready = true;
+    m->dock_count = 1;
+    m->docks[0].agent = 101;
+    m->docks[0].owner_position = {100.0, 0.0, 1.0};
+    m->docks[0].owner_velocity = {2.0, 0.0, 0.0};
     return m;
 }
 
@@ -633,6 +637,39 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     // The stand-off of memory_version 5.
     CHECK(changed([](Memory& m) { m.agents[2].stand_off_id = 102; }));
     CHECK(changed([](Memory& m) { m.agents[2].stand_off_tick = 10; }));
+    // The dockings of memory_version 7.
+    CHECK(changed([](Memory& m) { m.dock_count = 0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].agent = 102; }));
+    CHECK(changed([](Memory& m) { m.docks[0].socket = 8; }));
+    CHECK(changed([](Memory& m) { m.docks[0].owner = 8; }));
+    CHECK(changed([](Memory& m) { m.docks[0].corridor = 8; }));
+    CHECK(changed([](Memory& m) { m.docks[0].stage = DockStage::Leaving; }));
+    CHECK(changed([](Memory& m) { m.docks[0].front = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].stepped_back = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].waiting_since = 9; }));
+    CHECK(changed([](Memory& m) { m.docks[0].front_since = 9; }));
+    CHECK(changed([](Memory& m) { m.docks[0].station = 17.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].waiting_direction.y = 1.0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].position.x = 5.0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].axis.x = 0.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].orientation.w = 0.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].funnel_radius = 0.2; }));
+    CHECK(changed([](Memory& m) { m.docks[0].funnel_slope = 0.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].funnel_depth = 0.1; }));
+    CHECK(changed([](Memory& m) { m.docks[0].uncertainty = 0.25; }));
+    CHECK(changed([](Memory& m) { m.docks[0].approach_speed = 0.25; }));
+    CHECK(changed([](Memory& m) { m.docks[0].full_radius = 15.0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].owner_position.z = 2.0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].owner_velocity.x = 3.0; }));
+    CHECK(changed([](Memory& m) { m.docks[0].owner_orientation.w = 0.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].owner_angular_velocity.z = 0.1; }));
+    CHECK(changed([](Memory& m) { m.docks[0].coast_acceleration.x = 0.1; }));
+    CHECK(changed([](Memory& m) { m.docks[0].retreat_acceleration.y = 1.7; }));
+    CHECK(changed([](Memory& m) { m.docks[0].retreat_time = 1.5; }));
+    CHECK(changed([](Memory& m) { m.docks[0].bias.x = 0.01; }));
+    CHECK(changed([](Memory& m) { m.docks[0].capturing = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].ready = true; }));
+    CHECK(changed([](Memory& m) { m.docks[0].capture_since = 9; }));
     // How a moved target is noticed, of memory_version 6.
     CHECK(changed([](Memory& m) { m.agents[2].last_to_target[0] = 1.5f; }));
     CHECK(changed([](Memory& m) { m.agents[2].last_to_target[1] = 1.5f; }));
@@ -694,6 +731,12 @@ TEST_CASE("rebase moves the frame-dependent fields together and nothing else",
         CHECK(restored == before);
     }
     CHECK(m->agents[3].planned_position == Vec3{1, 1, 1});
+    CHECK(m->docks[0].owner_position == original->docks[0].owner_position - shift.translation);
+    CHECK(m->docks[0].owner_velocity == original->docks[0].owner_velocity - shift.velocity);
+    DockMemory restored = m->docks[0];
+    restored.owner_position = original->docks[0].owner_position;
+    restored.owner_velocity = original->docks[0].owner_velocity;
+    CHECK(restored == original->docks[0]);
     CHECK(m->tick == original->tick);
     CHECK(m->groups[1] == original->groups[1]);
     CHECK(!(*m == *original));

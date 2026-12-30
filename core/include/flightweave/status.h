@@ -28,8 +28,9 @@ enum class OrderKind : std::uint8_t {
     // Null the velocity relative to Guidance::rest_velocity at Guidance::fallback_brake.
     // Also what every other order turns into when it expires.
     Stop = 4,
-    // RESERVED for release B, never issued by release A: approach a moving control point
-    // with a requested orientation.
+    // Release B: follow a reference motion of the body origin that rides with a turning body,
+    // at a requested attitude, and leave along the socket's axis when it expires. Issued to an
+    // agent inside a corridor, on its way in, waiting there, or on its way out.
     Approach = 5,
 };
 
@@ -80,6 +81,23 @@ enum class Reason : std::uint8_t {
                        // (whichever check failed, when the limiting body is a contact)
     InvariantLost,     // UnavoidableConflict between cooperating agents: tracking error, a
                        // fresh Memory or new arrivals broke the certified separation
+
+    // --- Release B: an agent that has to do with a socket. All but the last two are reasons of
+    // Status::Waiting while it is outside the corridor, and why it leaves when it is inside.
+    SocketMissing,     // the socket or its owner is not in the snapshot, or the owner's track is
+                       // older than Config::routing.max_target_age (Status::MissingTarget)
+    SocketTaken,       // occupied, closed, locked, or another agent committed to it goes first
+    CorridorTaken,     // another agent is in the corridor, or goes first
+    CorridorSwept,     // a body is predicted to come through the corridor while it is needed
+    Aligning,          // on station; not turned the right way or not still enough yet
+    StagingTooClose,   // Socket::staging is nearer to the owner than an agent can be held
+    SpinTooFast,       // the owner turns too fast for this agent at this socket: for its turn
+                       // rate, or no way out could be certified at any approach speed
+    OwnerManoeuvring,  // the owner accelerates more than Socket::motion_uncertainty allows
+    CannotDock,        // Ability::turn_rate or turn_acceleration is 0
+    OffApproach,       // the shoe has left the funnel, is past the socket, or is turned away:
+                       // backing out to try again
+    Withdrawing,       // leaving, because the host said so
 };
 
 // Where an agent is in its flight. Diagnostic; orders never depend on a host reading it.
@@ -92,11 +110,15 @@ enum class Phase : std::uint8_t {
     Hold = 5,      // on station
     Yield = 6,     // waiting, giving way, sidestepping
     Recover = 7,   // conflict response or kept contingency
-    // RESERVED for release B, never reported by release A.
-    Staging = 16,
-    Align = 17,
-    FinalApproach = 18,
-    ReadyToLatch = 19,
+    // Release B.
+    Staging = 16,        // flying to, or waiting at, the staging or the waiting point
+    Align = 17,          // on the staging point: turning, coming to rest there
+    FinalApproach = 18,  // in the corridor
+    ReadyToLatch = 19,   // inside every capture tolerance for hold_time: the host may latch now
+    Withdraw = 20,       // in the corridor, on the way out
+    // The one phase of an agent that is not guided: locked, with command Withdraw. Its way out is
+    // clear of everybody: the host may let go before the next tick.
+    ReadyToRelease = 21,
 };
 
 // Outcome of step() as a whole.
@@ -135,7 +157,7 @@ enum class Problem : std::uint8_t {
     LatencyTooLong,         // command latency + snapshot age exceeds max_latency_ticks; reported
                             // once for the Clock when the snapshot age alone does
     InvalidId,              // an entity's own id is no_id
-    DuplicateId,            // twice among agents, among groups or among contacts
+    DuplicateId,            // twice among agents, groups, contacts or sockets
     OrientationNotUnit,
     RadiusNotPositive,
     ProxyRangeInvalid,      // Proxy spheres outside Snapshot::proxy_spheres, or a sphere
@@ -154,7 +176,18 @@ enum class Problem : std::uint8_t {
     WorkspaceUnbound,
     WorkspaceTooSmall,      // bound for smaller Limits than this snapshot (or this Memory) needs
     OutputTooSmall,         // fewer Guidance slots than agents in the snapshot
+    // --- InvalidInput, release B (at the end so that no number above changed)
+    SocketOutOfRange,       // a tolerance, speed, funnel or uncertainty outside its range, an axis
+                            // that is not unit, an owner_kind other than Contact; and a docking
+                            // command that is not one
+    SocketLockedTwice,      // two Excluded agents name the same socket; reported for the socket
+    // This build has the interface of release B and not the thing itself. Reported once, ahead
+    // of everything but MemoryAliased, for the lowest socket id, or without sockets for the
+    // lowest id of an agent that uses docking. Goes with the stub.
+    NotImplemented,
 };
+// The last enumerator, for loops over all of them.
+inline constexpr Problem last_problem = Problem::NotImplemented;
 
 // What happened to membership between the previous committed tick and this one. Membership
 // is whatever the snapshot says; these events only make the difference visible.

@@ -40,7 +40,8 @@ namespace flightweave {
 FLIGHTWEAVE_API Result step(const Snapshot& world, const Config& config, const Memory& previous,
                             Memory& next, Workspace& scratch, std::span<Guidance> output);
 
-// Release B adds assign() in its own header; release C is a separate target that links
-// jetselect. Neither is part of this library yet.
+// Release B adds assign() in its own header (assign.h) and sockets to the snapshot (docking.h).
+// This build has the interface of both and implements neither. Release C is a separate target
+// that links jetselect and is not part of this library yet.
 
 }  // namespace flightweave

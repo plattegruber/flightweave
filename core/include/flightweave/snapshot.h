@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <span>
 
+#include "flightweave/docking.h"
 #include "flightweave/math.h"
 #include "flightweave/style.h"
 #include "flightweave/types.h"
@@ -77,6 +78,12 @@ struct Ability {
     // control is lost for now: the agent gets OrderKind::None and is treated as traffic that
     // does not yield, exactly like FlightState::Uncontrolled.
     double authority = 1.0;
+
+    // --- Release B: what the pilot can do about attitude, relative to nothing but the reference
+    // frame. Both must be > 0 for an agent that is to be brought to a socket; with either at 0 its
+    // attitude is not the library's to ask for, and an approach is refused (Reason::CannotDock).
+    double turn_rate = 0;          // rad/s, >= 0: held in any direction
+    double turn_acceleration = 0;  // rad/s^2, >= 0
 };
 
 // What the pilot reported about the previous order. All of it is optional.
@@ -107,8 +114,9 @@ enum class FlightState : std::uint8_t {
     // someone else. No order. It is traffic that never yields, predicted at constant velocity.
     Uncontrolled,
     // Parked, locked or otherwise part of another body. No order, and not traffic: its
-    // geometry must be covered by its owner's Contact proxy. Release B uses this state for
-    // locked drones.
+    // geometry must be covered by its owner's Contact proxy. With docking.socket set it is
+    // LOCKED in that socket, the change to this state is the host's lock acknowledgement, and
+    // the owner is made large enough by the library (docking.h, THE OWNER'S SIZE).
     Excluded,
 };
 
@@ -151,6 +159,11 @@ struct Agent {
     Vec3 destination{};
 
     Feedback feedback{};
+
+    // Release B: the socket the host has committed this agent to, or locked it in. While a
+    // docking is under way it takes the place of the slot or destination; the group, if any, is
+    // where the agent goes back to. See docking.h.
+    Docking docking{};
 };
 
 // Where a group is going: a destination, a leader or a moving home.
@@ -281,6 +294,14 @@ struct Contact {
     // is the allowance for turns and missed updates.
     double velocity_uncertainty = 0;
     double acceleration_bound = 0;
+
+    // Release B; read only for the owner of a socket. What the host knows of how its motion
+    // changes, reference axes. It is not planned with: it is compared with the owner's
+    // Socket::motion_uncertainty, and an owner that manoeuvres harder than that is not
+    // approached, or is left (Reason::OwnerManoeuvring). Leave them 0 if they are not known; then
+    // motion_uncertainty has to cover whatever the owner may do.
+    Vec3 acceleration{};          // m/s^2
+    Vec3 angular_acceleration{};  // rad/s^2
 };
 
 struct Snapshot {
@@ -290,7 +311,9 @@ struct Snapshot {
     std::span<const Contact> contacts;
     std::span<const ProxySphere> proxy_spheres;  // compound proxies
     std::span<const Waypoint> waypoints;         // routes
-    // Release B adds sockets here (not implemented in release A).
+    // Release B. NOT IMPLEMENTED YET: a snapshot with sockets, or with an agent that has a
+    // docking.command or a docking.socket, is refused with Problem::NotImplemented.
+    std::span<const Socket> sockets;
 };
 
 }  // namespace flightweave

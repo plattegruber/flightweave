@@ -1,5 +1,7 @@
-// Module "describe": names for the enumerations of flightweave/status.h, for logs and traces.
+// Module "describe": names for the enumerations of flightweave/status.h and assign.h, for logs
+// and traces.
 // Complete (not a stub). The strings are part of the trace format; change them deliberately.
+#include "flightweave/assign.h"
 #include "flightweave/status.h"
 
 namespace flightweave {
@@ -57,6 +59,17 @@ const char* describe(Reason reason) {
         case Reason::TargetMissing: return "target missing";
         case Reason::ConflictImminent: return "conflict imminent";
         case Reason::InvariantLost: return "invariant lost";
+        case Reason::SocketMissing: return "socket missing";
+        case Reason::SocketTaken: return "socket taken";
+        case Reason::CorridorTaken: return "corridor taken";
+        case Reason::CorridorSwept: return "corridor swept";
+        case Reason::Aligning: return "aligning";
+        case Reason::StagingTooClose: return "staging point too close";
+        case Reason::SpinTooFast: return "spin too fast";
+        case Reason::OwnerManoeuvring: return "owner manoeuvring";
+        case Reason::CannotDock: return "cannot dock";
+        case Reason::OffApproach: return "off the approach";
+        case Reason::Withdrawing: return "withdrawing";
     }
     return "unknown";
 }
@@ -75,6 +88,8 @@ const char* describe(Phase phase) {
         case Phase::Align: return "align";
         case Phase::FinalApproach: return "final approach";
         case Phase::ReadyToLatch: return "ready to latch";
+        case Phase::Withdraw: return "withdraw";
+        case Phase::ReadyToRelease: return "ready to release";
     }
     return "unknown";
 }
@@ -121,6 +136,9 @@ const char* describe(Problem problem) {
         case Problem::WorkspaceUnbound: return "workspace is not bound";
         case Problem::WorkspaceTooSmall: return "workspace is bound for smaller limits";
         case Problem::OutputTooSmall: return "output has fewer slots than there are agents";
+        case Problem::SocketOutOfRange: return "socket or docking field is out of range";
+        case Problem::SocketLockedTwice: return "two agents are locked in one socket";
+        case Problem::NotImplemented: return "sockets are not implemented in this build";
     }
     return "unknown";
 }
@@ -133,6 +151,48 @@ const char* describe(EventKind kind) {
         case EventKind::Left: return "left";
         case EventKind::Moved: return "moved";
         case EventKind::Retargeted: return "retargeted";
+    }
+    return "unknown";
+}
+
+const char* describe(AssignStatus status) {
+    switch (status) {
+        case AssignStatus::Feasible: return "feasible";
+        case AssignStatus::Infeasible: return "infeasible";
+        case AssignStatus::InvalidInput: return "invalid input";
+        case AssignStatus::CapacityExceeded: return "capacity exceeded";
+        case AssignStatus::NotImplemented: return "not implemented";
+    }
+    return "unknown";
+}
+
+const char* describe(MatchReason reason) {
+    switch (reason) {
+        case MatchReason::New: return "new";
+        case MatchReason::Kept: return "kept";
+        case MatchReason::Moved: return "moved";
+        case MatchReason::Pinned: return "pinned";
+        case MatchReason::Locked: return "locked";
+        case MatchReason::InCorridor: return "in its corridor";
+        case MatchReason::NotEligible: return "not eligible";
+        case MatchReason::NoSocketLeft: return "no socket left";
+        case MatchReason::NotWorthIt: return "not worth it";
+        case MatchReason::PinUnusable: return "pinned socket cannot be used";
+        case MatchReason::NotAvailable: return "not available";
+    }
+    return "unknown";
+}
+
+const char* describe(SeatReason reason) {
+    switch (reason) {
+        case SeatReason::Matched: return "matched";
+        case SeatReason::Locked: return "locked";
+        case SeatReason::Occupied: return "occupied";
+        case SeatReason::Closed: return "closed";
+        case SeatReason::OwnerMissing: return "owner missing";
+        case SeatReason::NoEligibleAgent: return "no eligible agent";
+        case SeatReason::TooFewAgents: return "too few agents";
+        case SeatReason::LeftEmpty: return "left empty";
     }
     return "unknown";
 }

@@ -102,6 +102,18 @@ struct AgentDebug {
     Vec3 lane_offset{};  // m
 
     std::uint32_t changed = 0;  // bits of namespace changed
+
+    // --- Release B: the docking, for an agent that is committed to a socket or in a corridor.
+    // The real shoe against the real socket at the snapshot instant.
+    Id socket = no_id;
+    double depth = 0;         // m, along the axis, outward from the socket
+    double side = 0;          // m, off the axis
+    double closing = 0;       // m/s, along the axis, inward
+    double speed_error = 0;   // m/s, whole velocity of the shoe relative to the socket
+    double angle_error = 0;   // rad
+    double rate_error = 0;    // rad/s
+    double retreat_margin = infinity;  // m, least room the certified way out keeps in the funnel
+    double retreat_time = 0;  // s
 };
 
 }  // namespace flightweave

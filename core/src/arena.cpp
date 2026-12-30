@@ -14,7 +14,7 @@ namespace flightweave {
 namespace {
 
 // The fixed part of the budget pays for the padding in front of each array.
-inline constexpr std::size_t arena_arrays = 17;
+inline constexpr std::size_t arena_arrays = 21;
 inline constexpr std::size_t arena_alignment = 16;
 static_assert(arena_arrays * arena_alignment <= workspace_bytes_fixed);
 
@@ -91,6 +91,9 @@ bool carve(std::byte* storage, std::size_t size, const Limits& limits, bool cons
     arena.spheres = place<detail::SphereAt>(
             cursor, end, detail::spheres_per_proxy_sphere * std::size_t{limits.proxy_spheres},
             construct, ok);
+    arena.socket_order = place<std::uint32_t>(cursor, end, limits.sockets, construct, ok);
+    arena.sockets = place<detail::SocketView>(cursor, end, limits.sockets, construct, ok);
+    arena.docks = place<detail::DockView>(cursor, end, limits.docking, construct, ok);
     return ok;
 }
 
@@ -107,6 +110,7 @@ bool Workspace::bind(std::span<std::byte> storage, const Limits& limits) {
     debug_count_ = 0;
     debug_dropped_ = 0;
     if (storage.data() == nullptr || limits.agents > max_agents || limits.groups > max_groups ||
+        limits.docking > max_agents ||
         storage.size() < workspace_bytes(limits)) {
         return false;
     }
@@ -130,7 +134,8 @@ bool WorkspaceAccess::layout(Workspace& workspace, const Limits& counts, Arena& 
     const Limits& bound = workspace.limits_;
     if (workspace.storage_ == nullptr || counts.agents > bound.agents ||
         counts.groups > bound.groups || counts.contacts > bound.contacts ||
-        counts.proxy_spheres > bound.proxy_spheres) {
+        counts.proxy_spheres > bound.proxy_spheres || counts.sockets > bound.sockets ||
+        counts.docking > bound.docking) {
         return false;
     }
     Arena whole;
@@ -155,6 +160,9 @@ bool WorkspaceAccess::layout(Workspace& workspace, const Limits& counts, Arena& 
     arena.bodies = whole.bodies.first(agents + contacts);
     arena.spheres = whole.spheres.first(spheres_per_proxy_sphere *
                                         std::size_t{counts.proxy_spheres});
+    arena.socket_order = whole.socket_order.first(counts.sockets);
+    arena.sockets = whole.sockets.first(counts.sockets);
+    arena.docks = whole.docks.first(counts.docking);
     arena.reports = whole.reports.first(groups);
     arena.events = whole.events.first(events_per_agent * agents + groups);
     return true;

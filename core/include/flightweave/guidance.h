@@ -13,6 +13,18 @@
 //   [expiry, ...)                 EXPIRED: null the velocity relative to `rest_velocity` at
 //                                 `fallback_brake`, then keep `rest_velocity`
 //
+// An Approach order (release B) has two more stages, because next to a turning body neither
+// holding a velocity nor braking keeps clear of it. All of it is a motion of the BODY ORIGIN,
+// starting at `position` with `velocity`, constant acceleration by constant acceleration:
+//
+//   [0, commit_time)              `acceleration`
+//   [commit_time, expiry)         `coast_acceleration`: along with the turning body
+//   [expiry, expiry + retreat_time)   EXPIRED: `retreat_acceleration`, out of the corridor
+//   [expiry + retreat_time, ...)  brake to `rest_velocity` at `fallback_brake`, and keep it
+//
+// and the attitude is `orientation` turning at `angular_velocity` from second 0 on, through every
+// stage: the shoe must not swing while it is near the socket.
+//
 //   expiry = (valid_until_tick - issued_tick) * dt
 //
 // A newer order replaces an older one at any moment. A pilot that has no unexpired order
@@ -94,8 +106,10 @@ struct Guidance {
     Tick issued_tick = 0;
     Tick valid_until_tick = 0;
 
-    // Requested attitude. Never set by release A (attitude is the pilot's); release B uses
-    // it for alignment. Unit quaternion, body axes to reference axes.
+    // Requested attitude, for an agent on its way to a socket or from one; otherwise attitude is
+    // the pilot's. Unit quaternion, body axes to reference axes, at second 0 of the timeline;
+    // from there it turns at angular_velocity. Set on Velocity, Coast, Hold and Stop orders too
+    // (the agent turns on its way to the staging point), always on Approach.
     bool has_orientation = false;
     Quat orientation{};
 
@@ -111,6 +125,18 @@ struct Guidance {
     // s. When the required clearance is predicted to be lost. Finite only for
     // Status::UnavoidableConflict.
     double time_to_violation = infinity;
+
+    // --- Release B. All zero, and no part of hash(), in an order that has neither an
+    // orientation nor the kind Approach.
+    Vec3 angular_velocity{};  // rad/s, reference axes; with has_orientation
+    Id socket = no_id;        // the socket this order is about; Approach, and on the way to one
+    // Approach only. For this kind target_position, target_velocity and target_acceleration are
+    // those of the SOCKET at second 0 (where the control point belongs in the end, not now),
+    // target_offset is Socket::position, and the two tolerances are the capture tolerances.
+    Vec3 position{};              // m: the body origin at second 0
+    Vec3 coast_acceleration{};    // m/s^2
+    Vec3 retreat_acceleration{};  // m/s^2; its size is at most fallback_brake
+    double retreat_time = 0;      // s; 0: outside, the expiry branch is that of release A
 };
 
 }  // namespace flightweave

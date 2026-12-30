@@ -106,6 +106,16 @@ std::uint64_t order_hash(const Guidance& g) {
     h.add(g.time_to_closest);
     h.add(g.closest_gap);
     h.add(g.time_to_violation);
+    // Release B, only in an order that uses it, so that the hash of every other order is what
+    // it always was.
+    if (g.has_orientation || g.kind == flightweave::OrderKind::Approach) {
+        h.add(g.angular_velocity);
+        h.add(static_cast<std::uint64_t>(g.socket));
+        h.add(g.position);
+        h.add(g.coast_acceleration);
+        h.add(g.retreat_acceleration);
+        h.add(g.retreat_time);
+    }
     return h.value();
 }
 

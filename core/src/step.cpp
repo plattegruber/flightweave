@@ -34,6 +34,9 @@
 //   9. Reports             fill_group_reports, tally, debug records (make_debug) into the
 //                          sink, WorkspaceAccess::publish; write next's header (started,
 //                          tick, dt, seed, frame_revision, counts).
+//
+// Release B is not in the pipeline yet: step 2 refuses a snapshot that uses it. dock.h says
+// where its calls go.
 #include "flightweave/step.h"
 
 #include <cstddef>
@@ -112,7 +115,8 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         detail::check_snapshot(world, config, previous, &scratch, output.size(),
                                arena.agent_order.first(agent_count),
                                arena.group_order.first(group_count),
-                               arena.contact_order.first(contact_count), found);
+                               arena.contact_order.first(contact_count), found,
+                               detail::Thoroughness::Exact, arena.socket_order);
     } else {
         // No scratch to sort ids in, and the tick is rejected for capacity already. An
         // array far beyond the capacity is not paid for with the square of its length.

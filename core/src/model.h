@@ -168,6 +168,7 @@ struct AgentView {
                                      // velocity of the contingency it publishes, so agents
                                      // deciding later classify this one by the plan they see
     double spacing = 0;              // m, preferred spacing before the trait factor
+    std::uint32_t dock = npos;       // index into World::docks; npos: nothing to do with a socket
 };
 
 struct ContactView {
@@ -183,6 +184,11 @@ struct ContactView {
     double growth2 = 0;  // m/s^2
     double age_growth = 0;  // m, keep-out growth already accrued over Contact::age
     bool obstacle = false;
+    // Release B (dock.h, "The owner's size"). `radius` and `sphere_count` are what the agent whose
+    // turn it is sees; these are what they are set from. Without docks nobody reads them.
+    double plain_radius = 0;            // m, as resolved: Proxy::radius
+    std::uint32_t plain_spheres = 0;    // as resolved
+    double grown_radius = 0;            // m, with every socket filled that somebody is bound for
 };
 
 struct GroupView {
@@ -197,6 +203,68 @@ struct GroupView {
     std::uint32_t members = 0;
     Vec3 centroid{};          // m, of body origins; zero if no members
     Vec3 mean_velocity{};     // m/s
+};
+
+// --- Release B: sockets and the agents that have to do with one --------------------------
+
+// The state of a rigid body at one instant, reference frame.
+struct RigidState {
+    Vec3 position{};          // m
+    Vec3 velocity{};          // m/s
+    Quat orientation{};
+    Vec3 angular_velocity{};  // rad/s
+};
+
+struct SocketView {
+    const Socket* in = nullptr;
+    std::uint32_t owner = npos;   // index into World::contacts; npos: not in the snapshot
+    std::uint32_t locked = npos;  // index into World::agents of the agent latched in it
+};
+
+// The part of a socket that is flown by, owner axes: from the snapshot while an agent is
+// outside, from DockMemory once it is in the corridor.
+struct SocketShape {
+    Vec3 position{};           // m
+    Vec3 axis{};               // unit, outward
+    Quat orientation{};        // docked body axes to owner axes
+    double funnel_radius = 0;  // m
+    double funnel_slope = 0;
+    double funnel_depth = 0;   // m, how far past the socket the shoe may be
+};
+
+// The real shoe against the real socket, seen in the owner's axes.
+struct ShoeState {
+    double depth = 0;        // m along the axis, outward
+    double side = 0;         // m off the axis
+    double closing = 0;      // m/s along the axis, inward
+    double distance = 0;     // m, shoe to socket
+    double speed_error = 0;  // m/s, of the two points
+    double angle_error = 0;  // rad, less than pi
+    double rate_error = 0;   // rad/s
+};
+
+struct DockView {
+    std::uint32_t agent = npos;   // index into World::agents
+    std::uint32_t socket = npos;  // index into World::sockets; npos: gone
+    std::uint32_t contact = npos;  // the owner, index into World::contacts; npos: gone
+    RigidState owner{};           // at the decision instant; remembered and advanced if gone
+    SocketShape shape{};
+    // m, owner axes: where the body origin is with the shoe in the socket, turned as docked.
+    Vec3 seat{};
+    double full_radius = 0;       // m, of the owner as this agent sees it (dock.h)
+    double keep_out = 0;          // m, centre distance from which release A's own checks hold
+    double staging_depth = 0;     // m, depth of the shoe at the staging point
+    double waiting_radius = 0;    // m, of the innermost sphere agents wait on
+    double uncertainty = 0;       // m/s^2, the socket's motion_uncertainty and the pilot's share
+    double approach_speed = 0;    // m/s
+    CaptureTolerance capture{};
+    ShoeState shoe{};
+    bool wanted = false;          // the host wants it in, and nothing speaks against it
+    bool aligned = false;         // on station, still and turned (stage Staged)
+    bool swept = false;           // corridor_forecast found a body in the way
+    Reason reason = Reason::None;  // why it is not wanted in, or not let in
+    Quat orientation{};           // the attitude to have at the decision instant
+    double retreat_margin = infinity;  // of the plan chosen this tick (AgentDebug)
 };
 
 // --- Preference ------------------------------------------------------------------------
@@ -372,6 +440,12 @@ struct World {
     // fit is checked as bounding spheres, which is conservative.
     std::span<const ProxySphere> proxy_spheres;
     std::span<SphereAt> sphere_scratch;
+
+    // Release B. Sockets by ascending id; docks by ascending agent id, and their memory in the
+    // same order (the `docks` prefix of step()'s `next`). Empty without sockets.
+    std::span<const SocketView> sockets;
+    std::span<DockView> docks;
+    std::span<DockMemory> dock_memory;
 };
 
 // --- Helpers more than one module needs --------------------------------------------------

@@ -94,6 +94,10 @@ void order_by_id(std::span<const Contact> contacts, std::span<std::uint32_t> ord
     order_entities(contacts, order);
 }
 
+void order_by_id(std::span<const Socket> sockets, std::span<std::uint32_t> order) {
+    order_entities(sockets, order);
+}
+
 std::uint32_t first_duplicate(std::span<const Agent> agents, std::span<const std::uint32_t> order) {
     return first_duplicate_of(agents, order);
 }
@@ -131,6 +135,15 @@ std::uint32_t find_group_memory(const Memory& memory, Id id) {
     const std::size_t count =
         memory.group_count < max_groups ? memory.group_count : max_groups;
     return find_id(count, id, [&](std::size_t i) { return memory.groups[i].id; });
+}
+
+std::uint32_t find_socket(std::span<const SocketView> sockets, Id id) {
+    return find_id(sockets.size(), id, [&](std::size_t i) { return sockets[i].in->id; });
+}
+
+std::uint32_t find_dock_memory(const Memory& memory, Id agent) {
+    const std::size_t count = memory.dock_count < max_agents ? memory.dock_count : max_agents;
+    return find_id(count, agent, [&](std::size_t i) { return memory.docks[i].agent; });
 }
 
 std::uint32_t decision_order(std::span<const AgentView> agents, std::span<std::uint32_t> out) {
