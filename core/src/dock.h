@@ -203,8 +203,8 @@ void finish_docks(const World& world);
 // is Approach. Outside the corridor phase Staging, or Align when Staged. DockView::reason, if
 // there is one and the order's status is no worse than Waiting: reason, with status MissingTarget
 // for SocketMissing, Valid for Aligning and Withdrawing, else Waiting; with SocketTaken,
-// CorridorTaken or OwnerCrowded, limiting_kind and limiting_id = DockView::blocker. Without one an Approach order has reason
-// None.
+// CorridorTaken or OwnerCrowded, limiting_kind and limiting_id = DockView::blocker. Without one an
+// Approach order has reason None.
 void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
                 Guidance& order);
 

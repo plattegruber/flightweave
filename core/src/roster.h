@@ -37,8 +37,8 @@ struct Roster {
 // 1. Refusals: Config ranges, ids and entities as step() checks them (checks.h), MatchPolicy and
 // PairCost ranges (ConfigOutOfRange, Entity::Config), a Memory step() would not read
 // (MemoryVersionMismatch); not the clock, for nothing here depends on it but Clock::dt, which
-// must be valid. Then the sizes: `scratch`, `matches`, `seats`, and at most 2^20 sockets. Returns false with `result` filled; required_* are filled either
-// way.
+// must be valid. Then the sizes: `scratch`, `matches`, `seats`, and at most 2^20 sockets. Returns
+// false with `result` filled; required_* are filled either way.
 bool admit(const Snapshot& world, const Config& config, const Memory& memory,
            const MatchPolicy& policy, std::span<std::byte> scratch, std::size_t matches,
            std::size_t seats, AssignResult& result);

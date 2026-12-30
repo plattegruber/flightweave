@@ -52,8 +52,9 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
 // in at `speed` now and stays latch_time in the socket; infinity: none does. The body origin is
 // put on the axis at the shoe's present depth, moves in on the braking curve of approach_law, and
 // turns with the owner; contacts keep their velocity and grow as contact_path does, and so do
-// agents that are not guided and not Excluded. Steps of 0.25 s, at most 400. A forecast, not a
-// proof: a body that turns towards the corridor later is met by the way out.
+// agents that are not guided and not Excluded. Steps of 0.25 s, at most 400. With `speed` 0 it
+// stays at its depth, and latch_time counts from now. A forecast, not a proof: a body that turns
+// towards the corridor later is met by the way out.
 double corridor_forecast(const World& world, const DockView& dock, double speed);
 
 // May the corridor be entered? For v = Socket::approach_speed, then v / 2, then v / 4: at these
@@ -102,7 +103,16 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   LEAVING. The same with approach_law(-withdraw_speed) as the only one before brake and keep.
 //   A plan that is not certified is tier 4 (invariant_lost), limiter the owner, with
 //   violation_gap its margin. With corridor_forecast < infinity (stage Inside) the first three
-//   are at best tier 2: it leaves if it can.
+//   are at best tier 2: it leaves if it can. If it is outside S then, |b - o| >= S, it becomes
+//   Leaving with CorridorSwept before the candidates are tried: with a plain plan keep_docks()
+//   makes it an ordinary agent, which can also go round what comes. Inside it could not.
+//   THE WAY OUT IS BLOCKED. If the best is tier 4 and its limiter is a body that is not guided (a
+//   contact other than the owner, an agent out of control), better() would drive it out, into that
+//   body, although the corridor may be the one safe place. So: with v = approach_speed when
+//   Inside, 0 when Leaving, if corridor_forecast(v) is infinity, `preferred` (Inside) or
+//   approach_law(0) as `coast` (Leaving) is taken, provided its way out is certified against the
+//   OWNER. It goes in, or stays, and leaves when it can. The evaluation stays what it is: tier 4,
+//   UnavoidableConflict with that body, because if orders stopped now it would go out.
 //   The intent of every candidate is approach_intent().
 bool select_dock(const World& world, std::uint32_t dock, AgentMemory& memory,
                  std::span<ActiveBody> scratch, Decision& decision);
@@ -151,10 +161,10 @@ Path first_way_out(const World& world, const DockView& dock);
 //   that way out does not keep required_gap + release_margin from the published contingency of
 //   every other body, those granted before it included.
 // Else its order gets Phase::ReadyToRelease and its way out counts as a body, `contingency`, for
-// the ones after it. Nothing is remembered: the grants hold for the next snapshot, all of them or any
-// of them, and a locked agent that is still there is asked about afresh. Writes World::contingency,
-// intent and their bounds of the agents granted (nobody reads a locked agent's), and leaves
-// World::agents as it found it.
+// the ones after it. Nothing is remembered: the grants hold for the next snapshot, all of them or
+// any of them, and a locked agent that is still there is asked about afresh. Writes
+// World::contingency, intent and their bounds of the agents granted (nobody reads a locked
+// agent's), and leaves World::agents as it found it.
 void grant_releases(const World& world, std::span<ActiveBody> scratch, std::span<Guidance> orders);
 
 }  // namespace flightweave::detail
