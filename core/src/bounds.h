@@ -4,14 +4,29 @@
 // the pair is then swept. No result depends on this module, only the time a tick takes.
 //
 // THE BOUND. Every path is sampled once, when it is made, at the same instants (node_time).
-// Between two samples h seconds apart, a path whose acceleration never exceeds A stays within
-// A h^2 / 8 of the chord between them, so the relative position of two paths stays within the
-// sum of their two errors of the chord between their sampled differences. If that chord keeps
+// Between two of them, t0 and t1, a path r(t) is off the chord from r(t0) to r(t1) by
+//
+//     r(t) - chord(t) = - integral over s in [t0, t1] of G(t, s) r''(s) ds,
+//     0 <= G(t, s) <= G(s, s) = (s - t0) (t1 - s) / (t1 - t0)
+//
+// (G is the Green's function of the second derivative on the interval), so by no more than
+//
+//     integral of (s - t0) (t1 - s) / (t1 - t0) |r''(s)| ds                              (1)
+//
+// at any time in between. That is small for a manoeuvre that is over soon, however long the
+// chord: a change of velocity by v within T seconds of its start puts a path less than v T off.
+// Multiplied out, (1) needs only the integrals of |a|, |a| s and |a| s^2 up to each instant, and
+// gives the error of the chord between ANY two instants. The last of the three is stored as the
+// error of the chord from the start (PathBounds::Node), which most tests get by with.
+//
+// The relative position of two paths is within the sum of their two errors of the chord between
+// their sampled differences. If that chord keeps
 //
 //     asked gap + both radii + both errors + clear_tolerances sweep tolerances
 //
-// from the origin on every slice, the true gap of the pair is above what was asked by
-// clear_tolerances tolerances all the way.
+// from the origin, the true gap of the pair is above what was asked by clear_tolerances
+// tolerances from t0 to t1. The test tries the whole interval as one chord and cuts it only
+// where that does not show enough.
 //
 // WHY THE SWEEP THEN SAYS "CLEAR". A sweep refines a piece until its bound shows the gap asked
 // for or lies within one tolerance of the truth, so one tolerance to spare is enough. A
@@ -33,11 +48,10 @@
 
 namespace flightweave::detail {
 
-// s. The common sampling instants: fine where manoeuvres differ, coarse where bodies are at
-// rest or fly straight (a slice without acceleration has no error, however long). Pairs that
-// are compared for longer than the last one are always swept.
-inline constexpr std::array<double, path_nodes> node_time{
-        0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 16.0, 32.0};
+// s. The common sampling instants. Pairs that are compared for longer than the last one are
+// always swept.
+inline constexpr std::array<double, path_nodes> node_time{0.0, 1.0, 2.0,  3.0,  4.0, 5.0,
+                                                          6.0, 7.5, 10.0, 16.0, 32.0};
 
 inline constexpr double clear_tolerances = 4.0;
 
@@ -49,18 +63,52 @@ struct UniformBounds {
     Vec3 position{};
     Vec3 velocity{};
     double radius = 0;
-    double curvature = 0;
     bool usable = false;
 
-    Vec3 node(std::size_t k) const { return position + velocity * node_time[k]; }
-    double bend(std::size_t) const { return 0.0; }
-    std::size_t straight_to(std::size_t) const { return path_nodes - 1; }
+    PathBounds::Node node(std::size_t k) const {
+        return {position + velocity * node_time[k], 0.0};
+    }
+    PathBounds::Moments moments(std::size_t) const { return {}; }
 };
 UniformBounds uniform_bounds(const Path& path);
 
-// Whether |r0 + s d| >= reach for every s in [0, upto]; reach >= 0. Without a square root or a
-// division. The factor covers the rounding of the products.
-inline bool chord_keeps(Vec3 r0, Vec3 d, double upto, double reach) {
+// 1 / s: chord_rate[i][j] = 1 / (node_time[j] - node_time[i]) for i < j.
+inline constexpr auto chord_rate = [] {
+    std::array<std::array<double, path_nodes>, path_nodes> rate{};
+    for (std::size_t i = 0; i < path_nodes; ++i) {
+        for (std::size_t j = i + 1; j < path_nodes; ++j) {
+            rate[i][j] = 1.0 / (node_time[j] - node_time[i]);
+        }
+    }
+    return rate;
+}();
+
+// m. (1) for both paths of a pair together, on the chord from node i to node j.
+template <typename Bounds>
+double chord_error(const PathBounds& a, const Bounds& b, std::size_t i, std::size_t j) {
+    const double from_start_0 = a.node(i).from_start + b.node(i).from_start;
+    const double from_start_1 = a.node(j).from_start + b.node(j).from_start;
+    if (i == 0) {
+        return from_start_1;
+    }
+    const PathBounds::Moments& a0 = a.moments(i);
+    const PathBounds::Moments& a1 = a.moments(j);
+    const PathBounds::Moments& b0 = b.moments(i);
+    const PathBounds::Moments& b1 = b.moments(j);
+    const double t0 = node_time[i];
+    const double t1 = node_time[j];
+    const double first_0 = a0.first + b0.first;
+    const double first_1 = a1.first + b1.first;
+    const double zeroth = (a1.zeroth - a0.zeroth) + (b1.zeroth - b0.zeroth);
+    const double second = t1 * (first_1 - from_start_1) - t0 * (first_0 - from_start_0);
+    const double error = ((t0 + t1) * (first_1 - first_0) - second - t0 * t1 * zeroth) *
+                         chord_rate[i][j];
+    return error > 0.0 ? error : 0.0;  // (below zero by rounding only)
+}
+
+// Whether |r0 + s d| >= reach for every s in [0, part / whole]; reach >= 0, 0 <= part <= whole.
+// Without a square root or a division. The factor covers the rounding of the products.
+inline bool chord_keeps(Vec3 r0, Vec3 d, double part, double whole, double reach) {
     const double excess = length_squared(r0) * (1.0 - 1e-14) - reach * reach;
     if (!(excess >= 0.0)) {
         return false;
@@ -70,8 +118,8 @@ inline bool chord_keeps(Vec3 r0, Vec3 d, double upto, double reach) {
         return toward <= 0.0;  // moving apart from the start (false for NaN)
     }
     const double dd = length_squared(d);
-    if (toward >= upto * dd) {
-        return excess - upto * (2.0 * toward - upto * dd) >= 0.0;  // still closing at the end
+    if (toward * whole >= part * dd) {  // still closing at the end
+        return excess * whole * whole - part * (2.0 * toward * whole - part * dd) >= 0.0;
     }
     return excess * dd >= toward * toward;
 }
@@ -90,42 +138,42 @@ bool surely_clear(const PathBounds& a, const Bounds& b, double t_end, double ask
     if (!(need >= 0.0)) {
         return false;
     }
-    std::size_t last = 1;  // the slice [last - 1, last] holds t_end
+    std::size_t last = 1;  // the first node at or after t_end
     while (node_time[last] < t_end) {
         ++last;
     }
-    // The whole interval as one chord: enough for a body that is far away.
-    Vec3 from = a.node(0) - b.node(0);
-    {
-        const double h = node_time[last];
-        const Vec3 to = a.node(last) - b.node(last);
-        const double error = (a.curvature + b.curvature) * h * h;
-        if (chord_keeps(from, to - from, 1.0, need + stray * t_end + error)) {
-            return true;
+    // From node k to as far as one chord shows enough: try the end first, then half the way.
+    std::size_t k = 0;
+    std::size_t next = last;
+    Vec3 from = a.node(0).at - b.node(0).at;
+    while (true) {
+        const Vec3 to = a.node(next).at - b.node(next).at;
+        if (next < last && length_squared(to) < need * need) {
+            return false;  // too near at this very instant
         }
-    }
-    for (std::size_t k = 0; k < last;) {
-        // The next slice, or as many as both paths fly straight.
-        const std::size_t straight =
-                a.straight_to(k) < b.straight_to(k) ? a.straight_to(k) : b.straight_to(k);
-        const std::size_t next = straight > k ? (straight < last ? straight : last) : k + 1;
-        const double error = straight > k ? 0.0 : a.bend(k) + b.bend(k);
-        const Vec3 to = a.node(next) - b.node(next);
-        // The last chord is cut at t_end; its fraction is rounded up.
-        const double begin = node_time[k];
-        const double end = next < last ? node_time[next] : t_end;
-        double upto = 1.0;
+        const double whole = node_time[next] - node_time[k];
+        // The last chord is cut at t_end, its part rounded up.
+        double end = node_time[next];
+        double part = whole;
         if (next == last) {
-            upto = (t_end - begin) / (node_time[last] - begin) * (1.0 + 1e-12);
-            upto = upto < 1.0 ? upto : 1.0;
+            end = t_end;
+            part = (t_end - node_time[k]) * (1.0 + 1e-12);
+            part = part < whole ? part : whole;
         }
-        if (!chord_keeps(from, to - from, upto, need + stray * end + error)) {
+        const double reach = need + stray * end + chord_error(a, b, k, next);
+        if (chord_keeps(from, to - from, part, whole, reach)) {
+            if (next == last) {
+                return true;
+            }
+            from = to;
+            k = next;
+            next = last;
+        } else if (next == k + 1) {
             return false;
+        } else {
+            next = k + (next - k) / 2;
         }
-        from = to;
-        k = next;
     }
-    return true;
 }
 
 }  // namespace flightweave::detail

@@ -62,21 +62,28 @@ struct PathState {
 };
 
 // What a path is known by when pairs are tested before they are swept (bounds.h): samples at
-// common instants, and how far the path can be from the chords between them.
-inline constexpr std::size_t path_nodes = 16;
+// common instants, and what is needed to say how far the path can be from the chord between any
+// two of them.
+inline constexpr std::size_t path_nodes = 11;
 struct PathBounds {
-    std::array<Vec3, path_nodes> at{};              // m, positions at node_time[k]
-    std::array<double, path_nodes - 1> error{};     // m, distance from the chord on slice k
-    // The furthest node the path reaches from node k without accelerating; k if it
-    // accelerates on slice k. Those slices together are one chord.
-    std::array<std::uint8_t, path_nodes> straight{};
-    double curvature = 0;  // m/s^2, the largest acceleration / 8
-    double radius = 0;     // m, with room for rounding
-    bool usable = false;   // false: tests show nothing, every pair is swept
+    // At node_time[k]. Most tests read this of two instants, the start and the end, and no more.
+    struct Node {
+        Vec3 at{};              // m, the position
+        double from_start = 0;  // m, the error (1) of bounds.h for the chord from the start
+    };
+    // The size of the acceleration integrated from the start: |a| and |a| t. The integral of
+    // |a| t^2 follows from them and Node::from_start.
+    struct Moments {
+        double zeroth = 0;  // m/s
+        double first = 0;   // m
+    };
+    double radius = 0;    // m, with room for rounding
+    bool usable = false;  // false: tests show nothing, every pair is swept
+    std::array<Node, path_nodes> nodes{};
+    std::array<Moments, path_nodes> bending{};
 
-    const Vec3& node(std::size_t k) const { return at[k]; }
-    double bend(std::size_t k) const { return error[k]; }
-    std::size_t straight_to(std::size_t k) const { return straight[k]; }
+    const Node& node(std::size_t k) const { return nodes[k]; }
+    const Moments& moments(std::size_t k) const { return bending[k]; }
 };
 
 // One sphere of a compound proxy in reference axes (R * ProxySphere::center), attitude taken

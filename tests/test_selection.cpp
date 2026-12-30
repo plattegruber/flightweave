@@ -890,8 +890,8 @@ TEST_CASE("select: in open space the preferred manoeuvre is the only one looked 
     CHECK(same_decision(d, swept));
 
     // The winner's paths are published for those who decide later, and their bounds with them.
-    CHECK(s.contingency_bounds[a].node(3) == path_bounds(s.contingency[a]).node(3));
-    CHECK(s.intent_bounds[a].node(3) == path_bounds(s.intent[a]).node(3));
+    CHECK(s.contingency_bounds[a].node(3).at == path_bounds(s.contingency[a]).node(3).at);
+    CHECK(s.intent_bounds[a].node(3).at == path_bounds(s.intent[a]).node(3).at);
     CHECK(s.decided[a] == 1);
     CHECK(s.decided[1] == 0);
     CHECK_FALSE(s.contingency[a].rest_time == before.rest_time);

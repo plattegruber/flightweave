@@ -111,9 +111,11 @@ TEST_CASE("bounds: what is surely clear is swept clear", "[bounds]") {
     }
 }
 
-TEST_CASE("bounds: the samples lie on the path and the chords hold it", "[bounds]") {
+TEST_CASE("bounds: the samples lie on the path and every chord holds it", "[bounds]") {
     Random random{7};
     const Setting setting{"", 0.0, 0.005, 3.0};
+    const UniformBounds still{};
+    double tightest = infinity;  // m, error bound less the largest distance seen
     for (int n = 0; n < 300; ++n) {
         const Path path = random_path(random, Vec3{}, setting, 6);
         const PathBounds bounds = path_bounds(path);
@@ -121,25 +123,29 @@ TEST_CASE("bounds: the samples lie on the path and the chords hold it", "[bounds
         REQUIRE(bounds.radius >= path.radius);
         for (std::size_t k = 0; k < path_nodes; ++k) {
             const Vec3 at = state_at(path, node_time[k]).position;
-            REQUIRE(length(bounds.node(k) - at) < 1e-9);
-            REQUIRE(bounds.straight_to(k) >= k);
+            REQUIRE(length(bounds.node(k).at - at) < 1e-9);
         }
-        for (std::size_t k = 0; k + 1 < path_nodes; ++k) {
-            const double begin = node_time[k];
-            // Slice by slice, and the straight run from here as one chord.
-            const std::size_t run = bounds.straight_to(k);
-            for (const std::size_t to : {k + 1, run > k ? run : k + 1}) {
-                const double error = run > k ? 0.0 : bounds.bend(k);
-                for (int s = 0; s <= 16; ++s) {
-                    const double u = s / 16.0;
+        for (std::size_t i = 0; i + 1 < path_nodes; ++i) {
+            for (std::size_t j = i + 1; j < path_nodes; ++j) {
+                const double error = chord_error(bounds, still, i, j);
+                double largest = 0;
+                for (int s = 0; s <= 32; ++s) {
+                    const double u = s / 32.0;
                     const Vec3 on_path =
-                            state_at(path, begin + (node_time[to] - begin) * u).position;
-                    const Vec3 on_chord = bounds.node(k) + (bounds.node(to) - bounds.node(k)) * u;
-                    REQUIRE(length(on_path - on_chord) <= error + 1e-9);
+                            state_at(path, node_time[i] + (node_time[j] - node_time[i]) * u)
+                                    .position;
+                    const Vec3 on_chord = bounds.node(i).at + (bounds.node(j).at - bounds.node(i).at) * u;
+                    largest = std::fmax(largest, length(on_path - on_chord));
+                }
+                REQUIRE(largest <= error + 1e-9);
+                if (error > 0.01) {
+                    tightest = std::fmin(tightest, error / largest);
                 }
             }
         }
     }
+    // A bound that is never near the truth would pass everything above.
+    CHECK(tightest < 1.5);
 }
 
 TEST_CASE("bounds: a stray allowance covers every path that keeps to it", "[bounds]") {
