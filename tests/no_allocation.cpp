@@ -7,7 +7,7 @@
 // flightweave::step call is on the stack is counted. It then flies fixtures/school.json with
 // the crossing intruder on the reference host (the 30-drone scene: start from rest, detour,
 // the intruder's passage, arrival and hold) and fails if step() allocated or freed anything,
-// on the first tick or on any later one.
+// on the first tick or on any later one. After it B01, B02 and a docking crowd, with assign().
 //
 // The host around step() allocates freely (snapshots, recordings); only the time inside
 // step() is watched. The counter is shown to work first: an allocation made on purpose
@@ -29,6 +29,8 @@
 #include "flightweave_host/acceptance.h"
 #include "flightweave_host/clearance.h"
 #include "flightweave_host/coordinator.h"
+#include "flightweave_host/docking.h"
+#include "flightweave_host/docking_scenes.h"
 #include "flightweave_host/scenario.h"
 #include "flightweave_host/simulator.h"
 
@@ -221,6 +223,8 @@ public:
         return out;
     }
 
+    const Memory& memory() const { return *previous_; }
+
     std::vector<std::byte> save() const override { return {}; }
     bool restore(std::span<const std::byte>) override { return false; }
     std::uint64_t state_hash() const override { return flightweave::hash(*previous_); }
@@ -294,6 +298,68 @@ int fly(const fwhost::Scenario& scenario, bool debug, const char* label) {
     return failures;
 }
 
+// Release B: step() with sockets, and assign() on every tenth tick with the Memory that goes with
+// it. What is asserted here is the heap; how the flight goes is judged by the docking scenes.
+int fly_docking(fwhost::DockingScene scene, const char* label) {
+    g_allocations = 0;
+    g_frees = 0;
+    g_bytes = 0;
+    WatchedCoordinator coordinator(scene.config, fwhost::docking_limits(scene), true);
+    if (!coordinator.bound()) {
+        std::printf("%s: FAIL, the workspace did not bind\n", label);
+        return 1;
+    }
+    std::uint64_t matched = 0;
+    std::uint64_t approaching = 0;
+    const auto watch = scene.watch;
+    scene.watch = [&](fwhost::DockingSim& sim) {
+        if (watch) {
+            watch(sim);
+        }
+        for (const fwhost::DroneSpec& d : sim.scene().drones) {
+            approaching += sim.order(d.agent.id).kind == flightweave::OrderKind::Approach;
+        }
+        if (sim.coordination_tick() % 10 != 0) {
+            return;
+        }
+        fwhost::DockingBuffers world;
+        sim.describe_world(world);
+        const flightweave::Snapshot& snapshot = world.base.snapshot;
+        std::vector<std::byte> scratch(flightweave::assign_bytes(
+                static_cast<std::uint32_t>(snapshot.agents.size()),
+                static_cast<std::uint32_t>(snapshot.sockets.size())));
+        std::vector<flightweave::Match> matches(snapshot.agents.size());
+        std::vector<flightweave::Seat> seats(snapshot.sockets.size());
+        const Watch watched;
+        matched += flightweave::assign(snapshot, sim.scene().config, coordinator.memory(), {},
+                                       scratch, matches, seats)
+                           .match_count;
+    };
+    fwhost::DockingSim sim(scene, &coordinator);
+    sim.run();
+    std::printf("%s: %llu step() calls (%llu committed), %llu Approach orders, %llu matches of "
+                "assign(), %llu allocations, %llu frees, %llu bytes\n",
+                label, static_cast<unsigned long long>(coordinator.calls()),
+                static_cast<unsigned long long>(coordinator.committed()),
+                static_cast<unsigned long long>(approaching),
+                static_cast<unsigned long long>(matched),
+                static_cast<unsigned long long>(g_allocations),
+                static_cast<unsigned long long>(g_frees),
+                static_cast<unsigned long long>(g_bytes));
+    int failures = 0;
+    if (g_allocations != 0 || g_frees != 0) {
+        std::printf("%s: FAIL, the library touched the heap\n", label);
+        ++failures;
+    }
+    // It must really have docked, and matched.
+    if (coordinator.committed() < 500 || coordinator.committed() != coordinator.calls() ||
+        approaching < 100 || matched == 0) {
+        std::printf("%s: FAIL, too little was flown for this to mean anything\n", label);
+        ++failures;
+    }
+    return failures;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -336,6 +402,9 @@ int main(int argc, char** argv) {
     // The debug records are written from inside step() as well.
     failures += fly(fwhost::with_crossing(loaded.scenario, true), true,
                     "school, crossing, debug sink on");
+    failures += fly_docking(fwhost::scene_b01(), "B01");
+    failures += fly_docking(fwhost::scene_b02(), "B02");
+    failures += fly_docking(fwhost::scene_crowd(6), "a docking crowd");
     std::printf("%s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 1;
 }
