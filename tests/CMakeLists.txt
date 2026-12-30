@@ -49,6 +49,12 @@ if(test_sources)
   target_include_directories(flightweave_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
   target_compile_definitions(flightweave_tests PRIVATE
     FLIGHTWEAVE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/fixtures")
+  # Some tests work a value out themselves and compare it with the core's bit for bit, so they
+  # must round as the core does. Clang fuses a * b + c by default where the machine can (Apple
+  # silicon), and the core is built without that.
+  if(NOT MSVC)
+    target_compile_options(flightweave_tests PRIVATE -ffp-contract=off)
+  endif()
   catch_discover_tests(flightweave_tests)
 endif()
 
