@@ -48,26 +48,28 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example and benchmark), no compiler warning in
-any of the three builds. With the default options it is 449 tests, six of them acceptance
+any of the three builds. With the default options it is 608 tests, eight of them acceptance
 flights, fifteen flights of the crowded benchmark scenes (`-L crowded`; seven of them labelled
 `slow`), four that hold the results of 35 flights by hash (`-L state_hashes`, one of them `slow`)
 and 28 the
 engine-free tests of the Unreal boundary, which are on by default
-(`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 20 are the 17 tests of the
+(`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 27 are the 24 tests of the
 JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
-g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 469   (acceptance: 8 tests)
-clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 469   (acceptance: 8 tests)
+g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 635   (acceptance: 10 tests)
+clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 635   (acceptance: 10 tests)
 g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
-                         100% tests passed, 0 tests failed out of 449   (acceptance: 6 tests)
+                         100% tests passed, 0 tests failed out of 608   (acceptance: 8 tests)
 ```
+
+**Five docking flights in the suite are known failures** and are expected to fail there, each in one
+stated way: 3c with the body 19, 21, 22 and 27 m out, and seed 138 of the crowd. None is an acceptance
+case. What they fail is in [design-b.md](design-b.md#15-known-risks).
 
 The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
-here) and the default options; it takes about 7 minutes to test on four cores and reports
-nothing. A Debug build with the same sanitizers and every option on passed 469 of 469 at `e725bba`,
-nothing reported (85 minutes with `-j2` beside other work). The core has not changed since.
+here) and the default options; it takes about 12 minutes to test with `-j3` and reports nothing.
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
 `cmake --build build --config Release` and test with `ctest --test-dir build -C Release`
