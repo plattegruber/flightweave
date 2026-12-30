@@ -53,13 +53,16 @@ void resolve_sockets(const Snapshot& snapshot, std::span<const std::uint32_t> or
 
 // One DockView and one DockMemory for every agent, by ascending id, that is not Excluded and
 //   was in a corridor at the last tick, or has command Approach, or names a socket whose
-//   funnel its shoe is in, nearer to the owner than S, whatever the command and whatever
-//   Memory says (just unlocked, or Memory was reset): stage Inside, at Socket::approach_speed.
-//   Not a socket whose axis leads into its owner: its funnel is no way out.
+//   funnel its shoe is in, nearer to the owner than an ordinary agent may be (S, but with the
+//   owner as large as its proxy and those locked in it make it), whatever the command and
+//   whatever Memory says (just unlocked, or Memory was reset): stage Inside, at
+//   Socket::approach_speed. From there to S an ordinary agent has a plan of its own, and need
+//   not have a certified one in the corridor. Not a socket whose axis leads into its owner: its
+//   funnel is no way out.
 // Sets AgentView::dock; returns the number. An agent that has a dock in `previous` and command
 // other than Approach begins a new leg (membership.h, begin_leg).
 // In three passes over the agents: who has a dock, with which socket, shape and owner, and who is
-// in a corridor (S here is still that of the proxy and the other sockets alone); then
+// in a corridor; then
 // measure_owners(); then reasons, stages and bias.
 //   The socket it is about: the one in Memory while in the corridor, else docking.socket.
 //   Outside, a change of socket starts a blank DockMemory with waiting_since = tick.
@@ -84,8 +87,11 @@ void resolve_sockets(const Snapshot& snapshot, std::span<const std::uint32_t> or
 //                       full_radius + radius + min_surface_gap + tracking_tolerance + margin +
 //                       comfort_margin + 0.1 |w| S
 //   In the corridor then:
-//     Inside -> Leaving   not wanted; or nearer than S and funnel_room < 0 or angle_error >
-//                         attitude_envelope: OffApproach; or Stalled: neither ready nor capturing,
+//     Inside -> Leaving   not wanted; or funnel_room < 0, or nearer than S and angle_error >
+//                         attitude_envelope: OffApproach. (Out of the funnel outside S too: there
+//                         it is an ordinary agent again at once and flies to its staging point;
+//                         the law of the corridor would bring it round the owner from anywhere.)
+//                         Or Stalled: neither ready nor capturing,
 //                         and no nearer than turn_best - approach_speed turn_time / 10 for
 //                         turn_time (turn_best and turn_tick follow the depth; the clock starts at
 //                         the entry, and again on every tick on which it is ready). Stalled sets
@@ -209,7 +215,9 @@ void grant_corridors(const World& world);
 void dock_targets(const World& world, std::span<AgentView> agents);
 
 // After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance;
-// capture_since = the first tick of it; ready = capturing for capture.hold_time (1e-9 s allowed).
+// capture_since = the first tick of it; ready = capturing for capture.hold_time from the second
+// tick of it on (1e-9 s allowed; with hold_time 0 at once). On the first one the shoe is on the
+// edge of the tolerances, and with a host that measures millimetres not surely inside.
 // After a gap in the ticks longer than an order is good for the time starts anew: nobody looked.
 void finish_docks(const World& world);
 

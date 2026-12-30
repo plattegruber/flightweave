@@ -214,8 +214,9 @@ void corridor_stage(const World& world, DockView& dock, DockMemory& memory, bool
     }
     const double room = funnel_room(dock.shape, shoe.depth, shoe.side);
     const double centre = length(world.agents[dock.agent].position - dock.owner.position);
-    if (dock.wanted && centre < dock.keep_out &&
-        (room < 0 || shoe.angle_error > attitude_envelope(dock.capture.angle, shoe.depth))) {
+    if (dock.wanted &&
+        (room < 0 || (centre < dock.keep_out &&
+                      shoe.angle_error > attitude_envelope(dock.capture.angle, shoe.depth)))) {
         dock.reason = Reason::OffApproach;
         dock.wanted = false;
     }
@@ -255,16 +256,25 @@ void learn_bias(const World& world, const DockView& dock, DockMemory& memory) {
     }
 }
 
-// Is there a shoe in the funnel of the socket it names, nearer to the owner than S? S is that of
-// the proxy and of the other sockets here: nobody's size is known yet.
-bool stands_in_funnel(const World& world, const DockView& dock, const DockMemory& memory) {
+// Is there a shoe in the funnel of the socket it names, nearer to the owner than an ordinary agent
+// may be? The owner is as large here as those who are locked in it make it: nobody else is known
+// yet.
+bool stands_in_funnel(const World& world, const DockView& dock) {
     if (dock.socket == npos || !track_is_fresh(world, dock.contact) ||
         dot(dock.seat, dock.shape.axis) < 0) {
         return false;
     }
     const AgentView& me = world.agents[dock.agent];
     double full = world.contacts[dock.contact].in->proxy.radius;
-    raise(full, reach_elsewhere(world, dock.contact, memory.socket, dock.agent));
+    for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
+        if (world.agents[j].in->state == FlightState::Excluded) {
+            const std::uint32_t socket =
+                    counted_socket(world, world.docks, world.dock_memory, j);
+            if (socket != npos && world.sockets[socket].owner == dock.contact) {
+                raise(full, socket_reach(world, socket, j));
+            }
+        }
+    }
     return length(me.position - dock.owner.position) <
                    full + me.radius + gap_to(world, dock.contact) &&
            funnel_room(dock.shape, dock.shoe.depth, dock.shoe.side) >= 0;
@@ -324,7 +334,7 @@ bool find_dock(const World& world, const Memory& previous, std::uint32_t k, Dock
     if (had) {
         return true;
     }
-    if (stands_in_funnel(world, dock, memory)) {
+    if (stands_in_funnel(world, dock)) {
         memory.stage = DockStage::Inside;
         memory.stepped_back = Reason::None;
         memory.front = false;
@@ -842,8 +852,11 @@ void finish_docks(const World& world) {
             mine.capture_since = world.tick;
         }
         mine.capturing = capturing;
-        mine.ready = capturing && dock_seconds(world, mine.capture_since) >=
-                                          dock.capture.hold_time - hold_time_rounding;
+        // The first tick is on the edge of the tolerances, where what is measured may be inside and
+        // what is true not yet: the time runs from the second one.
+        const double hold = dock.capture.hold_time;
+        mine.ready = capturing && (!(hold > 0) || dock_seconds(world, mine.capture_since) >=
+                                                         hold + world.dt - hold_time_rounding);
     }
 }
 
