@@ -34,9 +34,9 @@ both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.00
 
 Release A (free flight and formation) is implemented. Release B (rendezvous, assignment) is **in
 progress**: it is designed and its interface is declared, and nothing of it can be used yet. Release C
-(assembly adapter) is not started. The public headers may still change. `memory_version` is now 7: rebuild
+(assembly adapter) is not started. The public headers may still change. `memory_version` is now 8: rebuild
 everything that uses the library; states saved by an earlier build do not load, and `Memory` has grown
-from 261 kB to 368 kB, sockets or not.
+from 261 kB to 372 kB, sockets or not.
 
 **Read the [known limitations](docs/limitations.md) before you build on it.** Everything below was
 measured in a simulator, on one scene per case and one seed. It has not flown in a game.
@@ -51,7 +51,7 @@ What works:
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| Tests | 480 of 480 pass with every option on, with g++ 13.3 and clang++ 18.1 (Release). 460 with the default options. The whole suite last ran here under the address and undefined-behaviour sanitizers before the interface of release B came in (449 of 449) |
+| Tests | 481 of 481 pass with every option on, with g++ 13.3 (Release). 461 with the default options. CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
@@ -70,10 +70,10 @@ What does not work, or is not there:
 | Cost of one `step()` | The provisional target is 2 ms p95 at 84 agents. It is met when they hardly interact (0.7 ms, was 4.2 ms) and still **missed** when they cross through one another (4.6 ms, was 15.4 ms), GCC. The 30-drone school: 0.17 ms median. 256 crowded agents: 6.9 ms median, 21.7 ms p95, inside the 50 ms period (one single sample in nine runs on a shared machine was not: 70 ms). The speed-up changed no result (35 flights are pinned by hash); what would make the crowded scene faster still changes decisions and is not done ([docs/benchmark.md](docs/benchmark.md)) |
 | Crowded schools | Late members used to strand short of their berths (2 of 86, 3 of 88, 11 of 256 agents). They are led round taken berths now, and one of two that shut each other in backs out: over eight small shifts of the scene at 86, 88, 120, 200 and 256 agents everyone arrives in 38 of 40 flights, where it was 4 of 40. An agent can still be shut in between berths that are held. It keeps its clearance and asks for help, and the host remedy (handing berths on, `fwhost::BerthExchange`) is flown and brings it home |
 | A hard corridor, a global route | Not implemented |
-| Rendezvous, sockets, slot assignment (release B) | **In progress**: designed ([docs/design-b.md](docs/design-b.md)), headers in place, not implemented. A review of the design found defects that are being corrected, so the headers will change again. `step()` refuses a snapshot with sockets and `assign()` answers `NotImplemented` |
+| Rendezvous, sockets, slot assignment (release B) | **In progress**: designed ([docs/design-b.md](docs/design-b.md)), headers in place, not implemented. The defects a review of the design found are settled, and the modules are being built; the headers may still change. `step()` refuses a snapshot with sockets and `assign()` answers `NotImplemented` |
 | The assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `f8c6ebc` (30 December 2026), with the speed-up of `step()` in. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `f55a2e5` (30 December 2026). The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
@@ -138,7 +138,7 @@ lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 passed, 
 before the 38 tests that came with the route round taken berths, the stand-off and the faster `step()`; not run
 again since.
 
-460 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+461 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out) and eight of them flights of the benchmark scenes at 120
 to 256 agents, under a minute each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
 use Catch2: an installed copy,
@@ -152,7 +152,7 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
-and are part of the 460; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+and are part of the 461; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
 does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene
