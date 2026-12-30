@@ -20,7 +20,7 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `cases.h` | The acceptance cases A02 to A05, each a battery of flights with its assertions and a report to read |
 | `docking.h` | Release B: `DockingSim`, turning vessels, latches, the host's programme, `cut_off_everywhere`, and `StandinDocking`, a stand-in for the coordinator that avoids nobody |
 | `docking_check.h` | `DockingChecker`: judges the realised motion of a docking flight, sharing no code with the core |
-| `docking_scenes.h` | B01, B02 and the scenes that break weak designs (`docs/design-b.md`, section 12); flown only once `step()` accepts sockets |
+| `docking_scenes.h` | B01, B02, the scenes that break weak designs (`docs/design-b.md`, section 12) and a random crowd |
 
 ## Commands
 
@@ -38,6 +38,8 @@ generator: `cmake -S . -B build`, `cmake --build build --config Release`,
     build/examples/flightweave_school --case a03 --out out/a03     # A03: head-on, ballistic, both permutations, unavoidable
     build/examples/flightweave_school --case a04 --out out/a04     # A04: membership and moving home
     build/examples/flightweave_school --case a05                   # A05: replay, shuffle, render rates, origin shift, bad inputs
+    build/examples/flightweave_school --case b01                   # B01: a turning socket, latch, release, orders cut at every tick
+    build/examples/flightweave_school --case b02                   # B02: six drones for four seats, one of them shut for a while
     build/examples/flightweave_school --weak 107:0.5 --deadline 150 --per-agent   # one A02 run on its own
     build/examples/flightweave_school --builtin head-on            # one A03 scene (also ballistic, vertical, unavoidable)
     build/examples/flightweave_school --replay 12 --render-hz 144  # save at 12 s, restore, compare hashes
@@ -51,7 +53,8 @@ holds. `--standin` swaps the library for the stand-in coordinator; that checks t
 is never an acceptance run. The acceptance runs are registered with ctest under the label
 `acceptance`: `acceptance.a01_school_baseline`, `acceptance.a01_school_crossing`, and one
 test per case for the rest (`acceptance.a02_weak_member`, `acceptance.a03_encounters`,
-`acceptance.a04_membership_moving_home`, `acceptance.a05_replay_bad_inputs`). A case prints
+`acceptance.a04_membership_moving_home`, `acceptance.a05_replay_bad_inputs`,
+`acceptance.b01_rotating_socket`, `acceptance.b02_assignment_contention`). A case prints
 the summary of every run it makes and one line per assertion (`ok` or `FAIL`), and with
 `--out <dir>` writes the traces of its main runs there; the A04 mission is written twice,
 in the reference frame and in the frame that moves with the leader.
@@ -98,10 +101,9 @@ outcome; the state hash is the same with and without them.
 
 ## Docking (release B)
 
-The host's side is here before the core's: `step()` of this build refuses a snapshot with
-sockets, so `fly_docking` with the library reports the flight as refused, which is a failure and
-not a pass. Until then `StandinDocking` gives the orders in the tests. It is no coordinator: one
-drone, one socket, no neighbours.
+`fly_docking` flies a scene with the library. `StandinDocking` gives the orders in the tests of the
+host and the checker themselves, so that a fault there is not taken for one of the library. It is no
+coordinator: one drone, one socket, no neighbours.
 
 - A body turns only where a scene asks for it (`ReferencePilotOptions::turns`). Everything of
   release A flies as before, bit for bit.
@@ -111,17 +113,13 @@ drone, one socket, no neighbours.
 - A latched body has the motion of its seat. When it is let go it keeps `v + w x r` of the seat
   and its turn rate; the checker measures that.
 
-Flown against the prototype of the core (not in this repository), B01, B02 and most of the
-scenes pass, and these fail. They are left as they are, for the core to answer:
+All scenes pass but these, which are listed in `tests/test_docking_flight.cpp` as known failures.
+Their demands are unchanged; one that fails in another way, or no longer, is an error:
 
 | Scene | What fails |
 |---|---|
-| 3c, a body stops 19 m out, 0.5 m/s | the drone comes to 0.30 m of the body (1 m is required) and never gets ready |
-| 8b, both without a pilot in the corridor | the one who is in the way is not named |
-| 9, when is the crew ready | the prototype has no `required_missing` |
-| 17, 3 orders in 10 lost, w = 0.2, latency 2 and 4 | `UnavoidableConflict` on 2 ticks each |
-| push and noise together, seed 1 | ready claimed when the truth had held for 0.467 s of the 0.5 s |
-| crowd, seeds 77 and 138 of 0 to 199, both with noise | `UnavoidableConflict` on 13 ticks each; 489 of 491 drones latched, no rule of the checker broken |
+| 3c, a body stops 19, 21, 22 or 27 m out, 0.5 m/s | the drone does not get ready: it leaves while it has a certified way out |
+| crowd, seed 138 of 0 to 199, with noise | `UnavoidableConflict` on 6 ticks; no rule of the checker broken |
 
 Two expectations differ from the table of the design. In 3b to 3d the drone shut in by the body
 may report a conflict that names that body (section 4.2 and risk 14 say so, the table says

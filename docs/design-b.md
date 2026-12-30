@@ -641,11 +641,21 @@ Workspace + 128 per socket + 1,024 per docking agent; for a host without sockets
 seats of B02 with six candidates need 6.7 kB more.
 
 **Cost.** Without sockets: a few comparisons per agent in validation and an empty branch per phase.
-Measured with the interface alone, best of 20 alternating runs, GCC: 4.65 µs against 4.53 µs for 2
-agents, 90.5 against 89.7 µs for 30, 2.446 against 2.435 ms for 256; the 30-drone benchmark flight
-0.135 against 0.133 ms (single runs of it spread far more than that). With sockets **(P)**: a whole
-`step()` with one drone in a corridor 54 µs at best, with four 167 µs, on a busy machine.
-**(C)**, one core, nothing else running, GCC: checking one given way out 3.1 µs in the
+Measured with everything in place **(C)** against `048d297`, the last commit of release A alone:
+12 alternating runs of `flightweave_benchmark` pinned to one core, nothing else running, GCC, each
+tick at its fastest, mean over the ticks of a flight:
+
+| Flight | `048d297` | Now | |
+|---|---|---|---|
+| sparse, 30 agents | 0.1308 ms | 0.1312 ms | +0.3 % |
+| crowded, 30 | 0.3136 ms | 0.3139 ms | +0.1 % |
+| sparse, 84 | 0.6285 ms | 0.6197 ms | −1.4 % |
+| crowded, 84 | 1.3339 ms | 1.3321 ms | −0.1 % |
+
+With sockets **(C)**, median of whole `step()` calls, fastest of 5 flights: B01 11.5 µs with the
+drone in the corridor and 3.3 µs outside; B02 21 µs with nobody in a corridor and 55 µs with three; four
+drones in four corridors 109 µs. The slowest ticks took 0.14 ms in B01 and 0.6 ms in B02.
+**(C)**, module by module, one core, nothing else running, GCC: checking one given way out 3.1 µs in the
 median (at most 14), finding one 17 µs (59), and one whole decision in a corridor 11 µs (99 % under
 37, most 0.17 ms), over 135,000 ticks of random flights.
 

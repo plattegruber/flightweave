@@ -122,7 +122,7 @@ brake-out past its neighbour's in the school (109 to 114 agent-ticks at a fifth,
 1,701 at a tenth); no clearance is lost in those flights. The table is in
 `docs/design.md` section 15.
 
-## Docking (release B, prepared)
+## Docking (release B)
 
 The same pilot flies the attitude and the Approach orders of release B:
 
@@ -139,10 +139,19 @@ The same pilot flies the attitude and the Approach orders of release B:
 
 `tests/test_jetselect_docking.cpp` flies the way into the turning ball of scene B01 and into a
 seat of the cassette, latch, release and way out, through the nozzles, judged by the host's
-independent checker (`host/docking_check.h`) at the limits it has for the reference host. The
-coordinator is the host's stand-in, NOT the library: `step()` of this build refuses sockets, and
-the flight of B01 with it is written down and refused. Measured with the stand-in (GCC 13.3,
-Release):
+independent checker (`host/docking_check.h`) at the limits it has for the reference host. With the
+library as coordinator (GCC 13.3, Release):
+
+| | B01 | Seat of the cassette, turning at 0.02 rad/s |
+|---|---|---|
+| Checker violations, conflicts | 0, 0 | 0, 0 |
+| Let in, ready, latched, let go, outside | 17.75, 31.75, 36.80, 46.85, 50.75 s | 13.55, 43.80, 48.85, 58.90, 70.80 s |
+| While ready: position, speed (limits 50 mm, 50 mm/s) | 28.9 mm, 27.6 mm/s | 28.5 mm, 27.1 mm/s |
+| Largest closing speed, acceleration | 0.500 m/s, 1.8000 m/s² | 0.500 m/s, 1.8000 m/s² |
+| Largest turn rate, turn acceleration (limits 0.3, 0.5) | 0.2984 rad/s, 0.4500 rad/s² | 0.0232 rad/s, 0.3458 rad/s² |
+| Orders cut off at every coordination tick from entry to latch, 15 s each | 381, none broke a rule; hulls at least 0.143 m apart | not flown |
+
+With the host's stand-in, which avoids nobody, as coordinator; it shows the pilot alone:
 
 | | B01 | Seat of the cassette, turning at 0.02 rad/s |
 |---|---|---|
@@ -155,6 +164,6 @@ Release):
 
 ## Not here
 
-Docking with `step()` as coordinator (see above), A02 to A05 through JetSelect, a Hold on a
+B02 and the other docking scenes, A02 to A05 through JetSelect, a Hold on a
 moving or rotating frame, thrust lag, noise,
 command latency, and `jetselect::estimate_stop` as stopping-distance feedback.

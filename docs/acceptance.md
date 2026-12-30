@@ -33,6 +33,9 @@ What passing does not show is in [limitations.md](limitations.md), and briefly u
 | A03 encounters | **Pass** | `flightweave_school --case a03` | `acceptance.a03_encounters` |
 | A04 membership, moving home | **Pass** | `flightweave_school --case a04` | `acceptance.a04_membership_moving_home` |
 | A05 replay, bad inputs | **Pass** | `flightweave_school --case a05` | `acceptance.a05_replay_bad_inputs` |
+| B01 rotating socket | **Pass** | `flightweave_school --case b01` | `acceptance.b01_rotating_socket` |
+| B01 through JetSelect | **Pass** | `flightweave_jetselect_tests "jetselect docking: B01"` | `jetselect docking: B01` |
+| B02 assignment and contention | **Pass** | `flightweave_school --case b02` | `acceptance.b02_assignment_contention` |
 | Benchmark, 2 ms p95 at 84 agents | Sparse **met** (0.70 ms), crowded **missed** (4.6 ms) | `flightweave_benchmark` | see [benchmark.md](benchmark.md) |
 
 Build, then run everything:
@@ -503,6 +506,90 @@ middle of the flight, at 12 s:
 origin-shift tolerance held with a wide margin in this scene; nothing guarantees that no discrete
 choice flips in another.
 
+## B01: rotating socket
+
+```sh
+build/examples/flightweave_school --case b01
+```
+
+```
+B01: ok, 60.80 s
+  1: station -1.00, entry 17.75 (2), ready 31.75, latched 36.80, granted 46.80, let go 46.85, left 50.75; turned back 0, conflicts 0, tier 0, nearest 11.67 m; transit, no goal
+  checker: 3648 steps, 0 violations
+  least gaps: agents inf m, vessels 1.028 m, hulls 0.143 m; nearer than the full gap for 15.68 s
+  in the funnel: least room 0.0500 m, largest tilt 0.000 deg, closing 0.500 m/s
+  while ready (101 ticks): 28.8 mm, 27.5 mm/s, 0.000 deg, 0.000 deg/s
+  peaks: 5.048 m/s, 1.8000 m/s^2, 0.3000 rad/s, 0.5000 rad/s^2
+  orders cut at 381 ticks: 0 broke a rule, 0 left the funnel, 0 touched; least room 0.0503 m, hulls 0.143 m, longest inside 1.85 s
+  ok    socket velocity at t = 0 is (3, 1, 0) m/s, off by 0.000000000000000
+  ok    the shoe, offset included, follows the socket down its funnel; ready at 31.75 s
+  ok    ready only after 0.5 s within 5 cm, 0.05 m/s, 1 degree, 0.5 degrees/s; at most 28.8 mm, 27.5 mm/s, 0.000 degrees, 0.000 degrees/s on 101 ticks
+  ok    without the host's acknowledgement it stays ready and flies: latched by the host at 36.80 s, 5.05 s after it was ready
+  ok    it is let go only when the way out is clear: granted at 46.80 s, let go at 46.85 s
+  ok    at unlock the shoe keeps V + w x r of the socket, off by 0.000000000000000 m/s
+  ok    it is outside again at 50.75 s; no rule broken in 3648 steps, no conflict
+  ok    orders cut at each of 381 ticks from entry to latch: 0 flights broke a rule
+overall         PASS
+```
+
+The brief's sentences, one `ok` line each. The vessel is a sphere of 10 m at identity orientation,
+v = (3, 0, 0) m/s, w = (0, 0, 0.1) rad/s, the socket at (10, 0, 0) m. The drone (3.3 m sphere, shoe
+offset from the centre, 1.8 m/s², 0.3 rad/s) starts at rest at (80, 30, 20) m. The checker
+(`host/docking_check.h`) sees the truth at 60 Hz and takes only the claim "ready" from the library. Then
+the same flight is flown 381 times more, with all orders stopped at one tick after another
+from entry to latch, for 15 s each.
+
+"Nearer than the full gap for 15.68 s" is as it must be: a shoe cannot reach a socket on a sphere and keep 1 m from it.
+The rule the checker applies there, funnel, tilt and closing speed, is in
+[design-b.md](design-b.md#12-how-b01-and-b02-are-flown-and-judged). `station -1.00` says that it
+went in on the tick it arrived on station.
+
+**Not shown:** hull contact other than between two boxes and a sphere; a vessel that
+accelerates (a scene in the suite, no acceptance case); measurement noise (likewise).
+
+## B02: assignment and contention
+
+```sh
+build/examples/flightweave_school --case b02
+```
+
+```
+B02: ok, 97.40 s
+  11: station -1.00, entry 16.45 (2), ready 87.30, latched 87.35, granted -1.00, let go -1.00, left 53.25; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  12: station -1.00, entry 16.85 (1), ready 47.00, latched 47.05, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  13: station -1.00, entry 54.55 (1), ready 84.65, latched 84.70, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  14: station -1.00, entry 17.45 (1), ready 52.45, latched 52.50, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  15: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 64.03 m; yield, stalled
+  16: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 67.08 m; yield, stalled
+  checker: 5844 steps, 0 violations
+  least gaps: agents 3.397 m, vessels 1.041 m, hulls 0.170 m; nearer than the full gap for 127.27 s
+  in the funnel: least room 0.0774 m, largest tilt 0.000 deg, closing 0.500 m/s
+  while ready (4 ticks): 30.6 mm, 27.5 mm/s, 0.000 deg, 0.000 deg/s
+  peaks: 5.126 m/s, 1.8000 m/s^2, 0.0215 rad/s, 0.5000 rad/s^2
+  ok    every answer of assign(): no seat twice, nobody twice, the same in any order of its input, who is latched stays
+  ok    asked again after 1 s it moves nobody
+  ok    12 is pinned to seat 2 and docks there
+  ok    16 is not eligible and gets no seat
+  ok    seat 3 is occupied: assign() names it as missing, and the group is reported not ready
+  ok    13 waits for it outside the corridor, SocketTaken on 800 ticks
+  ok    seat 3 is free at 40 s: 13 goes in at 54.55 s and is latched at 84.70 s
+  ok    11 is called back 0.10 m before the seat at 45.25 s, outside 8.05 s later, no rule broken
+  ok    four different seats are filled at 87.35 s
+  ok    no conflict on any tick
+overall         PASS
+```
+
+Six drones, 11 to 16; four required seats on the cassette, which moves at 3 m/s and turns at
+0.02 rad/s; 12 is pinned to seat 2; 16 lacks the trait. Seat 3 is occupied from outside until 40 s.
+11 is called back at 0.10 m, free again for `assign()`, and gets the seat a second time.
+This scene sets `Config::docking.withdraw_speed` to 1.5 m/s. At the default of 1 m/s the way out takes
+11.85 s, which misses the 10 s the design sets for it; the brief sets no time.
+
+15 and 16 end as `stalled`. They fly on slots 64 and 67 m from a vessel that turns, and trail them by
+about 2 m; that is release A's law for a turning frame, not docking.
+
+**Not shown:** more than one vessel (in the random crowd of the suite), and latches that fail.
+
 ## The summary fields the brief asks for
 
 | Field | Where |
@@ -514,4 +601,4 @@ choice flips in another.
 | The library's own reasons | `--debug <file>`, one `AgentDebug` row per agent per coordination tick |
 | Benchmark at 30, 84 and 256 agents, sparse and crowded | [benchmark.md](benchmark.md) |
 
-The traces have no socket column: sockets are release B.
+The traces have no socket column. B01 and B02 print the life of every docking instead.

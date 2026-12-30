@@ -26,8 +26,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
    rejected tick.
 7. **Low ids do more of the dodging.** Deterministic, stable, and visibly asymmetric.
 8. **The Unreal example's engine-facing half has never been compiled here.**
-9. **Release B is an interface without a function, and release C does not exist.** No rendezvous, no
-   slot assignment, no assembly adapter. Sockets in a snapshot are refused, not ignored.
+9. **Docking is new and flown in one simulator only.** B01 and B02 pass, and what fails is listed
+   under [Docking](#docking). Release C, the assembly adapter, does not exist.
 
 ## What the safety claim is, and what it assumes
 
@@ -71,9 +71,8 @@ which is the design's own test that no assumption was broken.
 
 | Not included | What that means for you |
 |---|---|
-| Rendezvous, sockets, slot assignment (release B) | You assign slots. The types are declared; `step()` refuses a snapshot with sockets (`Problem::NotImplemented`) and `assign()` answers `NotImplemented` |
-| Assembly adapter for installed engines (release C) | Not started |
-| Attitude | The pilot's. `Guidance::has_orientation` is never set |
+| Assembly adapter for installed engines (release C) | Not started. You latch, and say so |
+| Attitude | The pilot's, except for a drone with a docking: from its staging point on its orders carry one |
 | A global route planner | It follows the waypoints and corridors you give and detours locally round one sphere at a time. Clustered obstacles make it report `needs_new_route` early |
 | Orbits, gravity | Straight-line prediction in a non-rotating frame. Move the frame with the fleet |
 | Reciprocity with traffic | A contact is never assumed to yield. Agents take all of the avoidance |
@@ -174,7 +173,7 @@ figures from before the speed-up.
   in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
 - **Memory:** 371,768 bytes of `Memory` at the default capacity (you keep two; 110,592 of them are
-  for release B and unused without it), plus a workspace
+  for docking and unused without it), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
 - The 30-drone school of A01 costs 0.17 ms median, 0.26 ms p95 and at most 0.6 ms (GCC; the baseline
   flight, three runs).
@@ -373,14 +372,34 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
   MSVC; that was not reproduced here.
 - **Bit-identical replay is claimed for the same build only.**
 
-## Left for releases B and C
+## Docking
 
-Neither works yet. B has its interface in the headers and its design in [design-b.md](design-b.md);
-for C nothing is declared.
+Release B, flown on the reference host and, for B01 and one seat of the cassette, through JetSelect.
+Never on another host and never on hardware. The full list is in
+[design-b.md](design-b.md#15-known-risks); what a host will notice:
+
+- **A body that stops across the way out turns a drone back** when it can still leave safely, also
+  one that is half way in, and in the scenes flown it did not get in again while the body was there. Four scenes that
+  ask for the opposite are listed in the suite as known failures.
+- **`UnavoidableConflict` appears now and then in dense traffic with noise, a push or thrust lag:** in
+  11 of 1,200 random flights, 211 ticks in all. In none of the 1,200 did two flying drones come nearer than 1.5 m
+  (1 m is required).
+- **A drone called back just outside the clearance of its vessel may dip into it** before it has
+  turned: 0.93 m of the required 1 m in one of those flights. It is in its funnel and on its way out.
+- **It may take long, or never end.** From 15 m beside the owner a docking took 140 s instead of 58.
+  With two or three orders in a row lost again and again nobody arrives. There is no time limit:
+  that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.
+- **The hull is yours.** The library keeps the shoe in the funnel and the tilt within the tolerance.
+  That nothing touches inside them is a promise the host makes with the numbers of the socket.
+- **An owner that manoeuvres harder than it declares** sends its drones out, on the certificate they had.
+- **Members that hold a slot near an owner in use** are led out of the way and stay off their slot.
+
+## Left for release C
+
+Nothing is declared for it.
 
 | Release | What | Reserved in release A |
 |---|---|---|
-| B | Moving targets with sockets, staging and approach axes; one-to-one slot assignment with pinned and ineligible members; approach, alignment and a ready-to-latch recommendation; hold outside an occupied corridor; withdrawal | `OrderKind::Approach`; `Phase::Staging`, `Align`, `FinalApproach`, `ReadyToLatch`; `Guidance::has_orientation`, `orientation`, `target_offset`; `FlightState::Excluded` for locked drones; `GroupReport::unmatched`; `point_position` and `point_velocity` for a socket on a rotating body |
 | C | An adapter that turns a payload with locked drones into one jetselect ship: combined mass and inertia, engine bindings, feasibility of a leg | A separate target that links jetselect. The core never does |
 
 Also out of release A: scheduling who enters a filling school first, a cheaper far field or a spatial
