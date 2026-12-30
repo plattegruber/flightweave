@@ -60,8 +60,8 @@ g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
 The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
 here) and the default options; it takes about 7 minutes to test on four cores and reports
-nothing. A Debug sanitizer build passed 431 of 431, the JetSelect tests included, on the code
-before the route round taken berths and was not repeated.
+nothing. A Debug build with the same sanitizers and every option on passed 469 of 469 at `e725bba`,
+nothing reported (85 minutes with `-j2` beside other work). The core has not changed since.
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
 `cmake --build build --config Release` and test with `ctest --test-dir build -C Release`

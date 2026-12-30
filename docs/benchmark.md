@@ -12,8 +12,9 @@ with Clang; it was 4.2 ms and 3.2 ms) and **missed when 84 agents cross through 
 (4.6 ms and 4.2 ms; it was 15.4 ms and 12.5 ms). In that flight 18 % of the ticks are above 2 ms,
 all of them in and around the crossing; the median tick is 0.84 ms. 30 agents are inside the
 target in both scenes. 256 agents cost 4.2 ms to 6.9 ms median and 4.5 ms to 21.7 ms p95 with GCC,
-so every tick of both 256-agent runs now fits the 50 ms coordination period (the largest single
-sample was 33.5 ms, with Clang 35.2 ms). `step()` made no heap allocation on any tick of any run.
+so every tick of both 256-agent runs now fits the 50 ms coordination period by the
+smallest-of-three rule. Single samples can exceed it: the largest was 33.5 ms (Clang 35.2 ms) in the
+runs of the tables and 69.7 ms in one of nine later runs ([Results](#results)). `step()` made no heap allocation on any tick of any run.
 No decision changed: 35 flights are pinned by hash. What is left of the crowded 84-agent miss is the
 real work of the crossing, and nothing that leaves the results alone was found that would remove
 it ([What is left](#what-is-left)).
@@ -165,6 +166,18 @@ The 84-agent cases again, `--lean`, straight after the two full runs: GCC 0.639 
 0.699 ms p95 sparse, 0.816 ms and 4.594 ms crowded; Clang 0.629 ms and 0.763 ms, 0.814 ms and
 4.201 ms. Between builds and runs of one day the crowded p95 moved by about 2 %; one Clang run in
 several gave a sparse p95 of 0.90 ms.
+
+**Single samples on crowded 256, looked at again.** The tables were flown three more times with each
+compiler, and crowded 256 alone three times more with GCC at five repeats, pinned, nothing else
+started. The 84-agent p95 came out at 0.705 ms to 0.753 ms sparse and 4.604 ms to 4.619 ms crowded
+(GCC), 0.737 ms to 0.754 ms and 4.173 ms to 4.219 ms (Clang). The largest single sample of crowded
+256 moved much more: 39.4, 25.4, 69.7, 37.6, 49.4 and 27.3 ms with GCC, 38.2, 37.9 and 38.4 ms with
+Clang. So **at least one sample was over the 50 ms period**. The largest smallest-of-repeats tick was
+26.6 ms in that run and at most 23.7 ms in the other eight, for the same work. Where the samples were
+kept, the slow ones are neighbouring ticks that all take 1.6 to 2 times as long as in another
+repeat. A loop of fixed arithmetic of 10 ms, without the library, was stretched on the same core as
+well, to 15.3 ms at most in 150 s. That points to the shared machine, but 69.7 ms is more than the
+loop showed, and its cause was not traced.
 
 A "pair check" is a pair of paths that was *swept*. Most pairs are shown clear without a sweep and
 are not counted since the speed-up, which is why the sparse scenes have none.

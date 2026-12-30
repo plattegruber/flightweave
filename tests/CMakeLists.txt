@@ -87,7 +87,7 @@ endif()
 # If a change to the core moves a flight from one kind to the other, fly the distribution again
 # (crowded_flight N --honest --shift S) before touching the list.
 #
-# The label "slow" marks the scenes of 120 agents and more (up to three minutes each in a Release
+# The label "slow" marks the scenes of 120 agents and more (under a minute each in a Release
 # build; ctest -LE slow leaves them out). The timeouts are for a sanitizer build on a slow
 # machine.
 if(TARGET flightweave_host)

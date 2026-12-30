@@ -1707,7 +1707,7 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     No measured number in this record comes from MSVC or AppleClang, and nothing has been
     compiled against Unreal here. Locally the whole suite, the JetSelect flights and the
     benchmark's smoke case included, passes in a Debug build under GCC's ASan and UBSan
-    (`-fsanitize=address,undefined -fno-sanitize-recover=all`; 350 of 350, and the reference
+    (`-fsanitize=address,undefined -fno-sanitize-recover=all`; 469 of 469 at `e725bba`, and the reference
     A01 baseline and crossing fly to the Release hashes); Clang's sanitizer runtime was not installed. A
     read-through for MSVC found one certain failure outside the core (`std::fopen` in
     `examples/school.cpp` is C4996 under `/WX`; silenced for that target). Three things that

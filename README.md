@@ -48,7 +48,7 @@ What works:
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| Tests | 460 of 460 pass with every option on, in builds from scratch with g++ 13.3 and clang++ 18.1 (Release). 440 with the default options, which also pass in a g++ Release build under the address and undefined-behaviour sanitizers |
+| Tests | 469 of 469 pass with every option on, in builds from scratch with g++ 13.3 and clang++ 18.1 (Release). 449 with the default options, which also pass in a g++ Release build under the address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
@@ -64,7 +64,7 @@ What does not work, or is not there:
 
 | | State |
 |---|---|
-| Cost of one `step()` | The provisional target is 2 ms p95 at 84 agents. It is met when they hardly interact (0.7 ms, was 4.2 ms) and still **missed** when they cross through one another (4.6 ms, was 15.4 ms), GCC. The 30-drone school: 0.17 ms median. 256 crowded agents: 6.9 ms median, 21.7 ms p95, inside the 50 ms period. The speed-up changed no result (35 flights are pinned by hash); what would make the crowded scene faster still changes decisions and is not done ([docs/benchmark.md](docs/benchmark.md)) |
+| Cost of one `step()` | The provisional target is 2 ms p95 at 84 agents. It is met when they hardly interact (0.7 ms, was 4.2 ms) and still **missed** when they cross through one another (4.6 ms, was 15.4 ms), GCC. The 30-drone school: 0.17 ms median. 256 crowded agents: 6.9 ms median, 21.7 ms p95, inside the 50 ms period (one single sample in nine runs on a shared machine was not: 70 ms). The speed-up changed no result (35 flights are pinned by hash); what would make the crowded scene faster still changes decisions and is not done ([docs/benchmark.md](docs/benchmark.md)) |
 | Crowded schools | Late members used to strand short of their berths (2 of 86, 3 of 88, 11 of 256 agents). They are led round taken berths now, and one of two that shut each other in backs out: over eight small shifts of the scene at 86, 88, 120, 200 and 256 agents everyone arrives in 38 of 40 flights, where it was 4 of 40. An agent can still be shut in between berths that are held. It keeps its clearance and asks for help, and the host remedy (handing berths on, `fwhost::BerthExchange`) is flown and brings it home |
 | A hard corridor, a global route | Not implemented |
 | Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |

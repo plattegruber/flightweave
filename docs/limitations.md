@@ -15,8 +15,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
    65 of 72 flights arrive in full. In the other seven one to four agents end between berths that
    are held; they keep their clearance, stop, report `Blocked` and ask for help, and the host
    remedy for it (handing berths on) is flown and brings everyone home.
-3. **It is too slow for 84 agents at the provisional target.** 2 ms p95 was the target; 4.7 ms was
-   measured when the agents hardly interact and 15.4 ms when they do.
+3. **It is too slow for 84 agents that cross through one another.** The provisional target is 2 ms
+   p95. It is met when the agents hardly interact (0.7 ms) and missed when they cross (4.6 ms).
 4. **The safety claim holds among your own drones, not against traffic.** Against anything that
    does not cooperate there is prediction, and a report when prediction fails.
 5. **The library believes what you tell it.** An `Ability` that promises more than the body has,
@@ -165,8 +165,12 @@ figures from before the speed-up.
   16 km after 40 s. Thirty agents flying 200 m from such a contact all report
   `UnavoidableConflict` on every tick, where with `acceleration_bound` 0 all are `Valid`. That is
   the answer to the number that was declared. Declare what the mover can do.
-- **At 20 Hz one tick is 50 ms.** Every tick measured fits it; the largest single sample was 35 ms, at
-  256 crowded agents. At 2 ms a tick 256 agents do not fit in any scene.
+- **At 20 Hz one tick is 50 ms.** Taking the smallest of three or five repeats, every tick fits it: at
+  most 27 ms, at 256 crowded agents. Single samples there do not always: the largest was 25 ms to
+  49 ms in eight of nine runs and **70 ms in the ninth**, on ticks that take 24 ms or less in other
+  runs. The machine is shared and slows fixed arithmetic too, but by less than that, so the cause of
+  the 70 ms is not shown ([benchmark.md](benchmark.md#results)). At 2 ms a tick 256 agents do not fit
+  in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
 - **Memory:** 261,168 bytes of `Memory` at the default capacity (you keep two), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.

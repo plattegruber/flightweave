@@ -13,11 +13,11 @@ jobs:
   #
   # Every job of this file that runs the suite runs all of it, the flights of 120 to 256 agents
   # labelled "slow" included. The sanitizer job does too, and can because it is a Release build
-  # like the others: there the whole suite takes about 15 minutes on four cores (g++ with the
-  # same flags, measured; two flights of 256 agents take ten minutes each), and the slow flights
-  # are the only ones that fill Memory to its capacity. In a Debug build they would take several
-  # times as long: do not turn this into one without `ctest -LE slow`. The limit below leaves
-  # room for a runner at a third of that speed.
+  # like the others: there the whole suite takes about 7 minutes on four cores (g++ with the
+  # same flags, measured; the longest flight, of 240 agents, takes four and a half), and the slow
+  # flights are the only ones that fill Memory to its capacity. A Debug build takes many times as
+  # long (85 minutes, two tests at a time beside other work): do not turn this into one without
+  # `ctest -LE slow`. The limit below leaves ample room for a slower runner.
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
