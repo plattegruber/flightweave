@@ -64,12 +64,12 @@ What does not work, or is not there:
 
 | | State |
 |---|---|
-| Cost of one `step()` | The provisional target of 2 ms p95 at 84 agents is **missed** (4.7 ms sparse, 15.4 ms crowded, GCC). 0.59 ms median for the 30-drone school. At 256 crowded agents the median tick (52 ms) is longer than the 50 ms period. GCC builds are 6 % to 15 % slower than before the review fixes; not investigated |
+| Cost of one `step()` | **In progress.** The provisional target is 2 ms p95 at 84 agents. It is met in the sparse scene (0.8 ms, was 4.2 ms) and still **missed** in the crowded one (4.7 ms, was 15.4 ms), GCC at `fb05a37`. The speed-up changes no result: 35 flights are pinned by hash. Before it, 256 crowded agents took a median 52 ms, longer than the 50 ms period; that scene and the tables in docs/benchmark.md have not been measured again yet |
 | Crowded schools | Late members used to strand short of their berths (2 of 86, 3 of 88, 11 of 256 agents). They are led round taken berths now, and one of two that shut each other in backs out: over eight small shifts of the scene at 86, 88, 120, 200 and 256 agents everyone arrives in 38 of 40 flights, where it was 4 of 40. An agent can still be shut in between berths that are held. It keeps its clearance and asks for help, and the host remedy (handing berths on, `fwhost::BerthExchange`) is flown and brings it home |
 | A hard corridor, a global route | Not implemented |
 | Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `e2adfb8` (30 December 2026), before the last changes to the stall ladder; not run since. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `8de05db` (30 December 2026), before the speed-up of `step()`. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
