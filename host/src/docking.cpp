@@ -92,27 +92,6 @@ void shift_order(Guidance& order, Vec3 translation) {
     if (order.kind == OrderKind::Approach) order.position = order.position - translation;
 }
 
-DockingChecker checker_for(const DockingScene& scene) {
-    std::vector<CheckedAgent> agents;
-    for (const DroneSpec& d : scene.drones) {
-        CheckedAgent c;
-        c.id = d.agent.id;
-        c.radius = d.agent.proxy.radius;
-        c.hull = d.hull;
-        c.shoe = d.agent.control_point;
-        c.max_speed = d.agent.ability.max_speed;
-        c.max_acceleration = std::max(d.agent.ability.max_acceleration,
-                                      d.agent.ability.max_braking) *
-                             std::max(scene.pilot.thrust_gain, 1.0);
-        c.max_turn_rate = d.agent.ability.turn_rate;
-        c.max_turn_acceleration = d.agent.ability.turn_acceleration;
-        agents.push_back(c);
-    }
-    std::vector<CheckedVessel> vessels;
-    for (const VesselSpec& v : scene.vessels) vessels.push_back({v.id, v.radius, v.hull});
-    return DockingChecker(std::move(agents), std::move(vessels), scene.check);
-}
-
 }  // namespace
 
 const DroneOutcome* DockingResult::find(Id id) const {
@@ -133,6 +112,27 @@ std::uint64_t DockingResult::conflicts() const {
     return n;
 }
 
+DockingChecker docking_checker(const DockingScene& scene) {
+    std::vector<CheckedAgent> agents;
+    for (const DroneSpec& d : scene.drones) {
+        CheckedAgent c;
+        c.id = d.agent.id;
+        c.radius = d.agent.proxy.radius;
+        c.hull = d.hull;
+        c.shoe = d.agent.control_point;
+        c.max_speed = d.agent.ability.max_speed;
+        c.max_acceleration = std::max(d.agent.ability.max_acceleration,
+                                      d.agent.ability.max_braking) *
+                             std::max(scene.pilot.thrust_gain, 1.0);
+        c.max_turn_rate = d.agent.ability.turn_rate;
+        c.max_turn_acceleration = d.agent.ability.turn_acceleration;
+        agents.push_back(c);
+    }
+    std::vector<CheckedVessel> vessels;
+    for (const VesselSpec& v : scene.vessels) vessels.push_back({v.id, v.radius, v.hull});
+    return DockingChecker(std::move(agents), std::move(vessels), scene.check);
+}
+
 // --- The flight --------------------------------------------------------------------------
 
 DockingSim::DockingSim(const DockingScene& scene, Coordinator* coordinator)
@@ -145,7 +145,7 @@ DockingSim::DockingSim(const DockingScene& scene, Coordinator* coordinator)
       sockets_(scene.sockets),
       groups_(scene.groups),
       noise_state_(scene.seed ^ 0xD0C4'1A7E'5EED'0001ULL),
-      checker_(checker_for(scene)) {
+      checker_(docking_checker(scene)) {
     const std::size_t n = scene.drones.size();
     for (const VesselSpec& spec : scene.vessels) {
         Vessel v;
@@ -178,7 +178,7 @@ DockingSim::DockingSim(const DockingScene& scene, Coordinator* coordinator)
     received_.resize(n, 0);
     on_the_way_.resize(n);
     velocity_before_.resize(n);
-    saturated_.resize(n, 0);
+    short_of_.resize(n, 0.0);
     ready_since_.resize(n, -1.0);
     script_at_.resize(scene.scripts.size(), 0);
     for (std::size_t i = 0; i < n; ++i) {
@@ -218,7 +218,7 @@ DockingSim::DockingSim(const DockingSim& o)
       received_(o.received_),
       on_the_way_(o.on_the_way_),
       velocity_before_(o.velocity_before_),
-      saturated_(o.saturated_),
+      short_of_(o.short_of_),
       script_at_(o.script_at_),
       ready_since_(o.ready_since_),
       noise_state_(o.noise_state_),
@@ -620,12 +620,18 @@ void DockingSim::coordinate() {
             fb.has_achieved_acceleration = true;
             fb.achieved_acceleration =
                 (bodies_[i].velocity - velocity_before_[i]) * (1.0 / coordination_dt());
-            fb.status = saturated_[i] != 0 ? flightweave::PilotStatus::Saturated
-                                           : flightweave::PilotStatus::Tracking;
+            // "The order is not being met": a tenth of what the body has was missing on average.
+            // A correction on top of an order at the cap is cut off every now and then, and that
+            // is no reason to plan with less. Nor is thrust that answers late, which is what
+            // Ability::response_time is for.
+            const double most = 0.1 * agents_[i].ability.max_acceleration * coordination_dt();
+            const bool cut = short_of_[i] > most && scene_->pilot.thrust_lag <= 0;
+            fb.status = cut ? flightweave::PilotStatus::Saturated
+                            : flightweave::PilotStatus::Tracking;
         }
         agents_[i].feedback = fb;
         velocity_before_[i] = bodies_[i].velocity;
-        saturated_[i] = 0;
+        short_of_[i] = 0;
     }
     host_programme();
     if (silent_) {  // a script has just stopped the orders
@@ -726,8 +732,7 @@ void DockingSim::advance_drones(double h) {
                 }
             }
         }
-        const PilotOutput out = pilots_[i]->advance(in, bodies_[i]);
-        if (out.saturated) saturated_[i] = 1;
+        short_of_[i] += pilots_[i]->advance(in, bodies_[i]).shortfall * h;
     }
 }
 
@@ -760,6 +765,7 @@ void DockingSim::show_checker(bool with_claims) {
     }
     frame_.sockets = sockets_;
     checker_.add(frame_);
+    if (scene_->record) scene_->record(frame_);
 }
 
 bool DockingSim::step() {

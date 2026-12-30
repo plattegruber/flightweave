@@ -59,6 +59,8 @@ struct PilotOutput {
     Vec3 acceleration{};
     // The demand exceeded what the body may do and was cut back.
     bool saturated = false;
+    // m/s^2: by how much. A clamp that takes off a hair is `saturated` too.
+    double shortfall = 0;
     // m/s: the reference velocity the pilot steered to at the end of the step (the body's
     // own velocity when there was nothing to track).
     Vec3 reference_velocity{};
@@ -148,6 +150,10 @@ struct ReferencePilotOptions {
     // 1/s. Gain of the velocity loop; 0 (default) means 1/dt, a deadbeat loop that
     // reproduces a feasible reference exactly at every physics tick.
     double velocity_gain = 0.0;
+    // Velocity orders by feed-forward, and a gain of 2 hold_frequency on the error instead of
+    // velocity_gain: for a body whose thrust answers late, or whose orders come from measurements
+    // that jump about. Always so with a thrust_lag.
+    bool feed_forward = false;
 
     // --- Release B. Off, the attitude of the body is left alone, as release A does.
     // The body turns: to the attitude an order asks for (Reference::has_orientation), within

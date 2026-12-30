@@ -131,6 +131,8 @@ struct DockingScene {
     double latch_rate = 0.035;  // rad/s
 
     DockingCheckOptions check{};
+    // Called with everything the checker is shown, a frame per physics tick: a recording.
+    std::function<void(const DockingFrame&)> record;
     // Conflicts (Status::UnavoidableConflict) this flight may have. Anything but 0 is a scene that
     // says why.
     std::uint64_t conflicts_allowed = 0;
@@ -328,7 +330,7 @@ private:
     std::vector<std::uint64_t> received_;  // physics tick
     std::vector<std::vector<flightweave::Guidance>> on_the_way_;
     std::vector<Vec3> velocity_before_;
-    std::vector<char> saturated_;
+    std::vector<double> short_of_;  // m/s, what the clamps took off the demand since then
 
     std::vector<std::size_t> script_at_;
     std::vector<double> ready_since_;
@@ -350,7 +352,10 @@ private:
     DockingFrame frame_;
 };
 
-// The capacities this scene needs, and the core as coordinator for it.
+// The checker for this scene, as DockingSim uses it: to judge a recording again.
+DockingChecker docking_checker(const DockingScene& scene);
+
+// The capacities this scene needs.
 flightweave::Limits docking_limits(const DockingScene& scene);
 
 // Flies the scene with flightweave::step (debug records on: outcomes have their worst tier).

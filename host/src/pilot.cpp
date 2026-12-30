@@ -318,6 +318,9 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
             if (closing_speed > closing_cap) closing = closing * (closing_cap / closing_speed);
             demand = now.acceleration + (now.velocity + closing - point_velocity) * (2.0 * w);
             out.tracking_error = length(now.position - point);
+        } else if (thrust && (options_.feed_forward || options_.thrust_lag > 0.0)) {
+            demand = now.acceleration + (now.velocity - v0) * (2.0 * options_.hold_frequency);
+            out.tracking_error = length(reference_position_ - body.position);
         } else if (thrust) {
             const double gain =
                 options_.velocity_gain > 0.0 ? std::min(options_.velocity_gain, 1.0 / h) : 1.0 / h;
@@ -351,6 +354,7 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
             if (magnitude > limit) {
                 acceleration = direction * limit;
                 out.saturated = magnitude > limit * (1.0 + 1e-9) + 1e-12;
+                out.shortfall = magnitude - limit;
             }
         }
         // Speed limit relative to the rest velocity: aim at the new velocity taken back onto
@@ -376,6 +380,7 @@ PilotOutput ReferencePilot::advance(const PilotInput& input, BodyState& body) {
                     }
                     if (m > limit) limited = limited * (limit / m);
                 }
+                out.shortfall = length(demand - limited);
                 acceleration = limited;
                 out.saturated = true;
             }

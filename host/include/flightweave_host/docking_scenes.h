@@ -33,7 +33,8 @@ VesselSpec docking_cassette(Vec3 spin, Vec3 velocity = {3, 0, 0});
 flightweave::Socket socket_on_ball(Id id, Vec3 direction, double radius);
 flightweave::Socket seat_below(Id id, double x, double y, double z = -5.65);
 
-// S of docs/design-b.md for this drone at this socket: where an agent becomes an ordinary one.
+// S of docs/design-b.md for this drone at the owner of this socket, as long as nobody docked there
+// reaches out of its proxy: inside it an agent has to be in a corridor.
 double keep_out(const DockingScene& scene, const flightweave::Socket& socket,
                 const DroneSpec& drone);
 

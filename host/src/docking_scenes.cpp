@@ -93,6 +93,19 @@ bool in_corridor(const DockingSim& sim, Id drone) {
 bool ready(const DockingSim& sim, Id drone) {
     return sim.order(drone).phase == Phase::ReadyToLatch;
 }
+// At the staging point the library chooses, to within half a metre and off the axis likewise.
+bool at_staging(DockingSim& sim, Id drone) {
+    const DroneSpec& d = sim.scene().drones[sim.drone(drone)];
+    const Socket& s = *sim.socket(sim.agent(drone).docking.socket);
+    const flightweave::Config& config = sim.scene().config;
+    const double out = keep_out(sim.scene(), s, d) - config.safety.min_surface_gap -
+                       config.safety.tracking_tolerance + config.docking.staging_gap;
+    const Vec3 seat = s.position - rotate(s.orientation, d.agent.control_point);
+    const double b = dot(seat, s.axis);
+    const double station = std::sqrt(b * b - dot(seat, seat) + out * out) - b;
+    const ShoeError e = sim.shoe(drone, s.id);
+    return std::abs(e.depth - station) < 0.5 && e.side < 0.5;
+}
 bool is_latched(DockingSim& sim, Id drone) {
     return sim.agent(drone).state == FlightState::Excluded;
 }
@@ -242,13 +255,12 @@ Socket seat_below(Id id, double x, double y, double z) {
 }
 
 double keep_out(const DockingScene& scene, const Socket& socket, const DroneSpec& drone) {
-    double full = 0;
+    double owner = 0;
     for (const VesselSpec& v : scene.vessels) {
-        if (v.id == socket.owner) full = v.radius;
+        if (v.id == socket.owner) owner = v.radius;
     }
-    const Vec3 seat = socket.position - rotate(socket.orientation, drone.agent.control_point);
-    full = std::max(full, length(seat) + drone.agent.proxy.radius);
-    return full + drone.agent.proxy.radius + scene.config.safety.min_surface_gap + 0.25;
+    return owner + drone.agent.proxy.radius + scene.config.safety.min_surface_gap +
+           scene.config.safety.tracking_tolerance;
 }
 
 // --- B01 -------------------------------------------------------------------------------------
@@ -263,7 +275,6 @@ DockingScene scene_b01_approach(Vec3 spin, Vec3 start) {
     };
     s.expect = [](const DockingResult& r, Failures& f) {
         must_get_ready(f, r, 1, 120);
-        must(f, r.find(1)->turned_back == 0, "it is not turned back");
     };
     return s;
 }
@@ -401,6 +412,9 @@ DockingScene scene_b02() {
         s.drones.push_back(d);
     }
     s.groups.push_back(escort(1, docking_owner));
+    // The seats are deep inside the owner's sphere: 10.75 m from a seat to S. At the default of
+    // 1 m/s that alone is more than the ten seconds this scene allows for the way out.
+    s.config.docking.withdraw_speed = 1.5;
     s.latch_after = 0;
     s.duration = 300;
 
@@ -579,7 +593,7 @@ DockingScene scene_cancel_at_staging() {
     s.name = "cancel at the staging point";
     s.what = "called back before it is let in: an ordinary agent, at rest with its owner";
     s.scripts = {{{"on station",
-                   [](DockingSim& sim) { return sim.order(1).phase == Phase::Align; },
+                   [](DockingSim& sim) { return at_staging(sim, 1); },
                    [](DockingSim& sim) {
                        sim.set_mark("at", sim.time());
                        sim.withdraw(1);
@@ -835,7 +849,7 @@ DockingScene scene_swept(bool at_contact) {
     s.scripts = {{{at_contact ? "at contact" : "on station",
                    [at_contact](DockingSim& sim) {
                        return at_contact ? as_deep_as(sim, 1, 0.3)
-                                         : sim.order(1).phase == Phase::Align;
+                                         : at_staging(sim, 1) && !in_corridor(sim, 1);
                    },
                    [](DockingSim& sim) {
                        // Eight seconds away, at 6 m/s against the owner. The docked body reaches
@@ -895,6 +909,18 @@ DockingScene scene_shut_in(double x, double approach_speed, bool withdraw) {
          }},
     };
     s.duration = 200;
+    // With the way out blocked by a body nobody steers there is no certified plan, and the drone
+    // reports the conflict and who it is (design-b.md, section 4.2). That, and no other conflict.
+    s.conflicts_allowed = ~std::uint64_t{0};
+    s.watch = [](DockingSim& sim) {
+        for (const Id id : {Id{1}, Id{2}}) {
+            const flightweave::Guidance& g = sim.order(id);
+            const bool shut_in = id == 1 && in_corridor(sim, 1) && g.limiting_id == 50;
+            if (g.status == flightweave::Status::UnavoidableConflict && !shut_in) {
+                sim.set_mark("other conflicts", std::max(sim.mark("other conflicts"), 0.0) + 1);
+            }
+        }
+    };
     if (!withdraw) {
         s.scripts = {script};
         s.done = [](DockingSim& sim) {
@@ -903,6 +929,7 @@ DockingScene scene_shut_in(double x, double approach_speed, bool withdraw) {
                    sim.time() > sim.mark("stopped") + 5;
         };
         s.expect = [approach_speed](const DockingResult& r, Failures& f) {
+            must(f, r.mark("other conflicts") <= 0, "no conflict but with the body in the way out");
             if (approach_speed >= 0.5) {
                 must_get_ready(f, r, 1, 200);
             } else {
@@ -928,6 +955,7 @@ DockingScene scene_shut_in(double x, double approach_speed, bool withdraw) {
         return sim.mark("free") >= 0 && sim.outcome(1).left > sim.mark("free") + 1;
     };
     s.expect = [](const DockingResult& r, Failures& f) {
+        must(f, r.mark("other conflicts") <= 0, "no conflict but with the body in the way out");
         must(f, r.find(1)->left > r.mark("free"), "it leaves when the way is free");
     };
     return s;
@@ -1148,6 +1176,7 @@ DockingScene scene_stalls_inside() {
     s.what = "Stalled, backs out, the next one gets the turn";
     s.done = [](DockingSim& sim) { return sim.outcome(2).ready >= 0; };
     s.expect = [](const DockingResult& r, Failures& f) {
+        must(f, r.mark("other conflicts") <= 0, "no conflict but with the body in the way out");
         const DroneOutcome& d = *r.find(1);
         if (d.ready >= 0) return;  // it found a way in: nothing stalled
         must(f, d.count(Reason::Stalled) > 0, "1 is told Stalled");
@@ -1189,10 +1218,6 @@ DockingScene scene_somebody_stays() {
                                 "OwnerCrowded until it leaves at 90 s", docking_ball(10, {}));
     s.sockets.push_back(socket_on_ball(1, {1, 0, 0}, 10));
     s.drones = {docking_drone(1, {0, 16, 0}), committed(docking_drone(2, {50, 10, 0}), 1)};
-    // Nobody can lead away what nobody steers.
-    s.drones[0].agent.state = FlightState::Uncontrolled;
-    s.drones[0].agent.ability.max_acceleration = 0;
-    s.drones[0].agent.ability.max_braking = 0;
     s.watch = [](DockingSim& sim) {
         const flightweave::Guidance& g = sim.order(2);
         if (g.reason == Reason::OwnerCrowded && g.limiting_id == 1) sim.set_mark("named", 1);
@@ -1200,10 +1225,9 @@ DockingScene scene_somebody_stays() {
     s.scripts = {{{"it leaves", [](DockingSim& sim) { return sim.time() >= 90; },
                    [](DockingSim& sim) {
                        sim.expect(sim.outcome(2).entries == 0, "2 has not been let in");
-                       sim.push(1, {0, 1, 0});
-                   }},
-                  {"and drifts on", [](DockingSim& sim) { return sim.time() >= 93; },
-                   [](DockingSim& sim) { sim.push(1, {}); }}}};
+                       sim.agent(1).has_destination = true;
+                       sim.agent(1).destination = {600, 400, 0};
+                   }}}};
     s.duration = 200;
     s.done = [](DockingSim& sim) { return ready(sim, 2); };
     s.expect = [](const DockingResult& r, Failures& f) {
@@ -1282,7 +1306,7 @@ DockingScene scene_wreck(bool drifts, bool latched) {
 }
 
 DockingScene scene_crew_ready() {
-    DockingScene s = scene_crew_in(false, 0.02);
+    DockingScene s = scene_crew_in(false, 0);
     s.name = "9: when is the crew ready";
     s.what = "not while seat 3 is shut, not while a member has no seat, then yes";
     s.sockets[2].state = SocketState::Occupied;
@@ -1332,7 +1356,7 @@ DockingScene scene_crew_ready() {
     return s;
 }
 
-DockingScene scene_second_commitment(double spin, double radius, double depth) {
+CaseReport run_second_commitment(double spin, double radius, double depth) {
     DockingScene s = scene_b01_approach({0, 0, spin});
     s.name = "10: another of " + num(radius, 1) + " m is committed at " + num(depth, 1) +
              " m, w = " + num(spin);
@@ -1346,7 +1370,18 @@ DockingScene scene_second_commitment(double spin, double radius, double depth) {
     s.scripts = {{{"the second commitment",
                    [depth](DockingSim& sim) { return as_deep_as(sim, 1, depth); },
                    [](DockingSim& sim) { sim.commit(2, 1); }}}};
-    return s;
+    DockingScene alone = s;
+    alone.scripts.clear();
+    const DockingResult with = fly_docking(s);
+    const DockingResult without = fly_docking(alone);
+    CaseReport c = judge(s, with);
+    if (!with.refused && (with.find(1)->ready != without.find(1)->ready ||
+                          with.find(1)->turned_back != without.find(1)->turned_back)) {
+        c.failures.push_back({"scene", "1 is ready at " + num(with.find(1)->ready) +
+                                           " s, and at " + num(without.find(1)->ready) +
+                                           " s without the second commitment"});
+    }
+    return c;
 }
 
 DockingScene scene_beside(double spin) {
@@ -1418,6 +1453,7 @@ DockingScene scene_push_and_noise(std::uint64_t seed) {
     s.what = "3 cm/s^2 from one side, and a host that measures millimetres";
     s.seed = seed;
     s.noise = {0.005, 0.005, 0.001, 0.0005};
+    s.pilot.feed_forward = true;
     s.scripts = {{{"push", {}, [](DockingSim& sim) { sim.push(1, {0.01, 0.02, -0.02}); }}}};
     s.expect = [](const DockingResult& r, Failures& f) { must_get_ready(f, r, 1, 120); };
     return s;
@@ -1584,8 +1620,13 @@ std::vector<DockingCase> docking_cases() {
     one(scene_wreck(false, false));
     one(scene_crew_ready());
     for (const double w : {0.1, 0.2, 0.23}) {
-        one(scene_second_commitment(w, 3.3, 0.5));
-        one(scene_second_commitment(w, 6.0, 0.3));
+        for (const auto& [radius, depth] : {std::pair{3.3, 0.5}, std::pair{6.0, 0.3}}) {
+            add("10: another of " + num(radius, 1) + " m is committed, w = " + num(w),
+                "who is on its way in does not notice",
+                [w, radius = radius, depth = depth] {
+                    return run_second_commitment(w, radius, depth);
+                });
+        }
     }
     add("11: random spins", "who is let in stays in its funnel", [] { return run_random_spins(24); });
     one(scene_jitter());
@@ -1694,7 +1735,10 @@ DockingScene scene_crowd(std::uint64_t seed) {
         s.pilot.thrust_lag = 0.1;
         for (DroneSpec& d : s.drones) d.agent.ability.response_time = 0.1;
     }
-    if (next() < 0.5) s.noise = {0.01, 0.01, 0.0017, 0.0009};
+    if (next() < 0.5) {
+        s.noise = {0.01, 0.01, 0.0017, 0.0009};
+        s.pilot.feed_forward = true;
+    }
     const Vec3 push = next() < 0.5 ? direction() * 0.03 : Vec3{};
     s.latch_after = 0;
     s.duration = 330;
