@@ -77,8 +77,8 @@ enum class AssignStatus : std::uint8_t {
     Infeasible,        // at least one cannot be; the rest is the best that can be done
     // Nothing was written:
     InvalidInput,      // see AssignResult::problem
-    CapacityExceeded,  // scratch, `matches` or `seats` too small; see AssignResult::required_*
-    NotImplemented,    // FLIGHTWEAVE_STUB: what this build answers. Goes with the stub.
+    CapacityExceeded,  // scratch, `matches` or `seats` too small; see AssignResult::required_*. Or
+                       // more than max_agents agents or 2^20 sockets in the snapshot
 };
 
 // Why an agent has the socket it has, or none.
@@ -97,9 +97,10 @@ enum class MatchReason : std::uint8_t {
     // Not at the socket it was pinned to: that is missing or shut to it, or somebody with a better
     // claim has it. Match::socket is what it got instead, or no_id.
     PinUnusable,
-    NotAvailable,    // Uncontrolled, no authority, or Excluded without a socket
+    NotAvailable,    // Uncontrolled, no authority or no pilot, or Excluded without a socket
     // Not at the socket whose corridor it is in, because somebody is locked there or with a lower
-    // id in that corridor too. Match::socket is what it got instead, or no_id.
+    // id in that corridor too, or because that socket is gone. Match::socket is what it got
+    // instead, or no_id.
     SeatLost,
 };
 
@@ -111,7 +112,8 @@ struct Match {
     bool in_cause = false;            // one of the agents of the least cause
     // s. The estimated time until it is ready to latch, as if it flew alone: other traffic and
     // the queue for the corridor are not in it, so with company it is a lower estimate, not a
-    // promise. infinity when unmatched. 0 when locked.
+    // promise. infinity when unmatched, or when it holds a seat step() would not take it to (pinned
+    // against its abilities, or the owner is gone). 0 when locked.
     double arrival_alone = infinity;
 
     constexpr bool operator==(const Match&) const = default;
@@ -154,7 +156,8 @@ struct AssignResult {
     std::size_t required_scratch_bytes = 0;
     std::uint32_t required_matches = 0;
     std::uint32_t required_seats = 0;
-    // InvalidInput: the first problem, as validate() names it.
+    // InvalidInput: the first problem, as validate() names it. CapacityExceeded: what was too small
+    // (Entity::Workspace is `scratch`, Entity::Output `matches` or `seats`) or too many.
     Problem problem = Problem::None;
     Entity offending_kind = Entity::None;
     Id offending_id = no_id;
