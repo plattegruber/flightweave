@@ -346,13 +346,12 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 - **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
   the address and undefined-behaviour sanitizers, 431 of 431, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
-  address and undefined-behaviour sanitizers, and passed on all of them before the review that
-  the last forty-odd commits answer. Its result for the code as it is now was not looked at from
-  here. No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
+  address and undefined-behaviour sanitizers, and passed on all of them at `e2adfb8`
+  (30 December 2026). No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
   in the README was run here.
 - **CMake 3.21,** the declared minimum, was tried by hand: versions 3.21.4, 3.24.3 and 3.28.3
-  configure, and 3.21.4 builds and passes the tests it was run on. The CI job added for 3.21.4
-  was not run when it was written, and its result was not looked at from here.
+  configure, and 3.21.4 builds and passes the tests it was run on. The CI job for 3.21.4
+  passes too.
 - **Unreal:** [unreal/](../unreal/README.md) is a thin example. Its unit, frame and order
   boundary is compiled and tested without the engine. Its subsystem, component, build rules and
   plugin descriptor have never been compiled against Unreal here, and nothing has run in the
