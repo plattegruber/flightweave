@@ -154,12 +154,23 @@ add_executable(flightweave_retreat_property retreat_property.cpp)
 target_include_directories(flightweave_retreat_property PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
 target_link_libraries(flightweave_retreat_property PRIVATE
   flightweave::flightweave flightweave_warnings)
+if(NOT MSVC)
+  target_compile_options(flightweave_retreat_property PRIVATE -ffp-contract=off)
+endif()
 add_test(NAME retreat_property.honest COMMAND flightweave_retreat_property --cases 5000)
 add_test(NAME retreat_property.calm COMMAND flightweave_retreat_property --cases 5000 --calm)
 foreach(belief less-uncertainty no-tilt prompt-pilot no-spin wider-funnel stronger-brake)
   add_test(NAME retreat_property.finds_${belief}
     COMMAND flightweave_retreat_property --cases 4000 --belief ${belief})
 endforeach()
+# The same of whole approaches, orders cut at random moments.
+add_test(NAME retreat_property.flights COMMAND flightweave_retreat_property --flights 400)
+add_test(NAME retreat_property.flights_with_gaps
+  COMMAND flightweave_retreat_property --flights 400 --lost 0.15)
+add_test(NAME retreat_property.finds_push
+  COMMAND flightweave_retreat_property --flights 60 --push 1.5)
+add_test(NAME retreat_property.finds_delay
+  COMMAND flightweave_retreat_property --flights 60 --delay 0.3)
 
 # The JetSelect example has its own test program, built with it
 # (-DFLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE=ON): the drone loader, the rigid-body integration
