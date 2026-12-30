@@ -875,12 +875,23 @@ TEST_CASE("select: in open space the preferred manoeuvre is the only one looked 
     CHECK(d.evaluation.failed == Check::None);
     CHECK(d.evaluated == 1);
     CHECK(d.generated == 25);
-    CHECK(d.pair_checks == 4);  // two bodies, two sweeps each, and no cull sweeps
+    CHECK(d.pair_checks == 0);  // the bounds show both bodies clear of both paths
     CHECK_FALSE(d.kept_rest_velocity);
     CHECK(d.preferred.tier == tier::clear);
     CHECK(d.chosen.acceleration.y == Approx(1.8));
 
-    // The winner's paths are published for those who decide later.
+    // A World without bounds: the same decision, from two sweeps for each of the two bodies.
+    Scene bare = s;
+    bare.resolve(true);
+    bare.world.contingency_bounds = {};
+    bare.world.intent_bounds = {};
+    const Decision swept = select(bare.world, a, preference, bare.memory[a], bare.scratch, true);
+    CHECK(swept.pair_checks == 4);
+    CHECK(same_decision(d, swept));
+
+    // The winner's paths are published for those who decide later, and their bounds with them.
+    CHECK(s.contingency_bounds[a].node(3) == path_bounds(s.contingency[a]).node(3));
+    CHECK(s.intent_bounds[a].node(3) == path_bounds(s.intent[a]).node(3));
     CHECK(s.decided[a] == 1);
     CHECK(s.decided[1] == 0);
     CHECK_FALSE(s.contingency[a].rest_time == before.rest_time);

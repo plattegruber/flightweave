@@ -82,6 +82,8 @@ bool carve(std::byte* storage, std::size_t size, const Limits& limits, bool cons
     arena.contacts = place<detail::ContactView>(cursor, end, contacts, construct, ok);
     arena.contingency = place<detail::Path>(cursor, end, agents, construct, ok);
     arena.intent = place<detail::Path>(cursor, end, agents, construct, ok);
+    arena.contingency_bounds = place<detail::PathBounds>(cursor, end, agents, construct, ok);
+    arena.intent_bounds = place<detail::PathBounds>(cursor, end, agents, construct, ok);
     arena.decided = place<std::uint8_t>(cursor, end, agents, construct, ok);
     arena.preferences = place<detail::Preference>(cursor, end, agents, construct, ok);
     arena.decisions = place<detail::Decision>(cursor, end, agents, construct, ok);
@@ -145,6 +147,8 @@ bool WorkspaceAccess::layout(Workspace& workspace, const Limits& counts, Arena& 
     arena.contacts = whole.contacts.first(contacts);
     arena.contingency = whole.contingency.first(agents);
     arena.intent = whole.intent.first(agents);
+    arena.contingency_bounds = whole.contingency_bounds.first(agents);
+    arena.intent_bounds = whole.intent_bounds.first(agents);
     arena.decided = whole.decided.first(agents);
     arena.preferences = whole.preferences.first(agents);
     arena.decisions = whole.decisions.first(agents);

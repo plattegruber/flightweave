@@ -24,6 +24,7 @@
 //   6. Per guided agent, ascending id:
 //                          preferred_velocity (snapshot states and own latches only); for
 //                          one that has no plan yet, first_intent into World::intent.
+//                          Then path_bounds of every body's two paths.
 //   7. Per guided agent, in decision_order:
 //                          select (collect_bodies, generate_candidates, evaluate); it
 //                          replaces the agent's paths in the World with the chosen ones.
@@ -40,6 +41,7 @@
 #include <span>
 
 #include "arena.h"
+#include "bounds.h"
 #include "canonical.h"
 #include "checks.h"
 #include "diagnostics.h"
@@ -175,6 +177,8 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     model.memory = memory;
     model.contingency = arena.contingency.first(agent_count);
     model.intent = arena.intent.first(agent_count);
+    model.contingency_bounds = arena.contingency_bounds.first(agent_count);
+    model.intent_bounds = arena.intent_bounds.first(agent_count);
     model.decided = arena.decided.first(agent_count);
     model.proxy_spheres = world.proxy_spheres;
     model.sphere_scratch = arena.spheres;
@@ -240,6 +244,8 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         if (agents[k].guided && !memory[k].has_plan) {
             model.intent[k] = detail::first_intent(agents[k], preferences[k].velocity, dt);
         }
+        model.contingency_bounds[k] = detail::path_bounds(model.contingency[k]);
+        model.intent_bounds[k] = detail::path_bounds(model.intent[k]);
     }
 
     // --- 7. Selection, sequential in decision order.

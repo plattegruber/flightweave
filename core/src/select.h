@@ -60,24 +60,25 @@ double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
 //
 // Culling. A body may be marked check_contingency = false / check_intent = false only when
 // that provably cannot change any candidate's tier, cost or limiter:
-//   contingency  sweep of the zero-acceleration contingency against the other's path shows
-//                a gap above required_gap + D, where D bounds how far any candidate's
+//   contingency  the bounds (bounds.h) of the zero-acceleration contingency and of the
+//                other's path show a gap above required_gap + D, where D bounds how far any candidate's
 //                contingency can stray from that one:
 //                  D = a dt (dt / 2 + T_hold + (s + a dt) / b) + s (dt + T_hold)
 //                (a planning acceleration, b contingency brake, s present speed relative to
 //                rest, T_hold the hold time). Braking straight to rest is a contraction, so a
 //                velocity difference never grows while braking.
-//   intent       sweep of "keep the present velocity" against the other's intent over the
-//                anticipation time shows a gap above comfort_gap + U * tau, where U bounds
-//                how far a candidate's intent velocity can be from the present velocity:
+//   intent       the bounds of "keep the present velocity" and of the other's intent show,
+//                at every t of the anticipation time, a gap above comfort_gap + U * t, where
+//                U bounds how far a candidate's intent velocity can be from the present velocity:
 //                  U = max(|preferred - velocity|, a * intent_time) + nudge * a * intent_time
 //                The bound is on intents without their stop (path.h, IntentStop): it covers
 //                a candidate for a body only when the pair's anticipation ends before that
 //                candidate's intent begins to brake for its target. Later than that the
 //                body is swept.
-// Candidates the bounds do not cover (hold, keep, a rest velocity other than the one the
-// reference contingency brakes to) are swept against every body regardless. Orders and Memory must be identical with culling on or off; the
-// tests compare both.
+// Candidates that D and U do not cover (hold, keep, a rest velocity other than the one the
+// reference contingency brakes to) are checked against every body regardless. Orders and
+// Memory must be identical with culling on or off; the tests compare both. `cull` = false also
+// leaves the bounds out of the checks: every pair is swept.
 std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
                              const Preference& preference, AgentMemory& memory,
                              std::span<ActiveBody> out, std::uint32_t& evictions,

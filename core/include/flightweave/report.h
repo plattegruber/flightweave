@@ -52,7 +52,9 @@ struct Result {
     std::uint32_t side_evictions = 0;
     // Cost counters for the benchmark report.
     std::uint32_t candidates_evaluated = 0;
-    std::uint32_t pair_checks = 0;  // swept pair comparisons
+    // Pairs of paths that were swept. Most pairs are shown clear without a sweep and are not
+    // counted, so this is a measure of work, not of how many bodies were looked at.
+    std::uint32_t pair_checks = 0;
 };
 
 struct GroupReport {

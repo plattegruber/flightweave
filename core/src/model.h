@@ -61,6 +61,24 @@ struct PathState {
     Vec3 velocity{};
 };
 
+// What a path is known by when pairs are tested before they are swept (bounds.h): samples at
+// common instants, and how far the path can be from the chords between them.
+inline constexpr std::size_t path_nodes = 16;
+struct PathBounds {
+    std::array<Vec3, path_nodes> at{};              // m, positions at node_time[k]
+    std::array<double, path_nodes - 1> error{};     // m, distance from the chord on slice k
+    // The furthest node the path reaches from node k without accelerating; k if it
+    // accelerates on slice k. Those slices together are one chord.
+    std::array<std::uint8_t, path_nodes> straight{};
+    double curvature = 0;  // m/s^2, the largest acceleration / 8
+    double radius = 0;     // m, with room for rounding
+    bool usable = false;   // false: tests show nothing, every pair is swept
+
+    const Vec3& node(std::size_t k) const { return at[k]; }
+    double bend(std::size_t k) const { return error[k]; }
+    std::size_t straight_to(std::size_t k) const { return straight[k]; }
+};
+
 // One sphere of a compound proxy in reference axes (R * ProxySphere::center), attitude taken
 // as constant over the prediction.
 struct SphereAt {
@@ -336,6 +354,10 @@ struct World {
     std::span<Path> contingency;
     std::span<Path> intent;
     std::span<std::uint8_t> decided;
+    // Bounds of the two paths above, kept with them (bounds.h). Empty in a World built without
+    // them: every pair is then swept, with the same results.
+    std::span<PathBounds> contingency_bounds;
+    std::span<PathBounds> intent_bounds;
 
     // Compound proxies. `proxy_spheres` is Snapshot::proxy_spheres (body axes); the views'
     // sphere ranges index it. `sphere_scratch` is room for the spheres of two bodies in

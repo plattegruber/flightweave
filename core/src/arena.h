@@ -27,6 +27,8 @@ struct Arena {
     std::span<ContactView> contacts;
     std::span<Path> contingency;          // per agent
     std::span<Path> intent;               // per agent
+    std::span<PathBounds> contingency_bounds;  // per agent
+    std::span<PathBounds> intent_bounds;       // per agent
     std::span<std::uint8_t> decided;      // per agent
     std::span<Preference> preferences;    // per agent
     std::span<Decision> decisions;        // per agent
@@ -48,6 +50,7 @@ inline constexpr std::size_t spheres_per_proxy_sphere = 2;
 
 // The published budgets of workspace.h cover the layout with room to spare for alignment.
 static_assert(4 * sizeof(std::uint32_t) + sizeof(AgentView) + 2 * sizeof(Path) + 8 +
+                      2 * sizeof(PathBounds) +
                       sizeof(Preference) + sizeof(Decision) + sizeof(ActiveBody) +
                       events_per_agent * sizeof(Event) <=
               workspace_bytes_per_agent);

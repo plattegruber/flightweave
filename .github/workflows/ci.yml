@@ -29,6 +29,8 @@ jobs:
           - { name: GCC, os: ubuntu-24.04, cxx: g++ }
           - { name: Clang, os: ubuntu-24.04, cxx: clang++ }
           - { name: Clang sanitizers, os: ubuntu-24.04, cxx: clang++, flags: "-fsanitize=address,undefined -fno-sanitize-recover=all" }
+          # Sweeps every pair that core/src/bounds.h calls clear, and aborts if the sweep disagrees.
+          - { name: GCC with the bounds verified, os: ubuntu-24.04, cxx: g++, flags: "-DFLIGHTWEAVE_VERIFY_BOUNDS" }
           - { name: MSVC, os: windows-2022, cxx: cl }
           - { name: AppleClang, os: macos-latest, cxx: clang++ }
     steps:

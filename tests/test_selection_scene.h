@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "bounds.h"
 #include "candidates.h"
 #include "detour.h"
 #include "hashing.h"
@@ -40,6 +41,8 @@ struct Scene {
     std::vector<AgentMemory> memory;
     std::vector<Path> contingency;
     std::vector<Path> intent;
+    std::vector<PathBounds> contingency_bounds;
+    std::vector<PathBounds> intent_bounds;
     std::vector<std::uint8_t> decided;
     std::vector<Vec3> destinations;
     std::vector<ActiveBody> scratch;
@@ -203,6 +206,15 @@ struct Scene {
                 intent[k] = remainder_intent(agents[k], memory[k], tick, dt, config);
             }
         }
+        // As in step(): the bounds go with the paths.
+        contingency_bounds.assign(n, PathBounds{});
+        intent_bounds.assign(n, PathBounds{});
+        for (std::size_t k = 0; k < n; ++k) {
+            contingency_bounds[k] = path_bounds(contingency[k]);
+            intent_bounds[k] = path_bounds(intent[k]);
+        }
+        world.contingency_bounds = contingency_bounds;
+        world.intent_bounds = intent_bounds;
     }
 
     // A plain preference: straight at the destination, slowing on a constant-deceleration

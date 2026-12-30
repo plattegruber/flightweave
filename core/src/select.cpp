@@ -13,16 +13,22 @@
 //  * Check N sweeps are refined against the comfort gap (the larger threshold), so a gap
 //    reported below comfort is accurate to the sweep tolerance and a culled body could not
 //    have produced a comfort term.
-//  * select() defers the cull sweeps until a second candidate has to be evaluated: in open
-//    space the preferred manoeuvre is the only one looked at, and culling would cost as many
-//    sweeps as it saves.
+//  * Before a pair is swept its bounds are asked whether it is certainly clear (bounds.h): most
+//    pairs are, and nothing is read of a clear sweep but that. No result depends on it.
+//  * select() defers the culls until a second candidate has to be evaluated: in open space the
+//    preferred manoeuvre is the only one looked at, and culling would cost as many tests as it
+//    saves.
 //  * After an agent has decided, world.agents[agent].rest_velocity is set to the rest velocity
 //    of the contingency it published, so that agents deciding later classify it (check I or
 //    F) by the plan they actually see.
 #include "select.h"
 
 #include <cmath>
+#ifdef FLIGHTWEAVE_VERIFY_BOUNDS
+#include <cstdlib>
+#endif
 
+#include "bounds.h"
 #include "path.h"
 #include "sides.h"
 
@@ -34,7 +40,8 @@ namespace {
 // reports at most two tolerances less than the true gap. It must also leave room for the
 // certification margin below, which check I adds to what a new contingency is asked for and
 // the cull's own threshold does not hold. Four tolerances together; with none, a body the
-// cull dropped fails the check it was dropped from (tests/test_selection.cpp, [cull]).
+// cull dropped fails the check it was dropped from (tests/test_selection.cpp, [cull]). (The
+// test the culls are made with holds back clear_tolerances more of its own, bounds.h.)
 constexpr double cull_tolerances = 5.0;
 // Check I asks a NEW contingency for this many sweep tolerances more than the required gap;
 // `keep` is asked for the required gap itself. A sweep's bound can sit up to two tolerances
@@ -358,6 +365,39 @@ Vec3 fresh_side(const World& world, std::uint32_t agent, BodyRef other) {
     return -pair_side(them, me, world.seed, min_miss);
 }
 
+// --- Certainly clear -----------------------------------------------------------------------
+
+// One of the deciding agent's own paths. Without bounds (null) every pair is swept.
+struct Motion {
+    const Path& path;
+    const PathBounds* bounds = nullptr;
+};
+
+// Whether a sweep of `mine` against the other body's plan over [0, t_end] would certainly
+// report the pair clear by `asked`, for every path within stray * t of `mine` (bounds.h).
+// `other` is that plan and `bounds` where the World keeps the bounds of the agents' plans. The
+// bounding spheres hold the proxies, so it covers compound bodies too.
+bool surely_clear_of(const World& world, const Motion& mine, BodyRef body, const Path& other,
+                     std::span<const PathBounds> bounds, double t_end, double asked,
+                     double stray = 0.0) {
+    if (mine.bounds == nullptr) {
+        return false;
+    }
+    const double tolerance = world.config->safety.sweep_tolerance;
+    const bool clear =
+            body.kind == Entity::Agent
+                    ? body.index < bounds.size() && surely_clear(*mine.bounds, bounds[body.index],
+                                                                 t_end, asked, tolerance, stray)
+                    : surely_clear(*mine.bounds, uniform_bounds(other), t_end, asked, tolerance,
+                                   stray);
+#ifdef FLIGHTWEAVE_VERIFY_BOUNDS
+    if (clear && !sweep(mine.path, other, 0.0, t_end, asked, tolerance).clear) {
+        std::abort();
+    }
+#endif
+    return clear;
+}
+
 // --- One agent, one rest velocity ----------------------------------------------------------
 
 // What every candidate of an agent toward one rest velocity starts from, and how far such a
@@ -569,46 +609,38 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
     return count;
 }
 
-// Marks the bodies no covered candidate can be affected by. See collect_bodies.
+// Marks the bodies no covered candidate can be affected by. See collect_bodies. A cull is a
+// test against the bounds, not a sweep: it may keep a body that is out of reach, which costs a
+// test per candidate and changes nothing. A World without bounds gets no culls.
 void apply_culls(const World& world, std::uint32_t agent, const PassFrame& frame,
-                 std::span<ActiveBody> bodies, std::uint32_t& pair_checks) {
-    if (!frame.cullable) {
+                 std::span<ActiveBody> bodies) {
+    if (!frame.cullable || world.contingency_bounds.empty()) {
         return;
     }
     const AgentView& me = world.agents[agent];
-    const double tolerance = world.config->safety.sweep_tolerance;
-    const double slack = cull_tolerances * tolerance;
+    const double slack = cull_tolerances * world.config->safety.sweep_tolerance;
     const PlanStart start = plan_start(world, agent, frame);
     const Path reference = contingency_path(start, Vec3{}, frame.hold_time, frame.rest,
                                             me.planning.contingency_brake);
     const double ramp = me.planning.acceleration > 0 ? me.planning.acceleration : 1.0;
     const Path steady = intent_path(start, Vec3{}, frame.start_velocity, ramp);
+    const PathBounds reference_bounds = path_bounds(reference);
+    const PathBounds steady_bounds = path_bounds(steady);
 
+    // The sweep takes the growth of an uncertain mover per piece, and pieces differ from
+    // candidate to candidate: no bound covers that, so such bodies are always swept.
     Path storage;
     for (ActiveBody& body : bodies) {
         const Path& plan = contingency_of(world, body.body, storage);
-        // The sweep takes the growth of an uncertain mover per piece, and pieces differ from
-        // candidate to candidate: no bound here covers that, so such bodies are always swept.
-        if (plan.growth == 0 && plan.growth2 == 0) {
-            const double asked = body.invariant ? body.required_gap : body.stop_gap;
-            const Clearance c = sweep(reference, plan, 0.0, contingency_end(body, reference, plan),
-                                      asked + frame.stray + slack, tolerance);
-            ++pair_checks;
-            if (c.clear) {
-                body.check_contingency = false;
-            }
-        }
+        const double asked = body.invariant ? body.required_gap : body.stop_gap;
+        body.check_contingency = !surely_clear_of(
+                world, {reference, &reference_bounds}, body.body, plan, world.contingency_bounds,
+                contingency_end(body, reference, plan), asked + frame.stray + slack);
+        // The velocities differ by U at most, so the positions by U t after t seconds.
         const Path& announced = intent_of(world, body.body, storage);
-        if (announced.growth == 0 && announced.growth2 == 0) {
-            const Clearance c = sweep(steady, announced, 0.0, body.anticipation,
-                                      body.comfort_gap + frame.intent_stray * body.anticipation +
-                                              slack,
-                                      tolerance);
-            ++pair_checks;
-            if (c.clear) {
-                body.check_intent = false;
-            }
-        }
+        body.check_intent = !surely_clear_of(
+                world, {steady, &steady_bounds}, body.body, announced, world.intent_bounds,
+                body.anticipation, body.comfort_gap + slack, frame.intent_stray);
     }
 }
 
@@ -749,9 +781,10 @@ void note_failure(const World& world, Running& run, const ActiveBody& body,
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
 // returns false as soon as it cannot (the evaluation is then incomplete and must be dropped).
 bool run_contingency(const World& world, const Shape& mine, const Candidate& candidate,
-                     const Path& contingency, std::span<const ActiveBody> bodies, bool covered,
+                     const Motion& motion, std::span<const ActiveBody> bodies, bool covered,
                      bool shortcut, const Evaluation* best, Running& run,
                      std::uint32_t& pair_checks, Limiters* limiters) {
+    const Path& contingency = motion.path;
     const double tolerance = world.config->safety.sweep_tolerance;
     const double certify = candidate.index == candidate::keep
                                    ? 0.0
@@ -765,9 +798,13 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Shape theirs = shape_of(world, body.body);
         const double end = contingency_end(body, contingency, other);
         const double asked = body.required_gap + certify;
+        if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
+                            asked)) {
+            continue;
+        }
+        const Shape theirs = shape_of(world, body.body);
         const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end, asked,
                                        shortcut, pair_checks);
         // A pair that rests at the certified gap and moves apart loses nothing, but the sweep's
@@ -797,8 +834,12 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
             continue;
         }
         const Path& other = contingency_of(world, body.body, storage);
-        const Shape theirs = shape_of(world, body.body);
         const double end = contingency_end(body, contingency, other);
+        if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
+                            body.stop_gap)) {
+            continue;
+        }
+        const Shape theirs = shape_of(world, body.body);
         const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end,
                                        body.stop_gap, shortcut, pair_checks);
         if (c.clear) {
@@ -880,9 +921,10 @@ void raise_stop_gaps(const World& world, const Shape& mine, const Path& continge
 
 // Check N, the comfort terms and the passing sides. Same convention for `best`.
 bool run_intent(const World& world, const Shape& mine, const Candidate& candidate,
-                const Path& intent, std::span<const ActiveBody> bodies, bool covered,
+                const Motion& motion, std::span<const ActiveBody> bodies, bool covered,
                 double covered_until, bool shortcut, const Evaluation* best, Running& run,
                 std::uint32_t& pair_checks, Limiters* limiters) {
+    const Path& intent = motion.path;
     const Selection& selection = world.config->selection;
     const double tolerance = world.config->safety.sweep_tolerance;
     const bool holding = candidate.index == candidate::hold;
@@ -899,6 +941,10 @@ bool run_intent(const World& world, const Shape& mine, const Candidate& candidat
             continue;
         }
         const Path& other = intent_of(world, body.body, storage);
+        if (surely_clear_of(world, motion, body.body, other, world.intent_bounds,
+                            body.anticipation, body.comfort_gap)) {
+            continue;
+        }
         const Shape theirs = shape_of(world, body.body);
         // Refined against the comfort gap, the larger of the two thresholds.
         const Clearance c = pair_sweep(world, mine, intent, theirs, other, body.anticipation,
@@ -1039,6 +1085,15 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
     const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Path contingency;
     Path intent;
+    // Without the culls every pair is swept: that is what the tests compare with.
+    const bool bounded = cull && !world.contingency_bounds.empty();
+    PathBounds bounds;
+    const auto motion = [&](const Path& path) {
+        if (bounded) {
+            bounds = path_bounds(path);
+        }
+        return Motion{path, bounded ? &bounds : nullptr};
+    };
     // Builds the candidate's paths and predicts it. False: it cannot beat `best`.
     const auto predict = [&](const Candidate& c, const Evaluation* best, Limiters* limiters,
                              Evaluation& result) {
@@ -1058,8 +1113,9 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         Running run;
         run.squeeze = preference.squeeze;
         ++stats.evaluated;
-        bool complete = run_contingency(world, mine, c, contingency, bodies, cover_contingency,
-                                        cull, best, run, stats.pair_checks, limiters);
+        bool complete = run_contingency(world, mine, c, motion(contingency), bodies,
+                                        cover_contingency, cull, best, run, stats.pair_checks,
+                                        limiters);
         if (complete) {
             // The intent is only built for a candidate that is still in the running. It is
             // needed even after a lost invariant: a tier 4 choice publishes it too.
@@ -1071,7 +1127,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
                                      &covered_until);
             }
             if (!run.invariant_failed) {
-                complete = run_intent(world, mine, c, intent, bodies, cover_intent,
+                complete = run_intent(world, mine, c, motion(intent), bodies, cover_intent,
                                       covered_until, cull, best, run, stats.pair_checks,
                                       limiters);
             }
@@ -1180,7 +1236,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         }
         if (cull && !culled) {
             // A second candidate is needed after all: now the culls pay for themselves.
-            apply_culls(world, agent, frame, bodies, stats.pair_checks);
+            apply_culls(world, agent, frame, bodies);
             culled = true;
         }
         Evaluation e;
@@ -1285,8 +1341,7 @@ std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
     const PassFrame frame = make_frame(world, agent, preference, rest);
     const std::uint32_t count = list_bodies(world, agent, frame, memory, out, evictions);
     if (cull) {
-        std::uint32_t pair_checks = 0;
-        apply_culls(world, agent, frame, out.first(count), pair_checks);
+        apply_culls(world, agent, frame, out.first(count));
     }
     return count;
 }
@@ -1303,11 +1358,11 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
                                              ordinary_hold_time(world, me));
     const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Running run;
-    run_contingency(world, mine, candidate, contingency, bodies, covered, true, nullptr, run,
-                    pair_checks, nullptr);
+    run_contingency(world, mine, candidate, Motion{contingency}, bodies, covered, true, nullptr,
+                    run, pair_checks, nullptr);
     if (!run.invariant_failed) {
-        run_intent(world, mine, candidate, intent, bodies, false, infinity, true, nullptr, run,
-                   pair_checks, nullptr);
+        run_intent(world, mine, candidate, Motion{intent}, bodies, false, infinity, true, nullptr,
+                   run, pair_checks, nullptr);
     }
     return finish(world, candidate, run);
 }
@@ -1384,6 +1439,10 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
 
     world.contingency[agent] = outcome.contingency;
     world.intent[agent] = outcome.intent;
+    if (!world.contingency_bounds.empty()) {
+        world.contingency_bounds[agent] = path_bounds(outcome.contingency);
+        world.intent_bounds[agent] = path_bounds(outcome.intent);
+    }
     world.decided[agent] = 1;
     me.rest_velocity = outcome.chosen.rest_velocity;
     return decision;
