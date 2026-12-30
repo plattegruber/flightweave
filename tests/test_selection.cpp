@@ -398,6 +398,48 @@ TEST_CASE("required gap, responsibility and anticipation", "[selection][bodies][
     }
 }
 
+TEST_CASE("collect_bodies gives every body the share and look-ahead of its own pair",
+          "[selection][bodies][pure]") {
+    // Neighbours in the list that differ in one thing at a time: list_bodies() gives the last
+    // answer again where nothing has changed, and nowhere else.
+    Scene s;
+    for (std::uint32_t k = 0; k < 14; ++k) {
+        const double x = 20.0 * k;
+        s.add_agent(k + 1, Vec3{x, 3.0 * (k % 5), 0}, Vec3{1.0 - 0.3 * k, 0.2 * k, 0},
+                    Vec3{0, 200, x}, k >= 3 && k < 6 ? 0.7 : 2.0);
+    }
+    s.agent_inputs[7].priority = 2;
+    s.agent_inputs[8].priority = 2;
+    s.agent_inputs[9].priority = -1;
+    s.memory[1].holding = true;
+    s.memory[8].holding = true;
+    s.agent_inputs[11].state = FlightState::Uncontrolled;
+    s.add_contact(1, ContactKind::Obstacle, Vec3{0, 60, 0}, Vec3{}, 5);
+    s.add_contact(2, ContactKind::Traffic, Vec3{0, -60, 0}, Vec3{0, 3, 0}, 5);
+    s.resolve(true);
+
+    for (std::uint32_t me = 0; me < s.agents.size(); ++me) {
+        AgentMemory memory = s.memory[me];
+        std::uint32_t evictions = 0;
+        const std::uint32_t count = collect_bodies(s.world, me, Preference{}, memory, s.scratch,
+                                                   evictions, false);
+        REQUIRE(count == s.agents.size() - 1 + s.contacts.size());
+        for (std::uint32_t k = 0; k < count; ++k) {
+            const ActiveBody& body = s.scratch[k];
+            const bool agent = body.body.kind == Entity::Agent;
+            const std::uint32_t j = body.body.index;
+            const Vec3 r = s.agents[me].position -
+                           (agent ? s.agents[j].position : s.contacts[j].position);
+            const Vec3 v = s.agents[me].velocity -
+                           (agent ? s.agents[j].velocity : s.contacts[j].velocity);
+            const double closing = -dot(r, v) / length(r);
+            CAPTURE(me, k, j, agent);
+            CHECK(body.share == responsibility(s.world, me, body.body));
+            CHECK(body.anticipation == anticipation_time(s.world, me, body.body, closing));
+        }
+    }
+}
+
 TEST_CASE("collect_bodies lists and classifies every other body", "[selection][bodies][pure]") {
     Scene s;
     const std::uint32_t a = s.add_agent(1, Vec3{0, -40, 0}, Vec3{0, 8, 0}, Vec3{0, 80, 0});

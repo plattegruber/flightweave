@@ -508,26 +508,69 @@ double contingency_end(const ActiveBody& body, const Path& mine, const Path& oth
     return body.horizon;
 }
 
-// anticipation_time() for a caller that has this agent's share, responsibility(), already.
-double pair_anticipation(const World& world, std::uint32_t agent, BodyRef other,
-                         double closing_speed, double share) {
-    const Selection& selection = world.config->selection;
-    const double closing = closing_speed > 0 ? closing_speed : 0.0;
-    // The weaker of the parties that can dodge, each weighted by its share.
-    double pair = infinity;
-    if (share > 0 && can_dodge(world, agent)) {
-        pair = smaller(pair, world.agents[agent].planning.acceleration / share);
+// How two parties divide an encounter between them, and how hard the pair can dodge.
+struct PairStrength {
+    double share = 1;     // 0..1, responsibility() of the deciding agent
+    double weakest = 0;   // m/s^2, of the parties that can dodge, each weighted by its share
+};
+
+PairStrength pair_strength(const World& world, std::uint32_t agent, BodyRef other) {
+    PairStrength pair;
+    pair.share = responsibility(world, agent, other);
+    pair.weakest = infinity;
+    if (pair.share > 0 && can_dodge(world, agent)) {
+        pair.weakest = smaller(pair.weakest,
+                               world.agents[agent].planning.acceleration / pair.share);
     }
     if (other.kind == Entity::Agent && can_dodge(world, other.index)) {
         const double theirs = responsibility(world, other.index, BodyRef{Entity::Agent, agent});
         if (theirs > 0) {
-            pair = smaller(pair, world.agents[other.index].planning.acceleration / theirs);
+            pair.weakest = smaller(pair.weakest,
+                                   world.agents[other.index].planning.acceleration / theirs);
         }
     }
+    return pair;
+}
+
+// pair_strength() of one agent against one body after another. All it reads of the other body
+// is whether it can dodge, its acceleration and its priority, and the bodies of a swarm mostly
+// have those in common: the last answer is given again as long as they do not change.
+class PairStrengths {
+public:
+    const PairStrength& of(const World& world, std::uint32_t agent, BodyRef other) {
+        double acceleration = 0;
+        std::int64_t priority = 0;
+        const bool dodges = other.kind == Entity::Agent && can_dodge(world, other.index);
+        if (dodges) {
+            acceleration = world.agents[other.index].planning.acceleration;
+            priority = world.agents[other.index].in->priority;
+        }
+        if (!known_ || dodges != dodges_ || acceleration != acceleration_ ||
+            priority != priority_) {
+            pair_ = pair_strength(world, agent, other);
+            known_ = true;
+            dodges_ = dodges;
+            acceleration_ = acceleration;
+            priority_ = priority;
+        }
+        return pair_;
+    }
+
+private:
+    PairStrength pair_{};
+    double acceleration_ = 0;
+    std::int64_t priority_ = 0;
+    bool dodges_ = false;
+    bool known_ = false;
+};
+
+double pair_anticipation(const Selection& selection, const PairStrength& pair,
+                         double closing_speed) {
+    const double closing = closing_speed > 0 ? closing_speed : 0.0;
     double tau = selection.anticipation_max;
-    if (pair > 0) {
+    if (pair.weakest > 0) {
         tau = selection.anticipation_min +
-              closing / (2.0 * selection.anticipation_brake_fraction * pair);
+              closing / (2.0 * selection.anticipation_brake_fraction * pair.weakest);
     }
     return smaller(tau, selection.anticipation_max);
 }
@@ -540,12 +583,14 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
     const Config& config = *world.config;
     const Selection& selection = config.selection;
     std::uint32_t count = 0;
+    PairStrengths strengths;
 
     const auto add = [&](BodyRef ref) {
         if (count >= out.size()) {
             return;
         }
-        ActiveBody body;
+        ActiveBody& body = out[count];
+        body = ActiveBody{};
         body.body = ref;
         const Kinematics other = kinematics(world, ref);
         body.required_gap = required_gap(world, agent, ref);
@@ -560,8 +605,9 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
         }
         body.comfort_gap = body.required_gap + selection.comfort_margin +
                            selection.closing_time_margin * closing;
-        body.share = responsibility(world, agent, ref);
-        body.anticipation = pair_anticipation(world, agent, ref, closing, body.share);
+        const PairStrength& strength = strengths.of(world, agent, ref);
+        body.share = strength.share;
+        body.anticipation = pair_anticipation(selection, strength, closing);
 
         // Which check its contingency falls under.
         double other_rest_time = 0;
@@ -618,7 +664,6 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
             body.has_side = true;
         }
 
-        out[count] = body;
         ++count;
     };
 
@@ -1338,8 +1383,8 @@ double responsibility(const World& world, std::uint32_t agent, BodyRef other) {
 
 double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
                          double closing_speed) {
-    return pair_anticipation(world, agent, other, closing_speed,
-                             responsibility(world, agent, other));
+    return pair_anticipation(world.config->selection, pair_strength(world, agent, other),
+                             closing_speed);
 }
 
 std::uint32_t collect_bodies(const World& world, std::uint32_t agent,
