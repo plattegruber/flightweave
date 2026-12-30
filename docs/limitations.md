@@ -12,7 +12,7 @@ page in the same commit. The full list of risks, with the flights behind each, i
    passes. None has been flown in a game, and release A has no second scene to compare with.
 2. **A crowded school can still shut a member in.** The stranding found by the benchmark (2 of
    86, 11 of 256) is mostly answered: over eight small shifts of the scene at nine agent counts,
-   66 of 72 flights arrive in full. In the other six one or two agents end between berths that
+   65 of 72 flights arrive in full. In the other seven one to four agents end between berths that
    are held; they keep their clearance, stop, report `Blocked` and ask for help, and the host
    remedy for it (handing berths on) is flown and brings everyone home.
 3. **It is too slow for 84 agents at the provisional target.** 2 ms p95 was the target; 4.7 ms was
@@ -181,26 +181,29 @@ scene was flown at eight shifts of the start, from 1 mm to 50 cm:
 
 | Agents | Flights with every agent on its berth, before | Now | Smallest swept gap now |
 |---|---|---|---|
-| 86 | 2 of 8 | 6 of 8 | 1.546 m |
+| 86 | 2 of 8 | 6 of 8 | 1.540 m |
 | 88 | 0 of 8 | 8 of 8 | 2.729 m |
 | 120 | 1 of 8 | 8 of 8 | 2.090 m |
 | 200 | 1 of 8 | 8 of 8 | 1.943 m |
-| 256 | 0 of 8 | 8 of 8 | 1.786 m |
+| 256 | 0 of 8 | 8 of 8 | 1.510 m |
 
-At 96, 140, 160 and 240 agents it is 28 of 32. Eight of eight is what was flown and not a promise
-for that count: **plan for a stranded agent.** What still strands is an agent, or two, shut in
+At 96, 140, 160 and 240 agents it is 27 of 32. Eight of eight is what was flown and not a promise
+for that count: **plan for a stranded agent.** What still strands is an agent, or a few, shut in
 between berths that are held. Nothing fits between two held berths at this pitch and a holder
-does not move for it. All nine such agents had stopped with their clearance kept and reported
-`Blocked` with `host_assist` and the agent in their way. A berth that is enclosed on every side by
+does not move for it. All 13 such agents had stopped with their clearance kept and reported
+`Blocked` with `host_assist` and the agent in their way. Coming to rest takes a while: for up to
+30 s without progress (`blocked_after` + 3 `flip_cooldown`) an agent goes on trying, and may move
+beside its berth while it is already `Blocked` (18.8 s at most for one agent in these 72 flights,
+27 s in a tighter school at 10 m pitch). A berth that is enclosed on every side by
 held berths cannot be reached at all, and is reported the same way.
 
 The remedy for both is yours, and it has been flown: `fwhost::BerthExchange` in the reference
 host (`host/include/flightweave_host/reassign.h`) gives the blocked agent the berth of the
 holder in its way and sends that holder on toward the berth that could not be reached. With it
-every agent of the six flights that strand arrives (smallest gap 1.511 m; the slowest needed
-178.9 s of the 180 s the scene allows), and so does an agent whose berth is the middle of a held
+every agent of the seven flights that strand arrives (smallest gap 1.511 m; the slowest needed
+127.3 s of the 180 s the scene allows), and so does an agent whose berth is the middle of a held
 block of 27 (`tests/test_berth_route.cpp`). One scene at 12 m pitch: other schools were not
-flown. `ctest -L crowded` flies thirteen of these flights; the whole table is in
+flown. `ctest -L crowded` flies fifteen of these flights; the whole table is in
 [benchmark.md](benchmark.md#failure-found-agents-stranded-inside-their-own-formation).
 
 The same route changes one acceptance flight: A02's weak member, whose berth lies behind a
@@ -244,12 +247,12 @@ obstacle, berths 2.3 m to 2.7 m clear cost up to 31 ticks close to the berth, wi
 [design.md](design.md), section 4.3.
 
 **A target that is moved a little is not seen as moved.** A destination, slot or frame that is
-given a new value without a new `Group::revision` starts a new progress record only when what
-is left to fly grows in one tick by more than flying could account for: about 0.5 m for the
-school drone at rest and about 4 m at 12 m/s. A smaller jump keeps the old record. The design
-record reasons that such a jump is flown off before the stall ladder takes its first step; no
-test shows it. Bump the revision when you move a target. The large jumps are flown in
-`ctest -R "retarget"`.
+given a new value without a new `Group::revision` starts a new progress record, and ends a
+stand-off with another agent, only when it lands more than `progress.progress_epsilon` (0.5 m)
+from where the old one would be. A smaller jump keeps both: an agent that is backing out for
+another one then goes on doing so for up to 10 s. The design record reasons that such a jump is
+flown off before the stall ladder takes its first step; no test shows it. Bump the revision
+when you move a target. The large jumps are flown in `ctest -R "retarget"`.
 
 **Giving way to a crossing vessel at the bare gap.** Where the conflict is real, a lone drone
 gives way and waits as close as the required gap allows: 1.25 m, as the design record has it
@@ -344,10 +347,10 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 - **Measured here:** GCC 13.3 and Clang 18.1 on Linux x86-64. Both give the same state hashes for
   every acceptance case.
 - **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
-  the address and undefined-behaviour sanitizers, 431 of 431, nothing reported.
+  the address and undefined-behaviour sanitizers, 440 of 440, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
   address and undefined-behaviour sanitizers, and passed on all of them at `e2adfb8`
-  (30 December 2026). No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
+  (30 December 2026), before the changes to the stall ladder that came after it. No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
   in the README was run here.
 - **CMake 3.21,** the declared minimum, was tried by hand: versions 3.21.4, 3.24.3 and 3.28.3
   configure, and 3.21.4 builds and passes the tests it was run on. The CI job for 3.21.4

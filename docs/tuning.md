@@ -145,14 +145,16 @@ An agent that has not come `progress.progress_epsilon` (0.5 m) nearer its target
 | Without progress for | It |
 |---|---|
 | 2 s | reports `Waiting` |
-| 4 s | adds a sidestep of 0.3 × cruise round whatever limits it |
+| 4 s | adds a sidestep of 0.3 × cruise round whatever limits it, no faster than it is asked to fly at its berth |
 | 8 s | flips its passing or detour side, once, and no sooner than 5 s after a previous flip |
-| 11.5 s | if the agent in its way is stalled as well, one of the two backs straight away from the other for 10 s (lower priority first, then higher id; the other at 15 s if that did not help), once per stall |
+| 11.5 s | if the agent in its way is stalled as well, one of the two backs straight away from the other for 10 s, up to three times both radii between centres (the one that is not yet at its berth first, then lower priority, then higher id; the other at 15 s if that did not help), once per stall |
 | 15 s | reports `Blocked`, sets `host_assist`; its group reports `corridor_blocked` or `needs_new_route`. If its route is blocked as well (`RouteBlocked`) it comes to rest there until the way is open |
+| 30 s (`blocked_after` + 3 `flip_cooldown`) | gives up: no sidestep any more and the comfort distance to other agents again. It comes to rest in front of what is in its way, still `Blocked`, and flies on when that has gone |
 
 Progress is measured as path left to fly, not bare distance, so an agent that must first brake
-and turn back to a target behind it is not called stalled. From the third step on the agent also
-stops keeping its comfort distance from other agents (never the required gap). Gridlock among
+and turn back to a target behind it is not called stalled. A target you put more than 0.5 m
+from where it was starts the ladder afresh. From the third step to the last the agent also
+does not keep its comfort distance from other agents (never the required gap). Gridlock among
 several agents is detected and reported. Beyond the pair of the 11.5 s step it is not solved.
 
 ### When an agent is `Blocked`
@@ -167,7 +169,7 @@ The library has run out of local answers and is asking you. What a host can do:
   stands on its straight line there, hand on again. `fwhost::BerthExchange`
   (`host/include/flightweave_host/reassign.h`, about 100 lines) does exactly this on the
   reference host and is tested: an enclosed berth in a block of 27, and the crowded benchmark
-  scene in the six flights that still strand a member, where it brings everyone home.
+  scene in the seven flights that still strand a member, where it brings everyone home.
 - **Give the group a route** (waypoints) round what blocks it, and bump `Group::revision`.
 - **Move what blocks.** `GroupReport::blocking_kind` and `blocking_id` name it.
 - **Raise its priority.** `Agent::priority`: the higher value decides first and is given way to.

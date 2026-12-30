@@ -221,8 +221,8 @@ shrink with the agent count (it is sized for `FLIGHTWEAVE_MAX_AGENTS`). The larg
 figures are the host's recording of every physics tick, not the library.
 
 **Outcome** of the judged run, on the present code (identical for both
-compilers; state hashes: sparse `a99482c461b2e6cd`, `34d1270c21da0400`, `0d280314bc88ef42`;
-crowded `edc729176276d3c3`, `95ef387d5b638ce9`, `2470bd3ddf683f90`).
+compilers; state hashes: sparse `313f84e0d11f2c2d`, `37fbf5ad18b2ce1a`, `dafdafaf33a68630`;
+crowded `92496b7c94fddfb6`, `36be225ab97fee01`, `7b8ddd31ed65078f`).
 
 | case | agents | result | arrived | simulated s | min swept gap m | between | rejected ticks | blocked agent-s | waiting agent-s | statuses (agent-ticks) |
 |---|---:|---|---:|---:|---:|---|---:|---:|---:|---|
@@ -353,53 +353,61 @@ before any of this and on the present one:
 
 | Agents | Flights with every agent on its berth, before | Now | Agents stranded in the eight flights, before | Now | Smallest swept gap now |
 |---:|---:|---:|---:|---:|---:|
-| 86 | 2 of 8 | 6 of 8 | 14 | 3 | 1.546 m |
+| 86 | 2 of 8 | 6 of 8 | 14 | 3 | 1.540 m |
 | 88 | 0 of 8 | 8 of 8 | 16 | 0 | 2.729 m |
 | 96 | not flown | 8 of 8 | | 0 | 2.735 m |
 | 120 | 1 of 8 | 8 of 8 | 17 | 0 | 2.090 m |
-| 140 | not flown | 7 of 8 | | 2 | 1.970 m |
-| 160 | not flown | 7 of 8 | | 1 | 1.512 m |
+| 140 | not flown | 7 of 8 | | 2 | 1.689 m |
+| 160 | not flown | 6 of 8 | | 5 | 1.584 m |
 | 200 | 1 of 8 | 8 of 8 | 33 | 0 | 1.943 m |
 | 240 | not flown | 6 of 8 | | 3 | 1.510 m |
-| 256 | 0 of 8 | 8 of 8 | 58 | 0 | 1.786 m |
-| all | 4 of 40 | 66 of 72 | 138 | 9 | 1.510 m |
+| 256 | 0 of 8 | 8 of 8 | 58 | 0 | 1.510 m |
+| all | 4 of 40 | 65 of 72 | 138 | 13 | 1.510 m |
 
 Eight of eight is what was flown, not a guarantee for that count: a rate of one flight in
 twenty would often not show in eight. With the route alone it was 60 of 72 flights and 27
-agents. Of the flights that arrive in full the last agent is in between 56.6 s and 112.4 s.
+agents. With the stand-off as it was first written, before an agent gave up and before the
+retreat had an end (4.9), it was 66 flights and 9 agents. So this scene is not better for the
+later change, and by these figures slightly worse: one flight in 72, and four of the 13 agents
+are in one flight (160 at -1 mm). Whether that is a cost or chance 72 flights do not tell. Of
+the flights that arrive in full the last agent is in between 56.6 s and 110.0 s.
 
-**What still strands** (six flights: 86 at -1 cm and +50 cm, 140 and 240 unshifted, 160 and
-240 at +1 cm) is an agent, or two, shut in between berths that are *held*. Nothing can fly
+**What still strands** (seven flights: 86 at -1 cm and +50 cm, 140 and 240 unshifted, 160 at
+-1 mm, 160 and 240 at +1 cm) is an agent, or a few, shut in between berths that are *held*. Nothing can fly
 between two held berths of this lattice, holders do not move for it, and so no route of its
-own gets it out. All nine agents had stopped, kept their clearance, and were `Blocked` with
-`host_assist` and the agent in their way named, to the end of the run. The host's remedy is
+own gets it out. All 13 agents kept their clearance, were `Blocked` with `host_assist` and the
+agent in their way named, and had stopped: none flew as much as 0.2 m in the last 30 s.
+(An earlier version of this page said that of the nine of its time. It was wrong for one:
+agent 1091 of crowded-240 was still flown to and fro beside its berth, 25 m in those 30 s.
+`crowded.honest_*` looks at it now.) The host's remedy is
 flown: `fwhost::BerthExchange` (`host/include/flightweave_host/reassign.h`) gives a blocked
 agent the berth of the holder in its way and sends that holder on. With it every agent of
-all six flights arrives:
+all seven flights arrives:
 
 | Flight | Last arrival | Blocked agents helped | Berths reassigned | Smallest swept gap |
 |---|---:|---:|---:|---:|
 | 86, -1 cm | 71.43 s | 1 | 2 | 2.762 m |
-| 86, +50 cm | 133.68 s | 2 | 8 | 1.675 m |
-| 140 | 117.38 s | 3 | 10 | 1.662 m |
+| 86, +50 cm | 111.87 s | 2 | 8 | 1.540 m |
+| 140 | 93.58 s | 1 | 5 | 1.689 m |
+| 160, -1 mm | 97.17 s | 3 | 14 | 1.576 m |
 | 160, +1 cm | 94.00 s | 2 | 7 | 1.643 m |
-| 240 | 178.90 s | 2 | 6 | 1.573 m |
+| 240 | 127.27 s | 1 | 4 | 1.548 m |
 | 240, +1 cm | 88.10 s | 1 | 4 | 1.511 m |
 
 The unshifted flights, which are the ones `flightweave_benchmark` flies:
 
 | Agents | Before | Now | Last arrival | Smallest swept gap | State hash |
 |---:|---|---|---:|---:|---|
-| 86 | 84 of 86 | 86 of 86 | 59.42 s | 2.894 m | `b5ae872980d6fe4c` |
-| 88 | 85 of 88 | 88 of 88 | 61.68 s | 2.874 m | `26c639fa773f10f4` |
-| 120 | 117 of 120 | 120 of 120 | 60.27 s | 2.919 m | `d5320af082021add` |
-| 200 | 197 of 200 | 200 of 200 | 59.58 s | 2.400 m | `a720fc9a914c3821` |
-| 256 | 245 of 256 | 256 of 256 | 74.78 s | 1.806 m | `2470bd3ddf683f90` |
+| 86 | 84 of 86 | 86 of 86 | 59.42 s | 2.894 m | `9698a31a7fdeae25` |
+| 88 | 85 of 88 | 88 of 88 | 61.68 s | 2.874 m | `5c1ec80d5fa47800` |
+| 120 | 117 of 120 | 120 of 120 | 60.27 s | 2.919 m | `c8a02005369a1c49` |
+| 200 | 197 of 200 | 200 of 200 | 59.58 s | 2.400 m | `2fba5386589f05ed` |
+| 256 | 245 of 256 | 256 of 256 | 74.78 s | 1.806 m | `7b8ddd31ed65078f` |
 
 No order of these five flights is `Blocked`; between 0 and 14.05 agent-seconds are spent
 `Waiting`.
 
-    ctest --test-dir build -L crowded            # thirteen pinned flights, six of them labelled slow
+    ctest --test-dir build -L crowded            # fifteen pinned flights, seven of them labelled slow
     ./build/tests/flightweave_crowded_flight 86 --honest --shift -0.01
     ./build/tests/flightweave_crowded_flight 86 --exchange --shift -0.01
 

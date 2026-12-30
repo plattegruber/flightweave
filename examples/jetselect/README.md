@@ -96,7 +96,7 @@ the baseline.
 | Tracking, from the reference motion | 2.274e-13 m | 2.274e-13 m |
 | Station keeping (Hold) | 0.1379 m | 0.1399 m |
 | Attitude excursion, main engine | 1.006e-16 degrees, 0 N | 1.006e-16 degrees, 0 N |
-| State hash | `25e83424b5334d52` | `855df5518b39f1fa` |
+| State hash | `73e536fd6f47e94d` | `a42bfdc87f8b195a` |
 
 These are the flights of the code as merged (the library's start from rest, its handling of
 `Ability` and of a late crossing vessel changed after this example was first flown; the

@@ -281,7 +281,8 @@ Built from the snapshot alone. Later steps override earlier ones.
    Cohesion uses positions relative to the slots (blended by 1 − fade in a school);
    separation always uses real distances, since slot-relative separation would see an
    on-station formation as coincident.
-4. **Stall sidestep** (section 4.9), if the ladder has reached it.
+4. **Stall sidestep** (section 4.9), if the ladder has reached it and the agent has not given
+   up; never faster than step 2 asks it to fly at its aim.
 5. **Corridor**: held inside the route corridor (`route.h`). The corridor is a pull, not a
    wall: from 0.9 of the radius the part of the preferred velocity that leads outward is
    limited to the arrival curve onto the wall, and outside the radius the preference leads
@@ -753,7 +754,7 @@ preferred velocity. `share` is this agent's part of the
 comfort gap: 1 against anything that cannot or will not dodge, otherwise proportional to
 planning acceleration and `priority_ratio` per priority step, so a 0.5 m/s² agent takes 0.2
 against a 2 m/s² one. Shares only weight comfort. They never enter a check. An agent at stage
-3 of the stall ladder or above, or on its way through a gap another agent made for it (4.9,
+3 of the stall ladder or above that has not given up (4.9), or on its way through a gap another agent made for it (4.9,
 "Stand-off"), is charged no comfort against other *agents*: comfort is a wish, and among
 agents that shut each other in it closes the last way out. Against obstacles and traffic it
 is charged as always, and no check is touched, so the required gap stands (test `[select]`
@@ -854,8 +855,8 @@ and 2.45 s and 1.30 s `Blocked` for the two agents of the A03 scene left to run;
 9.6 s `Waiting` for agent 203 and 8.0 s each for 204 to 206, 33.6 agent-seconds in all). Within
 `progress_epsilon` of the target the record kept is still the path to go, for the same
 reason. Without `progress_epsilon` of improvement
-for: 2 s → `Waiting`; 4 s → a sidestep of 0.3 × cruise round whatever limits it is added to
-the preference; 8 s → the passing or detour side is flipped, once, no sooner than 5 s after
+for: 2 s → `Waiting`; 4 s → a sidestep of 0.3 × cruise round whatever limits it, but no
+faster than the agent is asked to fly at its aim, is added to the preference; 8 s → the passing or detour side is flipped, once, no sooner than 5 s after
 a previous flip; 15 s → `Blocked`, `host_assist`, and the group reports `corridor_blocked`
 or `needs_new_route`. A `Blocked` agent whose detour also reports the route blocked has
 nothing left to try: its preference becomes its rest velocity, without the sidestep, and it
@@ -866,7 +867,8 @@ in the 68 s after the report, up to 2.3 m/s, an order with thrust on every tick;
 and 0.014 m/s after five seconds). Stage and detour are worked out afresh every tick, so it
 flies on when the obstacle is moved or the host supplies a route (test `[progress]`
 "blocked: ..."). A `Blocked` agent whose route is not blocked (one held up by other agents)
-keeps its sidestep. An agent within `progress_epsilon` of its target is never stalled
+goes on trying for a while and then gives up ("Coming to rest among other agents", below). An
+agent within `progress_epsilon` of its target is never stalled
 (the last half metre of the arrival curve takes seconds); one that is holding, has no goal
 or no valid target is not stalled either and forgets its record. The flip is retried
 each tick until something can be flipped, once per stall; when the limiter is the detour
@@ -892,11 +894,24 @@ agent's limits plus the target's feedforward) and |d**w**| ≤ *a* d*t*, by at m
     |w| dt + a dt²/2 + (3 |w| |dw| + |dw|²) / b        (+ progress_epsilon)
 
 in one tick (about 4 m at 12 m/s for the 2 m/s² drone at 20 Hz, 0.51 m at rest). When it has
-grown by more than that since the last tick (`AgentMemory::last_remaining`), the target is
-not where or what it was, and the record is dropped exactly as on a new leg; the route
+grown by more than that since the last tick (`AgentMemory::last_remaining`), the target or the
+way to it is not what it was, and the record is dropped exactly as on a new leg; the route
 position and the leg length stay. What is left to fly includes the way round taken berths
 (4.3, `AgentMemory::berth_extra`); a route that appears, ends or changes by more than the
-bound starts the record afresh in the same way. A jump below the bound is not noticed, and is flown off
+bound starts the record afresh in the same way.
+That test sees only a target that got further away. A berth handed over for one that is as
+far or nearer went unseen, and it mattered once there was something else to forget than the
+record: an agent that was backing out of a stand-off (below) when it was sent 150 m away
+went on backing out for the rest of its ten seconds, away from its new berth, `Valid`
+(crowded-88 shifted by 1 mm, agent 1027: 141.8 m still to go after 5 s and 146.7 m after 9 s;
+a new `Group::revision` did not help, `begin_leg` left the stand-off standing). So the vector
+from the agent to its target is remembered as well (`AgentMemory::last_to_target`): in one
+tick it changes by −**w** d*t*, up to *a* d*t*², and if it is further than that and
+`progress_epsilon` (0.5 m) from where it should be, at any speed and in any direction, the
+target was moved: the record is dropped and the stand-off forgotten (`notice_moved_target`).
+`begin_leg` forgets the stand-off too. The same agent now has 119.8 m to go after 5 s and
+74.0 m after 9 s (tests `[retarget]`, `crowded.retarget_88_shifted`). A jump below half a
+metre is not noticed, and is flown off
 in less time than the ladder's first step. The same rule sees a body that is displaced
 that far in one tick, which is as much a new situation. An agent that is really shut in
 climbs the ladder as before (test `[retarget]`).
@@ -929,16 +944,48 @@ risk 21.
 because another waits beside it, and that one cannot leave because of the first. Sidestep
 and flip keep both where the trouble is. When an agent and the agent that limits it are both
 at stage 3 or above in one rest frame, one of them backs out: straight away from the other at
-the sidestep speed for twice `flip_cooldown` (10 s). The junior (lower priority, then higher
-id) goes after 11.5 s without progress, half way between flip and `Blocked`; the other after
-15 s if that did not help. While it backs out its berth does not count as about to be taken
+the sidestep speed for twice `flip_cooldown` (10 s), until the two centres are three times both
+radii apart (19.8 m for the school drone), where it waits for the rest of the time. The junior
+(lower priority, then higher id) goes after 11.5 s without progress, half way between flip and
+`Blocked`; the other after 15 s if that did not help. If just one of the two is as good as at
+its berth (nearer than its own radius) the other is the junior whatever their rank, and that
+one stays, unless the other is held up by a third agent and so will not move. (As first
+written rank alone decided and nothing bounded the way: two schools of 42 side by side, agent
+2020 lay 0.83 m from its berth, went 37 m away from it for agent 2009, whose berth was 27 m
+off, and ended `Blocked` 3.98 m short. It now stays and arrives; 2009
+is still shut out, 27.9 m short.) While it backs out its berth does not count as about to be taken
 (4.3), and the agent it made room for may lay its route through that berth
 (`berth_route_through_gap`). Once per stall and not twice running for the same agent, so an
 agent that is shut in for good is not kept shuttling: it stays `Blocked` and asks. The rule
 changes the preference only. `AgentMemory::stand_off_id` and `stand_off_tick` remember it
-(`memory_version` 5); it reads the stages of all agents after all are known, so processing
+(since `memory_version` 5); it reads the stages of all agents after all are known, so processing
 order does not matter (tests `[stand-off]`, `crowded.shuffled_88_shifted`). What it and the
 squeeze of 4.7 bring is in risk 21.
+
+**Coming to rest among other agents.** An agent that is held up by other agents went on
+trying for good, and with the squeeze of 4.7 nothing kept it in one place while it did. Agent
+1091 of crowded-240 lay a metre and a half from its berth, `Blocked`, and was flown to and fro
+beside it: thrust on 1665 of the last 1800 physics ticks, 57 reversals and 25 m flown in 30 s,
+until it slipped in at 547 s in a run made long enough. In a school of 60 whose berths, at 10 m
+pitch, are dealt out at random, one agent did that for 184 s. Two causes, two rules:
+
+- The sidestep was a share of cruise, up to 4 m/s, wherever the agent was. A metre from the
+  berth the arrival curve asks for well under 1 m/s, so the preference pointed past the berth
+  and turned with every change of the limiter. The sidestep is now never faster than the speed
+  asked for toward the aim. Far out nothing changes.
+- After `blocked_after` + 3 `flip_cooldown` without progress (30 s) everything has been tried:
+  the last stand-off begins at `blocked_after` and lasts two cooldowns, and the third is there
+  to use the room it made. The agent has then *given up* (`has_given_up`): no sidestep, and it
+  keeps its comfort distance again. What is left of its preference is the way to its berth. So
+  it comes to rest in front of what blocks it, and flies on when that has gone. A stand-off it
+  has not had in this stall it still makes, once.
+
+Time spent faster than 0.1 m/s under a `Blocked` order, before and now: 1485 and 57
+agent-seconds in six flights of that school (300 s each; the most by one agent 184 s and 27 s),
+387 and 88 in eight flights of the two schools side by side; and more agents arrive, 21 and 4
+stranded in the first and 11 and 9 in the second. Tests: `test_packed_flight.cpp` (six flights
+of 20 and 24 agents, 408 and 8 agent-seconds) and `crowded.honest_*`, which ask of every
+stranded agent that it has stopped.
 
 A `Waiting` order says what it waits for with the same precedence as a `Blocked` one: a
 goal inside a keep-out (`GoalInsideKeepOut`) or a route that cannot be flown
@@ -1164,7 +1211,8 @@ investigate, not a tolerated event: it means an assumption was broken.
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
   `rebase()` transforms together. Sizes at default capacity: 261,168 bytes (1,016 per agent;
-  257,072 and 1,000 before the stand-off of section 4.9;
+  257,072 and 1,000 before the stand-off of section 4.9; `last_to_target` of version 6 fits in
+  what was padding;
   246,832 and 960 before the fields of section 4.11 were added).
 - **Membership** is the difference between the snapshot and Memory at the tick boundary.
   There is no event API to get out of step with. Join and leave in one tick is a `Moved`
@@ -1690,7 +1738,8 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     changes who strands), so it was judged over shifts of the start: at 86, 88, 120, 200
     and 256 agents and eight shifts each, every agent arrives in 38 of 40 flights where it
     was 4 of 40, and 3 agents strand where it was 138. With 96, 140, 160 and 240 agents
-    added it is 66 of 72 flights and 9 agents (60 and 27 with the route alone); smallest
+    added it is 65 of 72 flights and 13 agents (60 and 27 with the route alone, 66 and 9 with
+    the stand-off as first written: too close to call); smallest
     swept gap of any of them 1.510 m against 1 m required. The unshifted flights at 86, 88,
     120, 200 and 256 all arrive in full. The table is in
     [benchmark.md](benchmark.md#failure-found-agents-stranded-inside-their-own-formation).
@@ -1699,12 +1748,12 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     **What remains.** The route is a preference laid on where owners are *now*; it does not
     schedule them. An agent that enters a block while it fills can still end shut in between
     berths that are held, and a holder does not move for it. It stops, keeps its clearance,
-    and reports `Blocked` with `host_assist` and the agent in its way, as did all nine. A
+    and reports `Blocked` with `host_assist` and the agent in its way, as did all 13. A
     berth that is enclosed on every side cannot be reached by any route either. For both the
     remedy is the host's, and it is flown: `fwhost::BerthExchange` (`host/`, `reassign.h`)
     gives the blocked agent the berth of the holder in its way and sends that holder on
     toward the berth that could not be reached, handing on along the line. With it every
-    agent of the six flights that still strand arrives (tests `crowded.honest_*`,
+    agent of the seven flights that still strand arrives (tests `crowded.honest_*`,
     `crowded.exchange_*` and `tests/test_berth_route.cpp`). Letting a holder give up its
     berth by itself would do the same inside the library; that is a decision about who owns
     a berth, which is the host's, and was not taken here.
@@ -1938,6 +1987,7 @@ What each flight showed, from the `AgentDebug` records (candidate, tier, limiter
 | A moved target starts a new progress record (4.9) | as above, figure for figure | | | | | | `8932221f9d40bbc9` / `b7e091b62108c326` (Memory gained `last_remaining`, and it is hashed; the orders are the same, tick for tick) |
 | Round taken berths (4.3) | as above, figure for figure | | | | | | `9738bdc77ce8885b` / `637dba8a2e9babf3` (Memory gained `berth_blocked`, `berth_direction` and `berth_extra`, and they are hashed; no line to a berth is closed in A01 and the orders are the same, tick for tick) |
 | Stand-off, squeeze and `projected_gap` (4.7, 4.9) | as above, figure for figure | | | | | | `faa20218476ba12d` / `4e4dbec2a8bac60e` (Memory gained `stand_off_id` and `stand_off_tick`, and they are hashed; nobody stalls in A01 and the orders are the same, tick for tick) |
+| Giving up, a target that was put somewhere else (4.9) | as above, figure for figure | | | | | | `acd1107ecd7b83ab` / `d0c1ee10b6979185` (Memory gained `last_to_target`, and it is hashed) |
 
 **A late intruder** (section 9, "Other schedules"; tests `[crossing]`). Found by flying the
 crossing with the intruder's schedule shifted, not by A01: at +2.5 s to +6 s agent 106
@@ -2085,7 +2135,7 @@ for figure: the JetSelect flight follows the reference flight, whichever core fl
 | Impulse, propellant, all bodies | 5.076e+06 N s, 1208.52 kg | 5.103e+06 N s, 1215.04 kg | | 5.082e+06 N s, 1209.92 kg; 5.088e+06 N s, 1211.40 kg |
 | `Blocked`, `Waiting`, assist | 0, 0, 0 | 0, 0, 0 | | 0, 0, 0; 0, 0, 0 |
 | Status counts | valid 32,940 | valid 32,940 | | valid 32,940; the same |
-| State hash | `25e83424b5334d52` | `855df5518b39f1fa` | | `b122aa4a3ca87925`; `38002d21c670b597` |
+| State hash | `73e536fd6f47e94d` | `a42bfdc87f8b195a` | | `b122aa4a3ca87925`; `38002d21c670b597` |
 
 The nominal intruder would have hit the JetSelect baseline (gap -1.131 m at agent 106;
 -0.750 m in the first flights), so the nominal crossing run is the avoidance run and no
@@ -2214,8 +2264,8 @@ schedule moved by 32.400 s to be abeam of agent 107.
 School minimum swept gap 3.106 m (agents 106 and 112, 23.75 s) and 4.241 m to the obstacle
 in every A02 flight; 4.746 m to the intruder (agent 111) in the crossing; all 60,690 orders
 of each flight `Valid`; no tier 3 or 4 decision; no agent that had arrived moved more than
-0.053 m from its berth afterwards; state hashes `20a78249687f39e9` (baseline) and
-`ce0e5b6af1318ef1` (crossing). The prediction of section 10 was 93 s; it took 97.9 s flying past the parked 101 and takes
+0.053 m from its berth afterwards; state hashes `a6c28d96337c2e9c` (baseline) and
+`6ab3aecfadcb0aa6` (crossing). The prediction of section 10 was 93 s; it took 97.9 s flying past the parked 101 and takes
 101.1 s since it is led round the taken berths and up into its own from below (4.3). Baseline
 and crossing give agent 107 the same path to the millimetre: by the time it reaches the
 intruder's track the intruder is long gone. With the schedule moved to meet it the intruder
@@ -2229,12 +2279,12 @@ neighbour 107 has to go round, is the last of them).
 
 | Scene | min swept gap | at | arrived (both, or the one controlled) | state hash |
 |---|---|---|---|---|
-| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `31b01da0087fd899` |
-| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `ae5c54a79dfda326` |
-| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `2d8a3147d0d891e7` |
-| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `376d8f24a243b9dc` |
-| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `e6bb358c555a6c8f` |
-| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `66edf6cf9e8959ad` |
+| Head-on along X | 4.521 m | 9.23 s | 27.767 s | `3765529b0e41c267` |
+| Second body ballistic | 4.681 m | 9.65 s | 27.900 s | `bcb1a4ff7e9d955d` |
+| Permuted, along Z (vertical) | 4.531 m | 9.28 s | 27.867 s | `7974cb3eb259d657` |
+| Permuted, along Y | 4.534 m | 9.28 s | 27.867 s | `24a316b4c05b2ba1` |
+| Along Z, ballistic | 4.681 m | 9.65 s | 27.900 s | `fc11c4b1b0764fc3` |
+| Along Y, ballistic | 4.681 m | 9.65 s | 27.900 s | `02837fe2e7c99740` |
 
 An agent alone flies the leg in 27.767 s, so the encounter costs 0.13 s at most. Every scene
 is flown twice and once with the input arrays shuffled every tick: state hashes at every
@@ -2278,7 +2328,7 @@ formation. 120 s, 12 agents, 2,400 coordination ticks, none rejected.
 | Arrival | 12 of 12 on their final stations, the last (an escort recalled at 65 s) at 99.4 s |
 | Moving home | all six on station at the end (errors below 1e-4 m), at 6.000 m/s in the reference frame, `Hold` anchored to contact 900 with target and rest velocity the leader's |
 | Status | 28,785 `Valid`, 15 `LimitedAuthority`; no `Waiting`, `Blocked` or conflict |
-| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `736057fd33add657`) |
+| Deterministic | flown twice, and with agents, groups and contacts shuffled every tick: commands and Memory hash identical on all 2,400 ticks (Memory `0dc866a2ff58866c`) |
 
 Notes. `Ability::max_speed` is a cap relative to the rest velocity (`snapshot.h`): the
 15.26 m/s in the reference frame is agent 202 on its way to a target that is itself under
@@ -2291,7 +2341,7 @@ motion the library may take as certain. Not flown: a `Traffic`-kind or agent lea
 rotating frame, slotless escorts, a track without a body.
 
 *A05*, on the A01 baseline (3,294 physics ticks, 1,098 coordination ticks, hash
-`faa20218476ba12d`).
+`acd1107ecd7b83ab`).
 
 | Check | Result |
 |---|---|

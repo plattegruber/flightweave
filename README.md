@@ -48,7 +48,7 @@ What works:
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| Tests | 451 of 451 pass with every option on, in builds from scratch with g++ 13.3 and clang++ 18.1 (Release). 431 with the default options, which also pass in a g++ Release build under the address and undefined-behaviour sanitizers |
+| Tests | 460 of 460 pass with every option on, in builds from scratch with g++ 13.3 and clang++ 18.1 (Release). 440 with the default options, which also pass in a g++ Release build under the address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
@@ -69,7 +69,7 @@ What does not work, or is not there:
 | A hard corridor, a global route | Not implemented |
 | Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `e2adfb8` (30 December 2026), which has the same library code as these pages describe. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `e2adfb8` (30 December 2026), before the last changes to the stall ladder; not run since. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
@@ -131,12 +131,12 @@ binaries are one directory further down: `build\examples\Release\flightweave_sch
 these pages write `build/examples/flightweave_school`. The Windows commands were not run here
 (there is no Windows machine behind these pages; CI runs them on windows-2022). The same three
 lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 passed, on the code
-before the twenty tests that came with the route round taken berths and the stand-off; not run
+before the 29 tests that came with the route round taken berths and the stand-off; not run
 again since.
 
-431 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
-`-LE acceptance` leaves them out) and six of them flights of the crowded benchmark scenes at 120
-to 256 agents, up to about two minutes each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
+440 tests with the default options, six of them the acceptance flights (`ctest -L acceptance`;
+`-LE acceptance` leaves them out) and seven of them flights of the crowded benchmark scenes at 120
+to 256 agents, up to about three minutes each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
 use Catch2: an installed copy,
 or a download of v3.16.1 at configure time (`-DFLIGHTWEAVE_CATCH2_URL=file:///path/to/v3.16.1.tar.gz`
 takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds without it.
@@ -148,7 +148,7 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
-and are part of the 431; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+and are part of the 440; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
 does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene
