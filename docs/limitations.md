@@ -26,7 +26,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
    rejected tick.
 7. **Low ids do more of the dodging.** Deterministic, stable, and visibly asymmetric.
 8. **The Unreal example's engine-facing half has never been compiled here.**
-9. **Release B and C do not exist.** No rendezvous, no slot assignment, no assembly adapter.
+9. **Release B is an interface without a function, and release C does not exist.** No rendezvous, no
+   slot assignment, no assembly adapter. Sockets in a snapshot are refused, not ignored.
 
 ## What the safety claim is, and what it assumes
 
@@ -70,7 +71,7 @@ which is the design's own test that no assumption was broken.
 
 | Not included | What that means for you |
 |---|---|
-| Rendezvous, sockets, slot assignment (release B) | You assign slots. `OrderKind::Approach` is declared and never issued |
+| Rendezvous, sockets, slot assignment (release B) | You assign slots. The types are declared; `step()` refuses a snapshot with sockets (`Problem::NotImplemented`) and `assign()` answers `NotImplemented` |
 | Assembly adapter for installed engines (release C) | Not started |
 | Attitude | The pilot's. `Guidance::has_orientation` is never set |
 | A global route planner | It follows the waypoints and corridors you give and detours locally round one sphere at a time. Clustered obstacles make it report `needs_new_route` early |
@@ -172,7 +173,8 @@ figures from before the speed-up.
   the 70 ms is not shown ([benchmark.md](benchmark.md#results)). At 2 ms a tick 256 agents do not fit
   in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
-- **Memory:** 261,168 bytes of `Memory` at the default capacity (you keep two), plus a workspace
+- **Memory:** 367,672 bytes of `Memory` at the default capacity (you keep two; 106,496 of them are
+  for release B and unused without it), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
 - The 30-drone school of A01 costs 0.17 ms median, 0.26 ms p95 and at most 0.6 ms (GCC; the baseline
   flight, three runs).
@@ -373,7 +375,8 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 
 ## Left for releases B and C
 
-Not implemented, and no function is declared for them.
+Neither works yet. B has its interface in the headers and its design in [design-b.md](design-b.md);
+for C nothing is declared.
 
 | Release | What | Reserved in release A |
 |---|---|---|

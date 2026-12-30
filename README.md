@@ -33,8 +33,8 @@ both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.00
 ## Status
 
 Release A (free flight and formation) is implemented. Release B (rendezvous, assignment) is **in
-progress**: it is being designed, and nothing of it can be used yet. Release C (assembly adapter) is
-not started. The public headers may still change; Release B will add to them and change
+progress**: it is designed and its interface is declared, and nothing of it can be used yet. Release C
+(assembly adapter) is not started. The public headers may still change; Release B will add to them and change
 `memory_version`, so states saved by an earlier build will not load.
 
 **Read the [known limitations](docs/limitations.md) before you build on it.** Everything below was
@@ -69,7 +69,7 @@ What does not work, or is not there:
 | Cost of one `step()` | The provisional target is 2 ms p95 at 84 agents. It is met when they hardly interact (0.7 ms, was 4.2 ms) and still **missed** when they cross through one another (4.6 ms, was 15.4 ms), GCC. The 30-drone school: 0.17 ms median. 256 crowded agents: 6.9 ms median, 21.7 ms p95, inside the 50 ms period (one single sample in nine runs on a shared machine was not: 70 ms). The speed-up changed no result (35 flights are pinned by hash); what would make the crowded scene faster still changes decisions and is not done ([docs/benchmark.md](docs/benchmark.md)) |
 | Crowded schools | Late members used to strand short of their berths (2 of 86, 3 of 88, 11 of 256 agents). They are led round taken berths now, and one of two that shut each other in backs out: over eight small shifts of the scene at 86, 88, 120, 200 and 256 agents everyone arrives in 38 of 40 flights, where it was 4 of 40. An agent can still be shut in between berths that are held. It keeps its clearance and asks for help, and the host remedy (handing berths on, `fwhost::BerthExchange`) is flown and brings it home |
 | A hard corridor, a global route | Not implemented |
-| Rendezvous, sockets, slot assignment (release B) | **In progress**, in design; no code yet |
+| Rendezvous, sockets, slot assignment (release B) | **In progress**: designed ([docs/design-b.md](docs/design-b.md)), headers in place, not implemented. `step()` refuses a snapshot with sockets and `assign()` answers `NotImplemented` |
 | The assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
 | Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `f8c6ebc` (30 December 2026), with the speed-up of `step()` in. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |

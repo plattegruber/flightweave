@@ -5,8 +5,8 @@
 // milliseconds, 0 .. max_pair_cost, or forbidden_pair. price[s] is what seat s costs empty. The
 // objective of assign.h in one sum:
 //   sum over filled seats of cost + sum over empty seats of price
-// with price(required) = required_price, which no sum of the others reaches (S and A at most
-// max_agents and 2^20 seats: checked by assign.cpp), and price(optional) = empty_price.
+// with price(required) = required_price, which no sum of the others reaches (at most
+// max_agents agents and 2^20 seats: admit() in roster.h checks), and price(optional) = empty_price.
 #pragma once
 
 #include <cstddef>

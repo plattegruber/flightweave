@@ -113,7 +113,7 @@ appear and disappear between ticks.
 | `Event` | `scratch.events()` | Membership changes of this tick: `Appeared`, `Disappeared`, `Joined`, `Left`, `Moved`, `Retargeted` |
 | `AgentDebug` | `scratch.debug()` | Optional. Why each order is what it is |
 
-A `Guidance` (376 bytes) carries the order, its status and reason, the caps the pilot must keep,
+A `Guidance` (488 bytes) carries the order, its status and reason, the caps the pilot must keep,
 what to do when it expires, and a short diagnosis that is always filled: the body that shaped or
 limits the order (`limiting_kind`, `limiting_id`), the predicted closest approach to it
 (`time_to_closest`, `closest_gap`), and `time_to_violation` when a conflict cannot be avoided.
@@ -181,7 +181,7 @@ library checked against every neighbour.
 | `Velocity` | From `velocity`, accelerate at `acceleration` for `commit_time` (one coordination period), then hold the velocity reached | Follow that ramp |
 | `Hold` | Keep the control point on a point that moves with the group's frame. Only issued to an agent that has arrived | Keep station on `target_position + target_velocity * t + target_acceleration * t² / 2`, with `t` counted from receipt like the rest of the timeline. The point is issued as it will be then: the slot of the snapshot, advanced by the agent's declared command latency in whole coordination periods. The order carries the group's `position_tolerance` and `velocity_tolerance` |
 | `Stop` | Null the velocity relative to `rest_velocity` at `fallback_brake` | Brake so |
-| `Approach` | Reserved for release B | Never issued |
+| `Approach` | Release B, not implemented yet | Never issued |
 
 You do not have to implement that table. `pilot.h` does:
 
@@ -263,8 +263,8 @@ tick to the next, and no pointer.
 | Compare | `operator==`, or `hash(memory)` |
 | Move the origin, or change the frame velocity | `rebase(memory, {translation, velocity, new_revision})`, then send `Clock::frame_revision = new_revision` from the next snapshot on |
 
-- **Size:** `sizeof(Memory)` is 261,168 bytes at the default capacity of 256 agents and 32 groups,
-  about 1 kB per agent. Keep it off small stacks.
+- **Size:** `sizeof(Memory)` is 367,672 bytes at the default capacity of 256 agents and 32 groups,
+  about 1.4 kB per agent, a third of it for release B. Keep it off small stacks.
 - **Capacity** is fixed at compile time by `FLIGHTWEAVE_MAX_AGENTS` and `FLIGHTWEAVE_MAX_GROUPS`.
   Every translation unit of a program must agree on them; the CMake target exports them.
 - **Version:** a Memory with another `memory_version` is rejected, never reinterpreted. Old saves
@@ -358,6 +358,12 @@ Neither is cryptographic.
 
 ## What is declared but not implemented
 
-`OrderKind::Approach`, the `Phase` values from `Staging` on, `Guidance::has_orientation` and
-`GroupReport::unmatched` are reserved for release B and are never produced. There is no `assign()`
-and no assembly adapter. See [limitations.md](limitations.md#left-for-releases-b-and-c).
+The interface of release B is in the headers so that it can be read and built against:
+`docking.h` (sockets, `Agent::docking`), `assign.h`, `OrderKind::Approach`, the `Phase` values from
+`Staging` on, `Config::docking`. **Nothing behind it works yet**, and it says so instead of ignoring
+you: `step()` refuses a snapshot that has a socket, or an agent with a `docking.command` or a
+`docking.socket`, with `Problem::NotImplemented`; `assign()` returns
+`AssignStatus::NotImplemented`, never `feasible`. `Approach` orders and `has_orientation` are never
+produced and `GroupReport::unmatched` is always 0. `reference()` does evaluate an `Approach` order
+already. The design is in [design-b.md](design-b.md). There is no assembly adapter. See
+[limitations.md](limitations.md#left-for-releases-b-and-c).

@@ -19,7 +19,7 @@
 // the pilot may be wrong by is
 //   growth(t) = uncertainty * t^2 / 2
 // and the shoe is taken to turn with the owner from its present attitude error on.
-// It is a proof for the whole path and not for samples of it: see `lost` below.
+// It is a proof for the whole path and not for samples of it: see check_retreat().
 #pragma once
 
 #include <cstdint>
@@ -43,7 +43,8 @@ struct RetreatQuery {
     SocketShape shape{};
     Vec3 arm{};                       // m, reference axes: R Q c now
     double tilt = 0;                  // rad, attitude error now, whatever it is: it moves the shoe
-                                      // by at most tilt * |arm|, a chord being no longer than its arc
+                                      // by at most tilt * |arm|, a chord being no longer than its
+                                      // arc
     double keep_out = 0;              // m, S
     double brake = 0;                 // m/s^2, the contingency brake b; the retreat is as strong
     double speed_cap = 0;             // m/s, relative to V, that the retreat stays below; > 0
@@ -66,17 +67,25 @@ struct Retreat {
 // those of the plan (for an old one they may differ from what is planned now). Used for what is
 // left of the last plan, and by plan_retreat for its own.
 //
-// Nodes at a step h of 0.05 s while t < 0.5 s and of 0.1 s after. Node t stands for [t, t + h]:
-//   outside if |b - o - V t| - (|a| + b) h^2 / 8 >= S + growth(t + h)
-//   else, with y the shoe in the owner's axes and vr the speed relative to V,
-//     lost = growth(t + h) + curve + tilt |arm|  (tilt only for t > 0)
-//     curve = (|a| + 2 |w| (vr + |w| |b - o| + brake h) + |w|^2 (|b - o| + |arm|)) h^2 / 8
-//     room = min(depth + funnel_depth - lost,
-//                funnel_radius + funnel_slope max(depth, 0) - side - lost (1 + funnel_slope))
-//   `curve` bounds how far the true path between two nodes strays from the straight line between
-//   them, and both regions contain the segment between two points of them.
-// Certified: every room >= 0, outside from some node on without a break, and at rest_time + dwell
-// still |b - o| >= S + growth.
+// Interval by interval, from t = 0 to rest_time: a step h of 0.05 s while t < 0.5 s and of 0.1 s
+// after, cut short where a piece of the path ends, so that the acceleration a is constant in each.
+// With d = b - o - V t at the two ends, an interval is
+//   outside    if (distance of the chord d(t) .. d(t + h) from the centre) - |a| h^2 / 8
+//              >= S + growth(t + h)
+//   in funnel  else; with y the shoe in the owner's axes at both ends, vr the larger speed
+//              relative to V and D the larger |d|, plus |a| h^2 / 8:
+//     curve = (|a| + 2 |w| (vr + |w| D) + |w|^2 D) h^2 / 8
+//     lost  = growth(t + h) + curve + tilt |arm|              (no tilt at t = 0)
+//     room  = min(depth + funnel_depth - lost,
+//                 funnel_radius + funnel_slope x - side - lost (1 + funnel_slope))
+//     x     = depth, or 0 at both ends if the depth is negative at either
+// In between the path strays from its chord by at most a second derivative times h^2 / 8: a seen
+// from the centre, `curve` seen from the turning socket. The chord itself is measured for
+// "outside", which is not convex, and lies in the funnel when its ends do, because the funnel is
+// convex on either side of depth 0. An interval that begins in the funnel and ends outside has to
+// pass one of the two as a whole.
+// Certified: every room >= 0, outside from some interval on without a break, and at rest_time +
+// dwell still |d| >= S + growth.
 Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, double retreat_time,
                       Vec3 rest, double brake);
 

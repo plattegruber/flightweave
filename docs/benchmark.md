@@ -105,7 +105,7 @@ names one.
 | OS | Linux 6.18.44 x86-64 |
 | Compilers | g++ 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.2); clang++ 18.1.3 (Ubuntu) |
 | Flags (core) | `-O3 -DNDEBUG -std=c++20 -fno-exceptions -fno-rtti -ffp-contract=off` plus the project warnings; no `-march`, no LTO |
-| Capacity | `FLIGHTWEAVE_MAX_AGENTS` 256, `FLIGHTWEAVE_MAX_GROUPS` 32, `sizeof(Memory)` 261,168 bytes |
+| Capacity | `FLIGHTWEAVE_MAX_AGENTS` 256, `FLIGHTWEAVE_MAX_GROUPS` 32, `sizeof(Memory)` 261,168 bytes when these were measured, 367,672 since `memory_version` 7 |
 | Threads | one, pinned with `taskset -c 1` |
 
 It is a shared virtual machine, not a desktop core. The tables below are from the two

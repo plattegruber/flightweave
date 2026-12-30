@@ -1,6 +1,7 @@
 # flightweave design record
 
-Release A: free flight and formation (A1 to A6, acceptance A01 to A05).
+Release A: free flight and formation (A1 to A6, acceptance A01 to A05). Release B has a record of its
+own, [design-b.md](design-b.md).
 
 **This is the internal design record.** For using the library start with
 [api.md](api.md), [tuning.md](tuning.md), [limitations.md](limitations.md) and
@@ -1226,7 +1227,9 @@ investigate, not a tolerated event: it means an assumption was broken.
 - **Memory.** A plain value: `Memory{}` is reset; copying is save and restore; `operator==`
   compares the header and the entries in use. `version` must match. It caches three kinds
   of frame-dependent data (planned position; rest, planned and intent velocities), which
-  `rebase()` transforms together. Sizes at default capacity: 261,168 bytes (1,016 per agent;
+  `rebase()` transforms together. Sizes at default capacity: 367,672 bytes, of which 106,496 are
+  release B's `docks` (416 each, unused by a host without sockets); before `memory_version` 7
+  261,168 bytes (1,016 per agent;
   257,072 and 1,000 before the stand-off of section 4.9; `last_to_target` of version 6 fits in
   what was padding;
   246,832 and 960 before the fields of section 4.11 were added).
@@ -1807,19 +1810,22 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
 
 ## 13. Left for releases B and C
 
-Not implemented, and no function is declared for them. What release A reserves so that B
-and C are additive:
+**Release B is designed and not implemented: [design-b.md](design-b.md).** Its interface is in the
+public headers (`docking.h`, `assign.h`), its modules are specified in `core/src/` and are stubs
+(`FLIGHTWEAVE_STUB`): `step()` refuses a snapshot that uses sockets, `assign()` says
+`NotImplemented`. The hooks release A had reserved for it are taken up as follows; for release C no
+function is declared.
 
 | Hook | Where | For |
 |---|---|---|
-| `OrderKind::Approach` | `status.h` | B: go to a moving control point with an orientation |
-| `Phase::Staging`, `Align`, `FinalApproach`, `ReadyToLatch` | `status.h` | B: approach progression |
-| `Guidance::has_orientation`, `orientation`, `control_point`, `target_offset`, `anchor_*` | `guidance.h` | B: shoe-to-socket alignment and holds relative to a socket |
-| `FlightState::Excluded` | `snapshot.h` | B: locked drones stop receiving guidance and live in their owner's proxy |
+| `OrderKind::Approach` | `status.h` | B: a motion of the body origin beside a turning body, with an attitude and its own way out |
+| `Phase::Staging`, `Align`, `FinalApproach`, `ReadyToLatch` | `status.h` | B: approach progression; `Withdraw` and `ReadyToRelease` were added |
+| `Guidance::has_orientation`, `orientation`, `control_point`, `target_offset`, `anchor_*` | `guidance.h` | B: the docked attitude, the shoe, the socket |
+| `FlightState::Excluded` | `snapshot.h` | B: the lock acknowledgement. The library makes the owner large enough for its docked agents |
 | `Frame` with orientation and angular velocity; `point_position`, `point_velocity` | `snapshot.h`, `math.h` | B: p + R r and v + ω × R r for sockets (B01) |
 | `GroupReport::unmatched` | `report.h` | B: unmatched members |
-| `Snapshot` (sockets to be appended) | `snapshot.h` | B: `assign(candidates, sockets, policy, workspace)` in its own header |
-| `Workspace`, `Limits` | `workspace.h` | B: scratch for `assign()` (a new field in `Limits`) |
+| `Snapshot::sockets`, `Agent::docking` | `snapshot.h`, `docking.h` | B: sockets, and what the host asks of an agent about one |
+| `Limits::sockets`, `Limits::docking` | `types.h` | B: workspace of `step()`. `assign()` has scratch of its own |
 | `FLIGHTWEAVE_BUILD_JETSELECT_EXAMPLE`, pinned revision, `FLIGHTWEAVE_JETSELECT_SOURCE_DIR` | `CMakeLists.txt` | A: `examples/jetselect/` (section 8). C: the adapter is a separate target `flightweave_assembly` linking `jetselect::jetselect`; the core never does |
 
 Deliberately out of A: sockets and assignment, approach axes and corridors with occupancy,
@@ -1869,7 +1875,8 @@ and changed only by agreement.
 | pilot | `pilot.cpp` | hashing |
 | step | `step.cpp` | everything |
 
-No stub is left (`grep -rn FLIGHTWEAVE_STUB core/src` is empty). Tests may include
+No stub of release A is left; those that `grep -rn FLIGHTWEAVE_STUB core/src` finds are release B's
+([design-b.md](design-b.md#13-modules-and-integration) has its modules). Tests may include
 internal headers (`core/src` on the include path), as jetselect's do; that is why the
 planning-limits header is not called `limits.h`, which would hide the C header of that name.
 
