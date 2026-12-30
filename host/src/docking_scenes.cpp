@@ -1620,12 +1620,12 @@ std::vector<DockingCase> docking_cases() {
     one(scene_wreck(false, false));
     one(scene_crew_ready());
     for (const double w : {0.1, 0.2, 0.23}) {
-        for (const auto& [radius, depth] : {std::pair{3.3, 0.5}, std::pair{6.0, 0.3}}) {
+        for (const auto& other : {std::pair{3.3, 0.5}, std::pair{6.0, 0.3}}) {
+            const double radius = other.first;
+            const double depth = other.second;
             add("10: another of " + num(radius, 1) + " m is committed, w = " + num(w),
                 "who is on its way in does not notice",
-                [w, radius = radius, depth = depth] {
-                    return run_second_commitment(w, radius, depth);
-                });
+                [w, radius, depth] { return run_second_commitment(w, radius, depth); });
         }
     }
     add("11: random spins", "who is let in stays in its funnel", [] { return run_random_spins(24); });
