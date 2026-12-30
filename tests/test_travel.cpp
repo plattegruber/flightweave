@@ -345,8 +345,8 @@ TEST_CASE("travel: against flights of step() to the staging point", "[travel]") 
         flying.group = 1;
         flying.has_slot = true;
         flying.slot = station;
-        world.agents = {flying};
-        world.contacts = {owner};
+        world.agents.assign(1, flying);
+        world.contacts.assign(1, owner);
         Group group;
         group.id = 1;
         group.style.variation = 0;
@@ -354,7 +354,7 @@ TEST_CASE("travel: against flights of step() to the staging point", "[travel]") 
         group.frame.anchor_kind = Entity::Contact;
         group.frame.anchor = owner.id;
         group.frame.valid = true;
-        world.groups = {group};
+        world.groups.assign(1, group);
         world.start();
         double arrived = -1;
         while (world.time() < 200 && arrived < 0) {

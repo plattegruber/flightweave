@@ -257,7 +257,7 @@ TEST_CASE("approach: nobody is let in who is not ready", "[approach]") {
     refused(h, Reason::None, DockStage::Transit);
 
     h = calm(0.1);
-    h.tilts = {rotation({0.02, 0, 0})};
+    h.tilts.assign(1, rotation({0.02, 0, 0}));
     h.turn_with_owner(0);
     refused(h, Reason::Aligning, DockStage::Staged);
     h = calm(0.1);

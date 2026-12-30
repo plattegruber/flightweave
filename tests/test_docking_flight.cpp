@@ -444,7 +444,7 @@ TEST_CASE("docking host: the cut-offs can fail", "[docking][host]") {
 TEST_CASE("docking host: a seat of the cassette with the stand-in", "[docking][host]") {
     DockingScene s = scene_b01();
     s.vessels = {docking_cassette({0, 0, 0.02})};
-    s.sockets = {seat_below(1, 5, 5.55)};
+    s.sockets.assign(1, seat_below(1, 5, 5.55));
     s.drones[0].agent.position = {20, 18, -45};
     s.scripts[0].erase(s.scripts[0].begin());  // the velocity of B01's socket
     s.duration = 200;
