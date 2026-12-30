@@ -5,8 +5,12 @@
 // milliseconds, 0 .. max_pair_cost, or forbidden_pair. price[s] is what seat s costs empty. The
 // objective of assign.h in one sum:
 //   sum over filled seats of cost + sum over empty seats of price
-// with price(required) = required_price, which no sum of the others reaches (at most
-// max_agents agents and 2^20 seats: admit() in roster.h checks), and price(optional) = empty_price.
+// with three prices, each out of reach of what the ones below it can add up to. Two matches
+// differ in at most 2 * max_agents = 512 filled seats, 1.2 * 10^9 ms each: less than 2^40.
+//   price(open, required) = required_price = 2^52
+//   price(shut, kept)     = shut_price     = 2^42; at most max_agents of them: 2^50
+//   price(open, optional) = empty_price, in milliseconds
+// (max_agents agents and 2^20 seats at most: admit() in roster.h checks.)
 #pragma once
 
 #include <cstddef>
@@ -19,6 +23,9 @@ inline constexpr std::int32_t forbidden_pair = 2147483647;
 // 10^9 ms: larger estimates are cut off there (11 days).
 inline constexpr std::int32_t max_pair_cost = 1000000000;
 inline constexpr std::int64_t required_price = std::int64_t{1} << 52;
+// What it costs to take an agent from the shut seat it is committed to: more than any time, less
+// than an open required seat.
+inline constexpr std::int64_t shut_price = std::int64_t{1} << 42;
 inline constexpr std::uint32_t no_match = 0xffffffffu;
 
 // Caller's storage; S = seats, A = agents.

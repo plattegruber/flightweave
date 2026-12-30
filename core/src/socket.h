@@ -31,6 +31,12 @@ SocketShape shape_of_socket(const Socket& socket);
 // The same from what was remembered on entering the corridor.
 SocketShape shape_of_memory(const DockMemory& memory);
 
+// Is the socket still where it was on entering? Another owner, |p - p'| > 0.01 capture.position,
+// |n - n'| > 0.01 capture.angle, or an angle between Q and Q' above 0.01 capture.angle: moved. The
+// angle is 2 |(x, y, z)| of Q conjugate(Q'), which q and -q share. Always against the pose
+// remembered at the entry, so that small steps add up to a move and are not forgiven one by one.
+bool has_moved(const DockMemory& memory, const Socket& socket);
+
 // s = p - Q c.
 Vec3 seat_origin(const SocketShape& shape, Vec3 control_point);
 
@@ -46,8 +52,9 @@ double depth_at_distance(const SocketShape& shape, Vec3 seat, double distance);
 //   closing = -(v_shoe - V - w x r) . N
 //   angle_error = angle of A (R Q)^-1, in [0, pi]. From the vector part of the quaternion,
 //                 h = |(x, y, z)|, without trigonometry: 2 (h + h^3 / 6 + 3 h^5 / 40) while
-//                 h <= 1/2, else pi / 3 at least: 1.05. (Only comparisons with less than 0.1 rad
-//                 use it.)
+//                 h <= 1/2, else pi / 3 at least: 1.05. It is compared with 0.2 rad at most:
+//                 validation keeps capture.angle at or below 0.1, and attitude_envelope() doubles
+//                 it. There the series is short by less than 1e-8.
 //   rate_error = |angular velocity of the agent - w|
 ShoeState shoe_state(const AgentView& agent, const RigidState& owner, const SocketShape& shape);
 

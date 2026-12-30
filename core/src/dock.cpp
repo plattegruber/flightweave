@@ -31,6 +31,12 @@ void look_at_owner(std::span<ContactView>, const DockView&) {}
 void look_away_from_owner(std::span<ContactView>, const DockView&) {}
 
 // FLIGHTWEAVE_STUB
+void ask_for_room(const World&, std::span<ContactView>) {}
+
+// FLIGHTWEAVE_STUB
+GiveWay make_room(const World&, std::uint32_t) { return {}; }
+
+// FLIGHTWEAVE_STUB
 void grant_corridors(const World&) {}
 
 // FLIGHTWEAVE_STUB

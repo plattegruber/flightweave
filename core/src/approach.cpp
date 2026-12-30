@@ -39,6 +39,9 @@ Path approach_intent(const World&, const DockView&) { return {}; }
 void approach_order(const World&, const DockView&, const DockMemory&, const Decision&, Guidance&) {}
 
 // FLIGHTWEAVE_STUB
-bool release_clear(const World&, std::uint32_t, std::span<ActiveBody>) { return false; }
+Path first_way_out(const World&, const DockView&) { return {}; }
+
+// FLIGHTWEAVE_STUB
+void grant_releases(const World&, std::span<ActiveBody>, std::span<Guidance>) {}
 
 }  // namespace flightweave::detail

@@ -20,6 +20,9 @@ SocketShape shape_of_socket(const Socket&) { return {}; }
 SocketShape shape_of_memory(const DockMemory&) { return {}; }
 
 // FLIGHTWEAVE_STUB
+bool has_moved(const DockMemory&, const Socket&) { return true; }
+
+// FLIGHTWEAVE_STUB
 Vec3 seat_origin(const SocketShape&, Vec3) { return {}; }
 
 // FLIGHTWEAVE_STUB

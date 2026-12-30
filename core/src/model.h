@@ -140,6 +140,8 @@ struct GiveWay {
     BodyRef body{};   // what it gives way to
     Vec3 station{};   // m, the target position it gave up
     Vec3 offset{};    // m, reference axes: stand-off = station + offset
+    // Release B: `body` is an owner that is about to grow (dock.h, make_room). Reason MakingRoom.
+    bool room = false;
 };
 
 struct AgentView {
@@ -188,7 +190,7 @@ struct ContactView {
     // turn it is sees; these are what they are set from. Without docks nobody reads them.
     double plain_radius = 0;            // m, as resolved: Proxy::radius
     std::uint32_t plain_spheres = 0;    // as resolved
-    double grown_radius = 0;            // m, with every socket filled that somebody is bound for
+    double grown_radius = 0;            // m, with everybody docked who counts (dock.h)
 };
 
 struct GroupView {
@@ -251,8 +253,9 @@ struct DockView {
     SocketShape shape{};
     // m, owner axes: where the body origin is with the shoe in the socket, turned as docked.
     Vec3 seat{};
-    double full_radius = 0;       // m, of the owner as this agent sees it (dock.h)
-    double keep_out = 0;          // m, centre distance from which release A's own checks hold
+    double full_radius = 0;       // m, of the owner, for S and the staging point (dock.h)
+    double seen_radius = 0;       // m, of the owner as this agent sees it while it is outside
+    double keep_out = 0;          // m, S: centre distance from which release A's own checks hold
     double staging_depth = 0;     // m, depth of the shoe at the staging point
     double waiting_radius = 0;    // m, of the innermost sphere agents wait on
     double uncertainty = 0;       // m/s^2, the socket's motion_uncertainty and the pilot's share
@@ -263,6 +266,8 @@ struct DockView {
     bool aligned = false;         // on station, still and turned (stage Staged)
     bool swept = false;           // corridor_forecast found a body in the way
     Reason reason = Reason::None;  // why it is not wanted in, or not let in
+    // SocketTaken, CorridorTaken: who has it or goes first. OwnerCrowded: who is in the way.
+    BodyRef blocker{};
     Quat orientation{};           // the attitude to have at the decision instant
     double retreat_margin = infinity;  // of the plan chosen this tick (AgentDebug)
 };

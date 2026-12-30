@@ -42,7 +42,10 @@ double natural_log(double x);
 //               xi / v + v / (2 B) + ln(v / capture.speed) / k (k of approach_law)
 //   hold_time
 // For an agent already in the corridor only what is left of the last two; for a locked one 0.
-// `memory` is its DockMemory or nullptr. Infinity if it cannot go there at all.
+// `memory` is its DockMemory or nullptr. Infinity if it cannot go there at all: both turn
+// abilities must be > 0, the axis must lead away from the owner (s . n >= 0), and the staging
+// point must be one it can hold (resolve_docks in dock.h, SpinTooFast), or assign() would send it
+// where step() refuses it.
 double arrival_alone(const Agent& agent, const Socket& socket, const Contact& owner,
                      const DockMemory* memory, const Config& config, double cruise_speed,
                      double dt);

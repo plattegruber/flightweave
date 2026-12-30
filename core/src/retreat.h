@@ -6,8 +6,12 @@
 //
 //   orders in flight | commit a, dt | coast ac, Tc | retreat A, T | brake to V at the brake b | V
 //
-// with Tc = order_grace_ticks * dt + response_delay. At most max_latency_ticks + 4 =
-// max_path_segments pieces of constant acceleration, so it is an ordinary Path: every other body
+// with Tc = order_grace_ticks * dt. That is exactly what the order says and what reference()
+// flies when nothing follows it: WHAT IS CERTIFIED IS WHAT IS ORDERED. A body that answers late is
+// covered against the owner by certifying the same plan a second time with the retreat beginning
+// response_delay later; the published path is the first. (Against the other agents the lag is
+// covered by the tracking tolerance alone; design-b.md, section 15.) At most max_latency_ticks + 4
+// = max_path_segments pieces of constant acceleration, so it is an ordinary Path: every other body
 // is checked against it by the sweeps of release A. This module builds it and proves the one thing
 // they cannot: that it keeps clear of the OWNER.
 //
@@ -39,6 +43,7 @@ struct RetreatQuery {
     Vec3 commit{};                    // m/s^2, the candidate's own acceleration
     double commit_time = 0;           // s; dt, or 0 for what is left of an earlier plan
     double coast_time = 0;            // s, Tc
+    double response = 0;              // s: how much later the retreat may begin; 0 or more
     RigidState owner{};               // now
     SocketShape shape{};
     Vec3 arm{};                       // m, reference axes: R Q c now
@@ -85,7 +90,10 @@ struct Retreat {
 // convex on either side of depth 0. An interval that begins in the funnel and ends outside has to
 // pass one of the two as a whole.
 // Certified: every room >= 0, outside from some interval on without a break, and at rest_time +
-// dwell still |d| >= S + growth.
+// dwell still |d| >= S + growth. At most 400 intervals: a path that has not been walked to its end
+// by then is not certified.
+// With query.response > 0 all of this holds for two paths, the plan and the plan with coast_time
+// + response; margin is the smaller of the two, `path` and the times are those of the first.
 Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, double retreat_time,
                       Vec3 rest, double brake);
 
@@ -106,7 +114,8 @@ Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, doubl
 //        d = N + (w x N) (2/3) q T
 //        a = the larger root of |ff + a d| = L;  none, or below 1e-3: next lead
 //      give A = ff + a d. T is then lengthened in steps of 0.25 s, at most 24, from where the
-//      path is outside for good, until the brake after it keeps outside too.
+//      path is outside for good, until the brake after it keeps outside too, for both beginnings
+//      of the retreat (query.response).
 //   Of the certified leads the one with the largest margin wins, the earlier one on a tie.
 // Not certified: `margin` is the best that was found and `path` belongs to it, so that the
 // callers can still take the least bad.

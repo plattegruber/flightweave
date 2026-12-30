@@ -22,7 +22,12 @@ struct ApproachHead {
     Vec3 velocity{};                    // m/s
     RigidState owner{};
     Vec3 arm{};                         // m, R Q c at that time
-    std::array<Vec3, max_latency_ticks> in_flight{};  // m/s^2
+    // m/s^2, one per period: in_flight_schedule() (path.h) as far as the schedule goes. Later
+    // periods (ticks were lost) are flown by the last order that arrived, an Approach order with
+    // stages of its own: coast_acceleration until plan_brake_tick, then retreat_acceleration for
+    // retreat_time, then the brake to AgentMemory::rest_velocity; a period with two of them in it
+    // gets the mean. Not zero: release A's orders coast there, these do not.
+    std::array<Vec3, max_latency_ticks> in_flight{};
     std::uint32_t in_flight_count = 0;
     double lead = 0;                    // s, in_flight_count * dt
 };
@@ -46,21 +51,23 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
 // s until another contact (not the owner) comes nearer than required_gap to the agent, if it goes
 // in at `speed` now and stays latch_time in the socket; infinity: none does. The body origin is
 // put on the axis at the shoe's present depth, moves in on the braking curve of approach_law, and
-// turns with the owner; contacts keep their velocity and grow as contact_path does. Steps of 0.25
-// s, at most 400. A forecast, not a proof: a body that turns towards the corridor later is met by
-// the way out.
+// turns with the owner; contacts keep their velocity and grow as contact_path does, and so do
+// agents that are not guided and not Excluded. Steps of 0.25 s, at most 400. A forecast, not a
+// proof: a body that turns towards the corridor later is met by the way out.
 double corridor_forecast(const World& world, const DockView& dock, double speed);
 
-// May the corridor be entered? For v = Socket::approach_speed, then v / 2, then v / 4: at every
-// depth xi of 0, 0.1, 0.25, 0.5, 1, 2, 4, 8 m up to the staging depth, an agent on the axis
-// closing at the speed of the curve, that commits approach_law for (1 + latency) periods, must
-// have a certified retreat (tilt = capture.angle, no bias). The first v that passes is written to
-// dock.approach_speed and memory.approach_speed. False: SpinTooFast.
+// May the corridor be entered? For v = Socket::approach_speed, then v / 2, then v / 4: at these
+// depths xi: 0 to 1 m in steps of 0.1, from there to depth_at_distance(S) in steps of 0.5, and that
+// one itself, an agent on the axis closing at the speed of the curve, that commits approach_law for
+// (1 + latency) periods, must have a certified retreat (tilt = capture.angle, no bias, response =
+// response_delay). Between the depths nothing is shown; the plan of every tick has its own
+// certificate. The first v that passes is written to dock.approach_speed and
+// memory.approach_speed. False: NoWayOut, and both are 0. At most 200 depths; more: false.
 bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 
 // Decides for an agent with a dock, at its turn in decision order, in place of select().
 // False: it is an ordinary agent this tick; the caller calls select(), and nothing but stage,
-// front_since, approach_speed and DockView's reason and flags has been changed. True: `decision`
+// turn_best, approach_speed and DockView's reason and flags has been changed. True: `decision`
 // is filled, world.contingency, intent, their bounds and `decided` are written, the agent's
 // rest_velocity is V, and the coast, retreat and retreat_time in the DockMemory belong to the
 // plan.
@@ -68,14 +75,14 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   OUTSIDE (Transit, Staged). False unless DockMemory::front and DockView::wanted. Then in this
 //   order, the first that fails is the reason, and false:
 //     on station        it has a plan, no give_way, within entry_position and entry_speed of its
-//                       target. Else stage Transit. The first time: stage Staged, front_since =
-//                       tick.
+//                       target. Else stage Transit. The first time: stage Staged, turn_best = 0.
 //     Aligning          angle_error <= entry_angle, rate_error <= entry_rate; sets dock.aligned
 //     CorridorTaken     somebody who decided earlier this tick is Inside or Leaving in it
-//     SpinTooFast       entry_test
+//     OwnerCrowded      DockMemory::cleared (ask_for_room)
+//     NoWayOut          entry_test
 //     CorridorSwept     corridor_forecast < infinity
-//     CorridorTaken     candidate `approach` below is not tier 0
-//   Then stage Inside, front false.
+//     CorridorTaken     candidate `preferred` below is not tier 0
+//   Then stage Inside, front and cleared false, turn_tick = tick, turn_best = the depth.
 //   INSIDE. Candidates, each with its plan_retreat() as contingency, evaluated by evaluate()
 //   against every body but the owner (collect_bodies with cull = false; rest velocity V) and
 //   compared by better(). The first that is tier 0 ends the search.
@@ -83,8 +90,15 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //     preferred           approach_law(approach_speed)                  0
 //     nudge               approach_law(approach_speed / 4)              1
 //     coast               approach_law(0): stay                         2
-//     brake               leave: the retreat of plan_retreat with commit_time and coast_time 0   3
+//     brake               leave: the first period of the retreat of plan_retreat with
+//                         commit_time and coast_time 0; if that is the plain plan,
+//                         approach_acceleration towards V at the contingency brake   3
 //     keep                approach_remainder: what is left of the last plan  4
+//   The first four are the same kind of plan: Candidate::acceleration a committed for dt,
+//   brake_tick = tick + 1 + order_grace_ticks, contingency plan_retreat(commit = a). `brake` is not
+//   release A's Stop: the acceleration is ordered. `keep` commits nothing: brake_tick is that of
+//   the plan it keeps, and Candidate::acceleration, which commit_plan writes into the schedule,
+//   the mean acceleration of its path over the period after those in flight.
 //   LEAVING. The same with approach_law(-withdraw_speed) as the only one before brake and keep.
 //   A plan that is not certified is tier 4 (invariant_lost), limiter the owner, with
 //   violation_gap its margin. With corridor_forecast < infinity (stage Inside) the first three
@@ -96,9 +110,10 @@ bool select_dock(const World& world, std::uint32_t dock, AgentMemory& memory,
 // What is left of an Approach plan at this tick, from the realised state; for candidate `keep`
 // and, before anybody has decided, for World::contingency. check_retreat() with commit_time 0, the
 // in-flight accelerations of approach_head, the coast for
-//   left = (plan_brake_tick - tick) dt - lead + response_delay
-// and DockMemory::retreat_time; if left < 0 the retreat is shorter by that much. Rest velocity
-// and brake are those in AgentMemory.
+//   left = (plan_brake_tick - tick) dt - lead
+// response = AgentMemory::response_delay, and DockMemory::retreat_time; if left < 0 the coast is 0
+// and the retreat is shorter by that much, down to 0. Rest velocity and brake are those in
+// AgentMemory.
 Retreat approach_remainder(const World& world, const DockView& dock, const DockMemory& memory,
                            const AgentMemory& plan);
 
@@ -107,19 +122,39 @@ Retreat approach_remainder(const World& world, const DockView& dock, const DockM
 Path approach_intent(const World& world, const DockView& dock);
 
 // Turns the order make_order() built into an Approach order, for an agent Inside or Leaving:
-// kind, position, velocity (approach_head), acceleration and commit_time (0 for `keep`), the
-// coast, the retreat, target_* and tolerances (the socket at second 0), control_point, phase
+// kind, position, velocity (approach_head), the coast, the retreat, target_* and tolerances (the
+// socket at second 0), control_point; and, whatever make_order() took the candidate for,
+//                     acceleration             commit_time   valid_until_tick
+//   keep              0                        0             max(its brake_tick, tick)
+//   every other one   Candidate::acceleration  dt            Candidate::brake_tick
+// with rest_velocity and fallback_brake those of the plan (for `keep` those in AgentMemory) and
+// retreat_time what check_retreat() was given, so that reference() of this order is the certified
+// path of the candidate, second for second. Phase
 // (Withdraw when Leaving, ReadyToLatch when DockMemory::ready, else FinalApproach), socket.
 // speed_cap is raised to the largest speed relative to V anywhere on the path, acceleration_cap
 // to its largest acceleration.
 void approach_order(const World& world, const DockView& dock, const DockMemory& memory,
                     const Decision& decision, Guidance& order);
 
-// For an agent that is still locked, with command Withdraw: may the host let go? Asked after
-// everybody has decided. The agent as if it were guided and in the socket, with the limits
-// planning_limits() gives an agent without a past: its plan_retreat() (commit w x (w x r) for 1 +
-// latency periods, tilt = capture.angle) must be certified and keep required_gap + release_margin
-// from the published contingency of every other body. Changes nothing.
-bool release_clear(const World& world, std::uint32_t agent, std::span<ActiveBody> scratch);
+// The way out of an agent that is in a corridor and has no Approach plan yet, because it was locked
+// at the last tick: plan_retreat() with commit w x (w x r) for dt and nothing in flight but
+// zeros. World::contingency until it decides, so that nobody plans round a brake it cannot fly.
+Path first_way_out(const World& world, const DockView& dock);
+
+// Which of the agents that are still locked, with command Withdraw, may the host let go? Asked
+// when all orders are made. In order of higher priority, then lower id, each is refused if
+//   somebody is Inside or Leaving in its socket or a corridor it shares, or one that was granted
+//   on this tick shares its corridor; or
+//   its way out is not certified: the agent as if guided and in the socket, with the limits
+//   planning_limits() gives an agent without a past, `latency` periods of zero acceleration (no
+//   order has reached it), commit w x (w x r) for dt, tilt = capture.angle; or
+//   that way out does not keep required_gap + release_margin from the published contingency of
+//   every other body, those granted before it included.
+// Else its order gets Phase::ReadyToRelease and its way out counts as a body, `contingency`, for
+// the ones after it. Nothing is remembered: the grants hold for the next snapshot, all of them or any
+// of them, and a locked agent that is still there is asked about afresh. Writes World::contingency,
+// intent and their bounds of the agents granted (nobody reads a locked agent's), and leaves
+// World::agents as it found it.
+void grant_releases(const World& world, std::span<ActiveBody> scratch, std::span<Guidance> orders);
 
 }  // namespace flightweave::detail
