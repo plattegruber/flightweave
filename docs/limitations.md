@@ -359,7 +359,7 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 - **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
   the address and undefined-behaviour sanitizers, 449 of 449, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
-  address and undefined-behaviour sanitizers, and passed on all of them at `f8c6ebc`
+  address and undefined-behaviour sanitizers, and passed on all of them at `523a274`
   (30 December 2026). No number on these pages comes from MSVC or AppleClang, and none of the
   Windows commands in the README was run here.
 - **CMake 3.21,** the declared minimum, was tried by hand: versions 3.21.4, 3.24.3 and 3.28.3
