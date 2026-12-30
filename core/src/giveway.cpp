@@ -153,7 +153,20 @@ void give_way_consider(const World& world, std::uint32_t agent, const GiveWayMov
 
 }  // namespace
 
-GiveWay give_way(const World& world, std::uint32_t agent) {
+std::span<const std::uint32_t> list_movers(const World& world, std::span<std::uint32_t> out) {
+    std::uint32_t count = 0;
+    for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
+        const AgentView& agent = world.agents[j];
+        if (agent.body && agent.in != nullptr && (!agent.guided || world.memory[j].holding)) {
+            out[count] = j;
+            ++count;
+        }
+    }
+    return out.first(count);
+}
+
+GiveWay give_way(const World& world, std::uint32_t agent,
+                 std::span<const std::uint32_t> movers) {
     GiveWay result;
     const AgentView& me = world.agents[agent];
     if (!me.guided || !has_goal(me) || me.in == nullptr || world.config == nullptr) {
@@ -162,11 +175,11 @@ GiveWay give_way(const World& world, std::uint32_t agent) {
     const Config& config = *world.config;
     double entry = infinity;
 
-    for (std::uint32_t j = 0; j < world.agents.size(); ++j) {  // ascending id
-        const AgentView& other = world.agents[j];
-        if (j == agent || !other.body || other.in == nullptr) {
+    for (const std::uint32_t j : movers) {  // ascending id
+        if (j == agent) {
             continue;
         }
+        const AgentView& other = world.agents[j];
         GiveWayMover mover;
         mover.ref = {Entity::Agent, j};
         mover.id = other.in->id;
@@ -186,7 +199,7 @@ GiveWay give_way(const World& world, std::uint32_t agent) {
             const bool outranks = other.in->priority != me.in->priority
                                           ? other.in->priority > me.in->priority
                                           : other.in->id > me.in->id;
-            if (!theirs.holding || !outranks || other.rest_velocity == me.rest_velocity) {
+            if (!outranks || other.rest_velocity == me.rest_velocity) {
                 continue;
             }
             // Its track is its station's, not what its position loop is doing just now.

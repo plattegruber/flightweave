@@ -213,8 +213,11 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     // Stations that have to be given up for a body that will not go round them. Decided for
     // everyone from the state the tick began with, then applied, so that no agent's answer
     // depends on another's.
+    // (The decision order is not needed before phase 7: its array holds the movers here.)
+    const std::span<const std::uint32_t> movers =
+            detail::list_movers(model, arena.decision_order.first(agent_count));
     for (std::size_t k = 0; k < agent_count; ++k) {
-        agents[k].give_way = detail::give_way(model, static_cast<std::uint32_t>(k));
+        agents[k].give_way = detail::give_way(model, static_cast<std::uint32_t>(k), movers);
     }
     for (std::size_t k = 0; k < agent_count; ++k) {
         AgentView& agent = agents[k];

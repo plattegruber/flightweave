@@ -69,15 +69,23 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "model.h"
 
 namespace flightweave::detail {
 
-// Whether agent `agent` gives up its station this tick, and for what. Reads the agents'
+// The agents that a station may have to be given up for: those that nobody flies, and those
+// that hold a station themselves (above). Writes their indices to the front of `out`, which
+// has room for all agents, in ascending order and returns them. The same for every agent.
+std::span<const std::uint32_t> list_movers(const World& world, std::span<std::uint32_t> out);
+
+// Whether agent `agent` gives up its station this tick, and for what; `movers` is what
+// list_movers() says of this tick, and the contacts are looked at besides. Reads the agents'
 // kinematics, planning limits and the agent's own (undisplaced) target, the contacts, and
 // Memory as it was carried into the tick; writes nothing.
-GiveWay give_way(const World& world, std::uint32_t agent);
+GiveWay give_way(const World& world, std::uint32_t agent,
+                 std::span<const std::uint32_t> movers);
 
 // Makes the stand-off the agent's target and ends its hold (it is leaving its station, so a
 // remembered Hold plan is flown out from where the body is; path.h, remainder_path).
