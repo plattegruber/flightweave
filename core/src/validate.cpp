@@ -617,30 +617,6 @@ void report_locked_twice(std::span<const Agent> agents, Validation& out) {
     }
 }
 
-// FLIGHTWEAVE_STUB. Release B's step() is not written yet: a snapshot that uses it is refused,
-// ahead of anything else, instead of being flown as if the sockets were not there. Remove this
-// function and its call when step() reads sockets.
-void refuse_docking(const Snapshot& world, Validation& out) {
-    Id lowest = no_id;
-    if (!world.sockets.empty()) {
-        for (const Socket& socket : world.sockets) {
-            lowest = socket.id < lowest ? socket.id : lowest;
-        }
-        report(out, Problem::NotImplemented, Entity::Socket, lowest);
-        return;
-    }
-    bool used = false;
-    for (const Agent& agent : world.agents) {
-        if (agent.docking.command != DockingCommand::None || agent.docking.socket != no_id) {
-            used = true;
-            lowest = agent.id < lowest ? agent.id : lowest;
-        }
-    }
-    if (used) {
-        report(out, Problem::NotImplemented, Entity::Agent, lowest);
-    }
-}
-
 Findings waypoint_findings(const Waypoint& waypoint) {
     constexpr Problem bad = Problem::WaypointOutOfRange;
     Findings f;
@@ -827,8 +803,6 @@ void check_snapshot(const Snapshot& world, const Config& config, const Memory& p
                     std::span<std::uint32_t> contact_order, Validation& out,
                     Thoroughness thoroughness, std::span<std::uint32_t> socket_order) {
     const double dt = world.clock.dt;
-
-    refuse_docking(world, out);  // FLIGHTWEAVE_STUB
 
     // 1 to 3: clock, config, memory.
     flush(out, clock_findings(world.clock, config, previous), Entity::Clock, no_id);

@@ -11,43 +11,53 @@
 //                          (clock, config, memory, capacity and storage, ids, entities),
 //                          which also leaves the id order in the arena. Any problem:
 //                          next = previous, return the first.
-//   3. Resolve             resolve_contacts, resolve_agents, resolve_groups, link_groups.
+//   3. Resolve             resolve_contacts, resolve_agents, resolve_groups, link_groups;
+//                          resolve_sockets.
 //   4. Membership          reconcile_agents into next.agents, reconcile_groups into
 //                          next.groups; events.
 //   5. Per agent, ascending id:
 //                          update_authority, resolve_target, the rest velocity already
 //                          certified (memory's if it has a plan, else the target's, else the
-//                          present velocity), planning_limits. Then give_way for every agent
+//                          present velocity), planning_limits. Then who has to do with a
+//                          socket: resolve_docks, grant_corridors, dock_targets (dock.h).
+//                          Then give_way (or make_room beside a docking) for every agent
 //                          (from the state the tick began with), and per agent again:
 //                          apply_give_way, remainder_path and remainder_intent into
-//                          World::contingency / intent; update_stall.
+//                          World::contingency / intent (approach_remainder and
+//                          approach_intent for one in a corridor); update_stall. Last,
+//                          ask_for_room for whoever wants into a corridor.
 //   6. Per guided agent, ascending id:
 //                          preferred_velocity (snapshot states and own latches only); for
 //                          one that has no plan yet, first_intent into World::intent.
 //                          Then path_bounds of every body's two paths.
 //   7. Per guided agent, in decision_order:
-//                          select (collect_bodies, generate_candidates, evaluate); it
-//                          replaces the agent's paths in the World with the chosen ones.
+//                          select_dock for one with a socket; if that says no, and for
+//                          everybody else, select (collect_bodies, generate_candidates,
+//                          evaluate); either replaces the agent's paths in the World with the
+//                          chosen ones.
 //   8. Per agent, ascending id:
 //                          update_arrival; make_order or no_control_order into output[k];
-//                          commit_plan or clear_plan.
+//                          commit_plan or clear_plan. finish_docks before, and
+//                          grant_releases for the locked ones after.
 //   9. Reports             fill_group_reports, tally, debug records (make_debug) into the
 //                          sink, WorkspaceAccess::publish; write next's header (started,
-//                          tick, dt, seed, frame_revision, counts).
+//                          tick, dt, seed, frame_revision, counts); keep_docks.
 //
-// Release B is not in the pipeline yet: step 2 refuses a snapshot that uses it. dock.h says
-// where its calls go.
+// Everything about sockets (release B) is skipped when there are neither sockets, nor agents that
+// name one, nor dockings in Memory. Without them a tick is release A's, bit for bit.
 #include "flightweave/step.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
+#include "approach.h"
 #include "arena.h"
 #include "bounds.h"
 #include "canonical.h"
 #include "checks.h"
 #include "diagnostics.h"
+#include "dock.h"
 #include "giveway.h"
 #include "membership.h"
 #include "model.h"
@@ -65,6 +75,7 @@ namespace {
 using detail::AgentView;
 using detail::Arena;
 using detail::Decision;
+using detail::GiveWay;
 using detail::GroupView;
 using detail::Preference;
 using detail::World;
@@ -187,6 +198,12 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     model.proxy_spheres = world.proxy_spheres;
     model.sphere_scratch = arena.spheres;
 
+    const bool docking = !world.sockets.empty() || !arena.docks.empty();
+    if (docking) {
+        detail::resolve_sockets(world, arena.socket_order, agents, contacts, arena.sockets);
+        model.sockets = arena.sockets;
+    }
+
     // --- 5. Per agent: feedback, target, limits, what is left of the last plan, stall ladder.
     for (std::size_t k = 0; k < agent_count; ++k) {
         AgentView& agent = agents[k];
@@ -214,6 +231,42 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
             detail::limit_plan_brake(agent.planning, mine);
         }
     }
+    // Who has to do with a socket, whose turn it is, and where they are sent instead of to their
+    // slots.
+    next.dock_count = 0;
+    if (docking) {
+        const std::span<DockMemory> dock_memory(next.docks.data(), arena.docks.size());
+        const std::uint32_t docks =
+                detail::resolve_docks(model, previous, agents, contacts, arena.docks, dock_memory);
+        model.docks = arena.docks.first(docks);
+        model.dock_memory = dock_memory.first(docks);
+        detail::grant_corridors(model);
+        detail::dock_targets(model, agents);
+        for (const detail::DockView& dock : model.docks) {
+            AgentView& agent = agents[dock.agent];
+            if (agent.guided && !memory[dock.agent].has_plan &&
+                agent.target.status == Status::Valid) {
+                agent.rest_velocity = agent.target.rest_velocity;
+            }
+        }
+    }
+    // An agent with a dock sees the owner of its socket without itself in it (dock.h). Everything
+    // that decides for it as for an ordinary agent is asked between these two.
+    const auto look = [&](std::size_t k) {
+        if (agents[k].dock != detail::npos) {
+            detail::look_at_owner(contacts, model.docks[agents[k].dock]);
+        }
+    };
+    const auto look_away = [&](std::size_t k) {
+        if (agents[k].dock != detail::npos) {
+            detail::look_away_from_owner(contacts, model.docks[agents[k].dock]);
+        }
+    };
+    const auto inside = [&](std::size_t k) {
+        return agents[k].dock != detail::npos &&
+               detail::in_corridor(model.dock_memory[agents[k].dock]);
+    };
+
     // Stations that have to be given up for a body that will not go round them. Decided for
     // everyone from the state the tick began with, then applied, so that no agent's answer
     // depends on another's.
@@ -221,16 +274,37 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     const std::span<const std::uint32_t> movers =
             detail::list_movers(model, arena.decision_order.first(agent_count));
     for (std::size_t k = 0; k < agent_count; ++k) {
-        agents[k].give_way = detail::give_way(model, static_cast<std::uint32_t>(k), movers);
+        const std::uint32_t index = static_cast<std::uint32_t>(k);
+        look(k);
+        agents[k].give_way = detail::give_way(model, index, movers);
+        look_away(k);
+        if (docking && !agents[k].give_way.active) {
+            agents[k].give_way = detail::make_room(model, index);
+        }
     }
     for (std::size_t k = 0; k < agent_count; ++k) {
         AgentView& agent = agents[k];
         AgentMemory& mine = memory[k];
+        if (inside(k)) {
+            agent.give_way = GiveWay{};
+        }
         detail::apply_give_way(agent, mine);
-        model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);
-        model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
+        if (inside(k) && agent.guided) {
+            const detail::DockView& dock = model.docks[agent.dock];
+            const DockMemory& corridor = model.dock_memory[agent.dock];
+            const bool approaches = mine.has_plan && mine.order == OrderKind::Approach;
+            model.contingency[k] =
+                    approaches ? detail::approach_remainder(model, dock, corridor, mine).path
+                               : detail::first_way_out(model, dock);
+            model.intent[k] = detail::approach_intent(model, dock);
+        } else {
+            model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);
+            model.intent[k] = detail::remainder_intent(agent, mine, tick, dt, config);
+        }
         model.decided[k] = 0;
+        look(k);
         const detail::RouteAim aim = detail::route_peek(model, agent, mine);
+        look_away(k);
         detail::notice_moved_target(agent, mine, config, model.elapsed_ticks, dt);
         detail::update_stall(agent, mine, config, tick, dt, &aim);
     }
@@ -238,17 +312,22 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     for (std::size_t k = 0; k < agent_count; ++k) {
         detail::update_stand_off(model, static_cast<std::uint32_t>(k), memory[k]);
     }
+    if (docking) {
+        detail::ask_for_room(model, contacts);
+    }
 
     // --- 6. Preferences, from snapshot states only.
     for (std::size_t k = 0; k < agent_count; ++k) {
+        look(k);
         preferences[k] = agents[k].guided
                                  ? detail::preferred_velocity(model, static_cast<std::uint32_t>(k),
                                                               memory[k])
                                  : Preference{};
+        look_away(k);
         decisions[k] = Decision{};
         // An agent that has no plan yet announces what it would like to do, not a stop it
         // does not mean to make (path.h, first_intent). Only check N of the others reads it.
-        if (agents[k].guided && !memory[k].has_plan) {
+        if (agents[k].guided && !memory[k].has_plan && !inside(k)) {
             model.intent[k] = detail::first_intent(agents[k], preferences[k].velocity, dt);
         }
         model.contingency_bounds[k] = detail::path_bounds(model.contingency[k]);
@@ -260,7 +339,16 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
             detail::decision_order(agents, arena.decision_order.first(agent_count));
     for (std::uint32_t d = 0; d < deciding; ++d) {
         const std::uint32_t k = arena.decision_order[d];
+        if (agents[k].dock != detail::npos &&
+            detail::select_dock(model, agents[k].dock, memory[k], arena.bodies, decisions[k])) {
+            continue;
+        }
+        look(k);
         decisions[k] = detail::select(model, k, preferences[k], memory[k], arena.bodies);
+        look_away(k);
+    }
+    if (docking) {
+        detail::finish_docks(model);
     }
 
     // --- 8. Orders, arrival latches and plans.
@@ -284,9 +372,16 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         const bool derated = mine.derated && mine.derated_tick == tick;
         orders[k] = detail::make_order(model, index, preferences[k], decision, mine, derated);
         detail::commit_plan(model, index, decision, orders[k], mine);
+        if (orders[k].kind == OrderKind::Approach) {
+            detail::approach_schedule(model, model.docks[agent.dock], mine);
+        }
         result.side_evictions += decision.side_evictions;
         result.candidates_evaluated += decision.evaluated;
         result.pair_checks += decision.pair_checks;
+    }
+
+    if (docking) {
+        detail::grant_releases(model, arena.bodies, orders);
     }
 
     // --- 9. Reports, debug records, the Memory header.
@@ -345,6 +440,7 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     next.frame_revision = world.clock.frame_revision;
     next.agent_count = saturate(agent_count);
     next.group_count = saturate(group_count);
+    next.dock_count = detail::keep_docks(model, model.dock_memory);
     return result;
 }
 

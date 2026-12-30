@@ -1,6 +1,6 @@
 // The docking host (host/docking.h) and the parts of the pilot that release B adds: attitude,
-// Approach orders, latches. Flown by hand and with the stand-in, so none of it needs a step() that
-// takes sockets; the scenes of docs/design-b.md at the end do, and fly as soon as there is one.
+// Approach orders, latches. Flown by hand and with the stand-in, so none of it needs step(); the
+// scenes of docs/design-b.md at the end are flown with it.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -534,7 +534,7 @@ TEST_CASE("docking host: a rejected flight is refused, not passed", "[docking][h
         const char* name() const override { return "mute"; }
         TickOutput step(const flightweave::Snapshot&) override {
             TickOutput out;
-            out.result.problem = flightweave::Problem::NotImplemented;
+            out.result.problem = flightweave::Problem::DtChanged;
             return out;
         }
         std::vector<std::byte> save() const override { return {}; }
@@ -559,7 +559,7 @@ TEST_CASE("docking scenes: they are well formed", "[docking][scene]") {
         CHECK(static_cast<bool>(c.run));
     }
     CHECK(names.size() > 80);
-    // Every scene is input the library accepts, but for what it does not do yet.
+    // Every scene is input the library accepts.
     for (std::uint64_t seed = 0; seed < 50; ++seed) {
         const DockingScene s = scene_crowd(seed);
         CHECK_FALSE(s.drones.empty());
@@ -567,22 +567,14 @@ TEST_CASE("docking scenes: they are well formed", "[docking][scene]") {
         DockingScene brief = s;
         brief.duration = 0.05;
         const DockingResult r = fly_docking(brief);
-        CHECK((r.problem == flightweave::Problem::None ||
-               r.problem == flightweave::Problem::NotImplemented));
+        CHECK(r.problem == flightweave::Problem::None);
     }
 }
 
 namespace {
 
-// A flight that cannot be flown yet must say exactly that. It is no pass, and it stops being one
-// the moment step() takes sockets: then the scene is judged.
-void judge_or_refuse(const CaseReport& report, bool possible) {
+void judge(const CaseReport& report) {
     INFO(report.name << "\n" << report.text);
-    if (!possible) {
-        REQUIRE(report.failures.size() == 1);
-        CHECK(report.failures[0].check == "library");
-        return;
-    }
     for (const Failure& f : report.failures) {
         UNSCOPED_INFO(f.check << ": " << f.detail);
     }
@@ -591,36 +583,14 @@ void judge_or_refuse(const CaseReport& report, bool possible) {
 
 }  // namespace
 
-TEST_CASE("docking scenes: B01", "[docking][scene]") {
-    const bool possible = step_takes_sockets();
-    if (!possible) WARN("NOT FLOWN: step() refuses sockets");
-    judge_or_refuse(run_b01(), possible);
-}
+TEST_CASE("docking scenes: B01", "[docking][scene]") { judge(run_b01()); }
 
-TEST_CASE("docking scenes: B02", "[docking][scene]") {
-    const bool possible = step_takes_sockets() && assign_answers();
-    if (!possible) {
-        WARN("NOT FLOWN: step() refuses sockets or assign() does not answer");
-        CHECK_FALSE(run_b02().passed());
-        return;
-    }
-    judge_or_refuse(run_b02(), true);
-}
+TEST_CASE("docking scenes: B02", "[docking][scene]") { judge(run_b02()); }
 
 TEST_CASE("docking scenes: those that break weak designs", "[docking][scene][slow]") {
-    if (!step_takes_sockets()) {
-        WARN("NOT FLOWN: step() refuses sockets");
-        CHECK_FALSE(docking_cases().front().run().passed());
-        return;
-    }
-    for (const DockingCase& c : docking_cases()) judge_or_refuse(c.run(), true);
+    for (const DockingCase& c : docking_cases()) judge(c.run());
 }
 
 TEST_CASE("docking scenes: a crowd, 200 flights", "[docking][scene][slow]") {
-    if (!step_takes_sockets()) {
-        WARN("NOT FLOWN: step() refuses sockets");
-        CHECK_FALSE(run_crowd(0, 1).passed());
-        return;
-    }
-    judge_or_refuse(run_crowd(0, 200), true);
+    judge(run_crowd(0, 200));
 }

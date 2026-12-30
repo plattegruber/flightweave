@@ -49,6 +49,10 @@ void give_way_consider(const World& world, std::uint32_t agent, const GiveWayMov
     const Config& config = *world.config;
     const Selection& selection = config.selection;
 
+    if (me.dock != npos && mover.ref == BodyRef{Entity::Contact, world.docks[me.dock].contact}) {
+        return;  // the owner of the socket it is bound for: its station rides with that one
+    }
+
     // The body origin when the guided point is on station (as hold_path has it).
     const Vec3 station = me.target.position - me.arm;
     const Vec3 p = mover.position - station;

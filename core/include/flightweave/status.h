@@ -192,9 +192,8 @@ enum class Problem : std::uint8_t {
                             // an owner_kind other than Contact; and a docking
                             // command that is not one
     SocketLockedTwice,      // two Excluded agents name the same socket; reported for the socket
-    // This build has the interface of release B and not the thing itself. Reported once, ahead
-    // of everything but MemoryAliased, for the lowest socket id, or without sockets for the
-    // lowest id of an agent that uses docking. Goes with the stub.
+    // Not reported any more: builds that had the interface of release B and not the thing itself
+    // refused a snapshot that used it. It stays so that no number changes.
     NotImplemented,
 };
 // The last enumerator, for loops over all of them.

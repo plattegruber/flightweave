@@ -314,8 +314,8 @@ struct Snapshot {
     std::span<const Contact> contacts;
     std::span<const ProxySphere> proxy_spheres;  // compound proxies
     std::span<const Waypoint> waypoints;         // routes
-    // Release B. NOT IMPLEMENTED YET: a snapshot with sockets, or with an agent that has a
-    // docking.command or a docking.socket, is refused with Problem::NotImplemented.
+    // Release B: every socket an agent is committed to or locked in, and those of their owners,
+    // on every tick (docking.h). Without any, step() is release A's.
     std::span<const Socket> sockets;
 };
 

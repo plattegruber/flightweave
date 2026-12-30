@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <span>
 
+#include "approach.h"
 #include "arrival.h"
+#include "dock.h"
 #include "path.h"
 
 namespace flightweave::detail {
@@ -251,7 +253,8 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     } else if (self.give_way.active) {
         // Off its station on purpose, until the body it gives way to has gone by.
         order.status = Status::Waiting;
-        order.reason = avoid_reason(world, self, self.give_way.body);
+        order.reason = self.give_way.room ? Reason::MakingRoom
+                                          : avoid_reason(world, self, self.give_way.body);
     } else if (stalled) {
         order.status = Status::Waiting;
         // What it is waiting for, if the preference knows: a goal it must not enter or a
@@ -322,6 +325,16 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     order.time_to_closest = evaluation.closest_time;
     order.closest_gap = evaluation.closest_gap;
     order.time_to_violation = conflict ? evaluation.violation_time : infinity;
+
+    // --- Release B: what the socket has to say to it.
+    if (self.dock != npos) {
+        const DockView& dock = world.docks[self.dock];
+        const DockMemory& docking = world.dock_memory[self.dock];
+        if (in_corridor(docking)) {
+            approach_order(world, dock, docking, decision, order);
+        }
+        dock_order(world, dock, docking, order);
+    }
     return order;
 }
 

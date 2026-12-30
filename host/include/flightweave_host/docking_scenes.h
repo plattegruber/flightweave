@@ -4,9 +4,6 @@
 // They are data and small scripts for the flight loop of docking.h, flown with flightweave::step
 // and judged by the checker of docking_check.h and by what each scene says it must show. A scene
 // states what is REQUIRED; what a prototype once measured is in docs/design-b.md, to compare with.
-//
-// Until step() takes sockets every one of them comes back `refused` (Problem::NotImplemented) and
-// counts as not flown, never as passed: see step_takes_sockets().
 #pragma once
 
 #include <cstdint>

@@ -6,6 +6,7 @@
 #include "arrival.h"
 #include "bounds.h"
 #include "canonical.h"
+#include "dock.h"
 #include "path.h"
 #include "planning_limits.h"
 #include "select.h"
@@ -24,10 +25,6 @@ constexpr int near_depths = 10;          // in steps of a tenth of it
 constexpr double far_depth_step = 0.5;   // m
 constexpr int max_depths = 200;
 constexpr int max_speeds = 3;            // approach_speed, and its half, and its quarter
-
-bool occupies(const DockMemory& memory) {
-    return memory.stage == DockStage::Inside || memory.stage == DockStage::Leaving;
-}
 
 const DockMemory& memory_of(const World& world, const DockView& dock) {
     return world.dock_memory[world.agents[dock.agent].dock];
@@ -253,7 +250,7 @@ struct DockSearch {
 std::uint32_t corridor_holder(const World& world, Id socket, Id corridor, std::uint32_t not_dock) {
     for (std::uint32_t k = 0; k < world.dock_memory.size(); ++k) {
         const DockMemory& other = world.dock_memory[k];
-        if (k != not_dock && occupies(other) &&
+        if (k != not_dock && in_corridor(other) &&
             (other.socket == socket || (corridor != no_id && other.corridor == corridor))) {
             return k;
         }
@@ -356,43 +353,21 @@ bool shut_in(const World& world, const DockView& dock, const Evaluation& best) {
             corridor_forecast(world, dock, -world.config->docking.withdraw_speed) < infinity);
 }
 
-double reach_of(const SocketShape& shape, Vec3 control_point, double radius) {
-    return length(seat_origin(shape, control_point)) + radius;
-}
-
-// Is agent `k` counted in the size of the owner of its socket (dock.h, measure_owners)? The
-// socket's index, or npos.
-std::uint32_t counted_socket(const World& world, std::uint32_t k) {
-    const AgentView& agent = world.agents[k];
-    if (agent.in->state == FlightState::Excluded) {
-        const Id socket = agent.in->docking.socket;
-        return socket != no_id ? find_socket(world.sockets, socket) : npos;
-    }
-    if (agent.dock == npos) {
-        return npos;
-    }
-    const DockMemory& memory = world.dock_memory[agent.dock];
-    return occupies(memory) || (memory.front && memory.cleared)
-                   ? find_socket(world.sockets, memory.socket)
-                   : npos;
-}
-
 // The full radius of owner `contact` for agent `k`, which is locked in `socket` of it.
 double full_radius_for_locked(const World& world, std::uint32_t contact, std::uint32_t socket,
                               std::uint32_t k) {
     double radius = world.contacts[contact].in->proxy.radius;
     const auto cover = [&](double reach) { radius = reach > radius ? reach : radius; };
     for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
-        const std::uint32_t taken = j == k ? npos : counted_socket(world, j);
+        const std::uint32_t taken =
+                j == k ? npos : counted_socket(world, world.docks, world.dock_memory, j);
         if (taken != npos && world.sockets[taken].owner == contact) {
-            cover(reach_of(shape_of_socket(*world.sockets[taken].in),
-                           world.agents[j].in->control_point, world.agents[j].radius));
+            cover(socket_reach(world, taken, j));
         }
     }
     for (std::uint32_t s = 0; s < world.sockets.size(); ++s) {
         if (s != socket && world.sockets[s].owner == contact) {
-            cover(reach_of(shape_of_socket(*world.sockets[s].in),
-                           world.agents[k].in->control_point, world.agents[k].radius));
+            cover(socket_reach(world, s, k));
         }
     }
     return radius;
@@ -616,7 +591,7 @@ double corridor_forecast(const World& world, const DockView& dock, double speed)
     double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
     double stay = world.config->docking.latch_time;  // s, what is left of it once it is there
     const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
-    const bool inside = occupies(memory_of(world, dock));
+    const bool inside = in_corridor(memory_of(world, dock));
     Vec3 start{};
     Vec3 before{};
     for (int step = 0; step < max_forecast_steps; ++step) {
@@ -741,7 +716,7 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
     DockMemory& mine = world.dock_memory[index];
     AgentView& me = world.agents[dock.agent];
     const Vec3 rest = dock.owner.velocity;
-    const bool entering = !occupies(mine);
+    const bool entering = !in_corridor(mine);
     bool tested = false;  // entry_test on this very tick
     if (entering && !at_the_gate(world, index, memory, tested)) {
         return false;

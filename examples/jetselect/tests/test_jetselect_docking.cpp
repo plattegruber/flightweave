@@ -184,13 +184,6 @@ TEST_CASE("jetselect docking: B01", "[jetselect][docking][scene]") {
     const auto log = std::make_shared<PilotLog>();
     const DockingResult r = fly_docking(through_jets(scene_b01(), provided_drone(), log));
     INFO(format_docking(r, true));
-    if (!step_takes_sockets()) {
-        // It must say so, and stops being accepted here the moment step() takes sockets.
-        WARN("NOT FLOWN: step() refuses sockets");
-        CHECK(r.refused);
-        CHECK(r.problem == flightweave::Problem::NotImplemented);
-        return;
-    }
     CHECK(r.passed());
     healthy(*log);
 }

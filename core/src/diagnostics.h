@@ -15,7 +15,9 @@ namespace flightweave::detail {
 
 // One report per group (ascending id), from the orders (ascending agent id) and memories of
 // its members. Updates the group latches:
-//   ready            every guided member arrived, and there is at least one
+//   ready            every guided member and every one locked in a socket arrived, there is at
+//                    least one, and unmatched and required_missing are 0. A member with a dock has
+//                    arrived at ReadyToLatch, a locked one unless its command is Withdraw
 //   corridor_blocked a member is Blocked
 //   needs_new_route  a member that has not arrived has a preference that reported
 //                    route_blocked or goal_inside_keep_out, or goal_near_obstacle while it is

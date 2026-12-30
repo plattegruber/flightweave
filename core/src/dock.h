@@ -15,8 +15,8 @@
 //   phase 8   finish_docks before the orders; approach_order() and dock_order() after
 //             make_order(); commit_plan() as it is; when all orders are made, grant_releases()
 //   phase 9   keep_docks
-// With sockets and locked agents but without docks: resolve_sockets, measure_owners and
-// grant_releases alone.
+// All of it also with sockets and without docks: who is locked counts for the owner's size, an
+// agent beside it has to be led out (make_room), and one that is locked may ask to be let go.
 // give_way, route_peek, preferred_velocity and select are bracketed by look_at_owner() and
 // look_away_from_owner().
 #pragma once
@@ -34,6 +34,15 @@ namespace flightweave::detail {
 // Inside or Leaving: in the corridor.
 bool in_corridor(const DockMemory& memory);
 
+// How far an agent docked in a socket reaches from the owner's centre:
+// |seat_origin(socket, control point)| + radius. Both by index into the World.
+double socket_reach(const World& world, std::uint32_t socket, std::uint32_t agent);
+
+// The socket (index) in which agent `agent` COUNTS for the size of its owner, npos if in none: see
+// measure_owners(). `docks` and `memory` are World's, which may not hold them yet.
+std::uint32_t counted_socket(const World& world, std::span<const DockView> docks,
+                             std::span<const DockMemory> memory, std::uint32_t agent);
+
 // Sockets by ascending id (`order` from order_by_id): owner by find_contact, `locked` the
 // Excluded agent whose docking.socket names it. An owner older than
 // Config::routing.max_target_age counts as gone for whoever is outside; resolve_docks sees to
@@ -45,7 +54,8 @@ void resolve_sockets(const Snapshot& snapshot, std::span<const std::uint32_t> or
 // One DockView and one DockMemory for every agent, by ascending id, that is not Excluded and
 //   was in a corridor at the last tick, or has command Approach, or names a socket whose
 //   funnel its shoe is in, nearer to the owner than S, whatever the command and whatever
-//   Memory says (just unlocked, or Memory was reset): stage Inside.
+//   Memory says (just unlocked, or Memory was reset): stage Inside, at Socket::approach_speed.
+//   Not a socket whose axis leads into its owner: its funnel is no way out.
 // Sets AgentView::dock; returns the number. An agent that has a dock in `previous` and command
 // other than Approach begins a new leg (membership.h, begin_leg).
 // In three passes over the agents: who has a dock, with which socket, shape and owner, and who is
@@ -83,7 +93,9 @@ void resolve_sockets(const Snapshot& snapshot, std::span<const std::uint32_t> or
 //     Leaving -> Inside   wanted, not stepped back, depth >= 1 m, side at most half of what the
 //                         funnel allows, angle_error <= entry_angle; until then OffApproach. The
 //                         clock starts again.
-//   AxisInward and SpinTooFast do not send away one that is inside: the socket did not move.
+//   AxisInward, StagingTooClose and what SpinTooFast says about the staging point count outside
+//   only: the socket did not move, and nobody inside goes back to the staging point. An owner that
+//   spins up beyond turn_share does send away who is inside: he cannot keep turned.
 //   and the bias, if the last tick's plan was an Approach plan and one tick has passed: with
 //   seen = (v - AgentMemory::planned_velocity) / dt - (V - V at the last tick) / dt,
 //   bias += 0.1 (seen - bias), shortened to `uncertainty`.
@@ -166,7 +178,8 @@ GiveWay make_room(const World& world, std::uint32_t agent);
 //      has been on station turn_best is 0 and nothing sets the clock back, so flickering between
 //      Transit and Staged does not. After turn_time without progress it steps back if anybody
 //      else at that owner is in a corridor or is guided with no reason or OwnerManoeuvring; after
-//      3 turn_time if it is alone and not on station. Reason: that of the last tick, else Stalled.
+//      3 turn_time if it is alone and not on station. Reason: if it was on station what kept it
+//      out at the last tick, else Stalled.
 //   2. front is given to a guided agent outside, with no reason or OwnerManoeuvring, that has not
 //      stepped back within turn_time, if nobody who shares its corridor is in it, is front, or is
 //      eligible in the same way and before it: front_since = turn_tick = tick, turn_best = its
@@ -186,32 +199,37 @@ void grant_corridors(const World& world);
 //                              V; rank = agents waiting at the same owner that are before it,
 //                              berth = 2 r_max + min_surface_gap + 2 tracking_tolerance +
 //                              comfort_margin, r_max the largest radius of those that wait there,
-//                              so that spheres of unequal agents do not cross. The direction is
+//                              so that spheres of unequal agents do not cross. An agent that is
+//                              not guided takes no berth. The direction is
 //                              taken once, when it begins to wait: from the centre to where it is
 //                              (the axis, if it is within 1 m of the centre).
-// If |station| changed: DockMemory::station and begin_leg(). SocketMissing outside: status
-// MissingTarget. An agent outside with command Withdraw, no group and a socket whose owner is
-// there: no goal, rest_velocity V.
+// If |station| changed by more than 1 cm: DockMemory::station and begin_leg(). SocketMissing
+// outside: status MissingTarget. An agent without a dock, with command Withdraw, no group, no
+// destination and a socket whose owner is there: no goal, rest_velocity V.
 void dock_targets(const World& world, std::span<AgentView> agents);
 
 // After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance;
 // capture_since = the first tick of it; ready = capturing for capture.hold_time (1e-9 s allowed).
+// After a gap in the ticks longer than an order is good for the time starts anew: nobody looked.
 void finish_docks(const World& world);
 
 // On an order of an agent with a dock, whatever its kind: socket, has_orientation,
 // angular_velocity = w, orientation = R Q advanced by the latency; the control point 0 unless it
-// is Approach. Outside the corridor phase Staging, or Align when Staged. DockView::reason, if
-// there is one and the order's status is no worse than Waiting: reason, with status MissingTarget
-// for SocketMissing, Valid for Aligning and Withdrawing, else Waiting; with SocketTaken,
-// CorridorTaken or OwnerCrowded, limiting_kind and limiting_id = DockView::blocker. Without one an
-// Approach order has reason None.
+// is Approach; no attitude for SocketMissing outside. While the order's status is no worse than
+// Waiting: outside the corridor phase Staging, or Align when Staged; and DockView::reason, if there
+// is one, as the reason, with status MissingTarget for SocketMissing, Valid for Aligning and
+// Withdrawing, else Waiting; with SocketTaken, CorridorTaken or OwnerCrowded, limiting_kind and
+// limiting_id = DockView::blocker. Without one an Approach order is Valid with reason None. A
+// conflict, a stall that needs help or a lost authority keeps release A's words.
 void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
                 Guidance& order);
 
 // Which entries of `memory` go into the next tick; closes the gaps and returns how many. One that
-// is Leaving with a plan whose retreat_time is 0 is outside for good (retreat.h, the plain plan):
-// dropped, or with command Approach a blank one in Transit for docking.socket that keeps
-// stepped_back, with front_since = tick. So is one in a corridor whose agent is NOT GUIDED, once it
+// is Leaving with a plan that is outside from beginning to end (retreat_time 0 and an infinite
+// margin, retreat.h; a `keep` whose retreat has just run out has retreat_time 0 too and may still be
+// inside) is outside for good: dropped, or with command Approach a blank one in Transit for
+// docking.socket that keeps stepped_back, with front_since = waiting_since = tick. So is one in a
+// corridor whose agent is NOT GUIDED, once it
 // is outside S and not on its way back: |d| >= S and, with u its velocity relative to V, d . u >=
 // 0 or the nearest point of the line d + u t at least S from the centre. An unguided body that
 // stays inside S keeps the corridor, and whoever waits names it (DockView::blocker): to tow it out

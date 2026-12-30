@@ -58,11 +58,17 @@ std::uint64_t ticks_past_delay(Tick tick, Tick since, std::uint32_t elapsed, dou
     return qualifying < elapsed ? qualifying : elapsed;
 }
 
+// A Hold plan has no scheduled acceleration: the pilot closes its own position loop there. Nor
+// does what a body achieves under an Approach order say anything about its authority: the pilot
+// follows the socket, and what pushes the body is learnt as the bias of the docking.
+bool closes_its_own_loop(OrderKind order) {
+    return order == OrderKind::Hold || order == OrderKind::Approach;
+}
+
 // The acceleration the committed plan asked for over the period that has just ended, if it
-// was a scheduled one. A Hold plan has no scheduled acceleration: the pilot closes its own
-// position loop there.
+// was a scheduled one.
 bool last_ordered(const AgentMemory& memory, Tick tick, Vec3& ordered) {
-    if (!memory.has_plan || memory.order == OrderKind::Hold || tick <= memory.plan_tick) {
+    if (!memory.has_plan || closes_its_own_loop(memory.order) || tick <= memory.plan_tick) {
         return false;
     }
     const std::uint64_t period = tick - 1 - memory.plan_tick;
@@ -88,9 +94,10 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
 
     // Realised against planned position. Only a plan issued exactly one tick ago predicts
     // this instant. A Hold plan is excluded: its planned position is the slot itself, and
-    // the pilot is allowed the hold allowance around it, which is larger than this test.
+    // the pilot is allowed the hold allowance around it, which is larger than this test. So is an
+    // Approach plan.
     double tracking_error = 0;
-    if (memory.has_plan && memory.order != OrderKind::Hold && memory.plan_tick + 1 == tick) {
+    if (memory.has_plan && !closes_its_own_loop(memory.order) && memory.plan_tick + 1 == tick) {
         tracking_error = length(agent.position - memory.planned_position);
     }
     memory.tracking_error = tracking_error;

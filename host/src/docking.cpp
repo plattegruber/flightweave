@@ -983,48 +983,4 @@ Assignment ask_assign(DockingSim& sim, const flightweave::MatchPolicy& policy,
     return a;
 }
 
-// --- What this build can do ------------------------------------------------------------------------
-
-namespace {
-
-// The least there can be: a body, a socket on it, a drone far away that is told to go there.
-DockingScene probe() {
-    DockingScene s;
-    s.name = "probe";
-    s.duration = 0.1;
-    VesselSpec v;
-    v.id = 1;
-    v.radius = 5;
-    s.vessels.push_back(v);
-    DroneSpec d;
-    d.agent.id = 1;
-    d.agent.position = {60, 0, 0};
-    d.agent.proxy.radius = 2;
-    d.agent.ability.max_speed = 10;
-    d.agent.ability.max_acceleration = d.agent.ability.max_braking = 2;
-    d.agent.ability.turn_rate = d.agent.ability.turn_acceleration = 0.3;
-    d.agent.docking = {.socket = 1, .command = DockingCommand::Approach, .seeking = true};
-    s.drones.push_back(d);
-    Socket k;
-    k.id = 1;
-    k.owner = 1;
-    k.position = {5, 0, 0};
-    s.sockets.push_back(k);
-    return s;
-}
-
-}  // namespace
-
-bool step_takes_sockets() {
-    const DockingScene scene = probe();
-    return fly_docking(scene).problem != flightweave::Problem::NotImplemented;
-}
-
-bool assign_answers() {
-    const DockingScene scene = probe();
-    CoreCoordinator core(scene.config, docking_limits(scene));
-    DockingSim sim(scene, &core);
-    return ask_assign(sim).result.status != flightweave::AssignStatus::NotImplemented;
-}
-
 }  // namespace fwhost

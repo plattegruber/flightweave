@@ -1,5 +1,4 @@
-// The interface of release B: what of it is real already (the order's timeline, validation, sizes)
-// and that the rest says it is not there. The cases tagged [stub] go with FLIGHTWEAVE_STUB.
+// The interface of release B: the order's timeline, validation, sizes.
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -114,32 +113,7 @@ std::vector<ProblemReport> problems(const Validation& v) {
 
 }  // namespace
 
-TEST_CASE("docking: step refuses a snapshot with sockets and names the lowest", "[docking][stub]") {
-    Scene scene;
-    REQUIRE(scene.run().committed);
-    scene.sockets = {seat(8), seat(5)};
-    const Result result = scene.run();
-    CHECK_FALSE(result.committed);
-    CHECK(result.status == TickStatus::InvalidInput);
-    CHECK(result.problem == Problem::NotImplemented);
-    CHECK(result.offending_kind == Entity::Socket);
-    CHECK(result.offending_id == 5);
-}
-
-TEST_CASE("docking: step refuses an agent that has a command or a socket", "[docking][stub]") {
-    const auto refused = [](auto&& change) {
-        Scene scene;
-        change(scene);
-        const Result result = scene.run();
-        return !result.committed && result.problem == Problem::NotImplemented &&
-               result.offending_kind == Entity::Agent && result.offending_id == 2;
-    };
-    CHECK(refused([](Scene& s) { s.agents[1].docking.command = DockingCommand::Approach; }));
-    CHECK(refused([](Scene& s) { s.agents[1].docking.socket = 4; }));
-    CHECK(refused([](Scene& s) {
-        for (Agent& agent : s.agents) agent.docking.command = DockingCommand::Withdraw;
-    }));
-    // What is for assign() alone does not concern step().
+TEST_CASE("docking: what is for assign() alone does not concern step()", "[docking]") {
     Scene scene;
     REQUIRE(scene.run().committed);
     const std::vector<Guidance> before = scene.orders;
@@ -271,8 +245,7 @@ TEST_CASE("docking: ids of sockets and double locks are reported in order", "[do
     d::check_snapshot(scene.snapshot(), scene.config, *scene.previous, &scene.workspace, 2, a, g, c,
                       all, d::Thoroughness::Exact, s);
     CHECK(problems(all) ==
-          std::vector<ProblemReport>{{Problem::NotImplemented, Entity::Socket, 5},
-                                     {Problem::DuplicateId, Entity::Socket, 8},
+          std::vector<ProblemReport>{{Problem::DuplicateId, Entity::Socket, 8},
                                      {Problem::SocketLockedTwice, Entity::Socket, 5}});
 }
 

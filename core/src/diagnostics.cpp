@@ -8,6 +8,8 @@
 
 #include <cstddef>
 
+#include "canonical.h"
+#include "dock.h"
 #include "planning_limits.h"
 
 namespace flightweave::detail {
@@ -34,6 +36,41 @@ bool same_sides(const AgentMemory& a, const AgentMemory& b) {
         }
     }
     return true;
+}
+
+// Release B: is there a guided agent that is ready to be latched in this socket?
+bool has_ready_agent(std::span<const Guidance> orders, Id socket) {
+    for (const Guidance& order : orders) {
+        if (order.phase == Phase::ReadyToLatch && order.socket == socket) return true;
+    }
+    return false;
+}
+
+// Is a member of this group committed to a socket of `owner`, or locked in one?
+bool has_member_at(const World& world, Id group, Id owner) {
+    for (const AgentView& agent : world.agents) {
+        const Docking& say = agent.in->docking;
+        if (agent.in->group != group || say.socket == no_id) continue;
+        if (agent.in->state != FlightState::Excluded && say.command != DockingCommand::Approach) {
+            continue;
+        }
+        const std::uint32_t socket = find_socket(world.sockets, say.socket);
+        if (socket != npos && world.sockets[socket].in->owner == owner) return true;
+    }
+    return false;
+}
+
+// The required sockets nobody is in or ready for, at the owners this group has to do with.
+std::uint32_t required_missing(const World& world, std::span<const Guidance> orders, Id group) {
+    std::uint32_t missing = 0;
+    for (const SocketView& socket : world.sockets) {
+        if (socket.in->required && socket.locked == npos &&
+            !has_ready_agent(orders, socket.in->id) &&
+            has_member_at(world, group, socket.in->owner)) {
+            ++missing;
+        }
+    }
+    return missing;
 }
 
 }  // namespace
@@ -66,11 +103,25 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
         double spread = 0;
         bool have_waypoint = false;
         std::uint32_t waypoint = 0;
+        std::uint32_t locked = 0;
 
         for (std::size_t i = 0; i < agent_count; ++i) {
             const AgentView& agent = world.agents[i];
-            if (agent.group != g) continue;
+            // One with a dock flies for its socket and not for its slot (dock.h, dock_targets),
+            // but it is a member still.
+            const bool docking = agent.dock != npos;
+            if (docking ? agent.in->group != report.id || report.id == no_id : agent.group != g) {
+                continue;
+            }
             ++report.members;
+            if (agent.in != nullptr) {
+                const Docking& say = agent.in->docking;
+                if (say.seeking && say.socket == no_id) ++report.unmatched;
+                if (agent.in->state == FlightState::Excluded && say.socket != no_id) {
+                    ++locked;
+                    if (say.command != DockingCommand::Withdraw) ++report.arrived;
+                }
+            }
 
             // Spread is about the centroid resolve computed, which is over the members that
             // are bodies; an Excluded member has no geometry of its own.
@@ -86,7 +137,10 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
             const AgentMemory* memory = i < world.memory.size() ? &world.memory[i] : nullptr;
             const Preference* preference = i < preferences.size() ? &preferences[i] : nullptr;
 
-            if (memory != nullptr && memory->arrived) ++report.arrived;
+            // Release B: in the corridor or on the way to it nobody has arrived, but who is ready.
+            const bool arrived = docking ? order.phase == Phase::ReadyToLatch
+                                         : memory != nullptr && memory->arrived;
+            if (arrived) ++report.arrived;
             if (order.status == Status::Waiting) ++report.waiting;
             if (order.status == Status::Blocked) ++report.blocked;
             if (order.status == Status::UnavoidableConflict) ++report.conflicts;
@@ -98,7 +152,6 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
             // A member that has arrived asks for no new route, whatever its preference says
             // about where it stands. A goal inside a detour radius that can be held counts
             // only once the member has stalled short of it.
-            const bool arrived = memory != nullptr && memory->arrived;
             const bool route_flag =
                     preference != nullptr && !arrived &&
                     (preference->route_blocked || preference->goal_inside_keep_out ||
@@ -135,7 +188,11 @@ void fill_group_reports(const World& world, std::span<const Preference> preferen
             }
         }
 
-        report.ready = report.guided > 0 && report.arrived == report.guided;
+        if (!world.sockets.empty()) {
+            report.required_missing = required_missing(world, orders, report.id);
+        }
+        report.ready = report.guided + locked > 0 && report.arrived == report.guided + locked &&
+                       report.unmatched == 0 && report.required_missing == 0;
         report.corridor_blocked = any_blocked;
         report.spread = spread;
         report.waypoint_index = have_waypoint ? waypoint : 0;
@@ -338,6 +395,26 @@ AgentDebug make_debug(const World& world, std::uint32_t agent, const Preference&
     if (previous.group != memory.group) bits |= changed::group;
     if (!(previous.rest_velocity == memory.rest_velocity)) bits |= changed::rest_velocity;
     debug.changed = bits;
+
+    // --- Release B: the shoe against the socket.
+    if (agent < world.agents.size() && world.agents[agent].dock != npos) {
+        const std::uint32_t index = world.agents[agent].dock;
+        const DockView& dock = world.docks[index];
+        const DockMemory& docking = world.dock_memory[index];
+        debug.socket = docking.socket;
+        if (in_corridor(docking) || dock.reason != Reason::SocketMissing) {
+            debug.depth = dock.shoe.depth;
+            debug.side = dock.shoe.side;
+            debug.closing = dock.shoe.closing;
+            debug.speed_error = dock.shoe.speed_error;
+            debug.angle_error = dock.shoe.angle_error;
+            debug.rate_error = dock.shoe.rate_error;
+        }
+        if (in_corridor(docking)) {
+            debug.retreat_margin = dock.retreat_margin;
+            debug.retreat_time = docking.retreat_time;
+        }
+    }
     return debug;
 }
 

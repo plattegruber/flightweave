@@ -49,6 +49,8 @@ Guidance no_control_order(const AgentView& agent, Tick tick);
 //             limiter there, for a stalled agent what its preferred manoeuvre ran into (a
 //             failed check or a body inside the comfort gap), else the preference's route
 //             blocker or the obstacle being routed round
+//   docking   an agent with a dock: approach_order() (approach.h) if it is in the corridor, then
+//             dock_order() (dock.h). One that makes room beside a docking: Waiting, MakingRoom
 Guidance make_order(const World& world, std::uint32_t agent, const Preference& preference,
                     const Decision& decision, const AgentMemory& memory, bool derated);
 

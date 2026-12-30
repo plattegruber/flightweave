@@ -171,8 +171,7 @@ struct DroneOutcome {
 
 struct DockingResult {
     std::string scene;
-    // The coordinator committed nothing at all: the flight never began. `problem` says why; with
-    // a core that has no sockets yet it is Problem::NotImplemented.
+    // The coordinator committed nothing at all: the flight never began. `problem` says why.
     bool refused = false;
     flightweave::Problem problem = flightweave::Problem::None;
     double time = 0;  // s, flown
@@ -395,12 +394,6 @@ struct Assignment {
 // The memory is the core's; a coordinator without one counts as fresh.
 Assignment ask_assign(DockingSim& sim, const flightweave::MatchPolicy& policy = {},
                       std::uint64_t shuffle = 0);
-
-// --- What this build of the library can do -------------------------------------------------------
-
-// Does step() take a snapshot with sockets, does assign() answer? False while they are stubs.
-bool step_takes_sockets();
-bool assign_answers();
 
 // --- A stand-in --------------------------------------------------------------------------------
 
