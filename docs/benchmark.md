@@ -2,61 +2,35 @@
 
 [Design](design.md) · [Acceptance](brief/Acceptance.md) ("Evidence to deliver", last bullet)
 
-This is a baseline, not a release gate. Nothing in the core was optimised for it.
+This is a measurement, not a release gate. Every figure in milliseconds was taken on the core
+after the speed-up that does not change any result ([below](#the-speed-up)); the "before"
+figures are the core just before it (`3e87d9a`), flying the same flights.
 
-**Result in one paragraph.** The provisional target (p95 of 2 ms or less for 84 agents at
-20 Hz on one core) is **missed**: 4.6 ms p95 for 84 agents that hardly interact, 15.4 ms
-p95 for 84 agents crossing through one another (GCC; Clang 3.2 ms and 12.5 ms). Every tick
-of both 84-agent runs is above 2 ms. 30 agents are inside the target when sparse (0.59 ms
-p95) and outside it when crowded (2.8 ms). 256 agents cost 33 ms to 52 ms median and 44 ms
-to 79 ms p95 with GCC; in the crowded 256 case the median tick, 52 ms, is itself longer than
-the 50 ms coordination period (Clang: 45 ms).
-`step()` made no heap allocation on any tick of any run. The cost is almost entirely
-pairwise sweeps against bodies that are too far away to matter, which is cheap to fix
-without a spatial index (see [Reading](#reading)). The crowded 256-agent scene also exposed
-a **liveness failure**: eleven agents never reached their berths (no clearance violation);
-the smallest reproduction found was the same scene with 86 agents. All 86 and all 256 arrive
-now, and at eight small shifts of the scene every agent arrives in 38 of 40 flights at 86 to
-256 agents where it was 4 of 40; what still strands asks for help and can be helped (see
-[Failure](#failure-found-agents-stranded-inside-their-own-formation)).
+**Result in one paragraph.** The provisional target is a p95 of 2 ms or less for 84 agents at
+20 Hz on one core. It is **met when the agents hardly interact** (0.70 ms p95 with GCC, 0.76 ms
+with Clang; it was 4.2 ms and 3.2 ms) and **missed when 84 agents cross through one another**
+(4.6 ms and 4.2 ms; it was 15.4 ms and 12.5 ms). In that flight 18 % of the ticks are above 2 ms,
+all of them in and around the crossing; the median tick is 0.84 ms. 30 agents are inside the
+target in both scenes. 256 agents cost 4.2 ms to 6.9 ms median and 4.5 ms to 21.7 ms p95 with GCC,
+so every tick of both 256-agent runs now fits the 50 ms coordination period (the largest single
+sample was 33.5 ms, with Clang 35.2 ms). `step()` made no heap allocation on any tick of any run.
+No decision changed: 35 flights are pinned by hash. What is left of the crowded 84-agent miss is the
+real work of the crossing, and nothing that leaves the results alone was found that would remove
+it ([What is left](#what-is-left)).
 
-**After the changes that answer it** (design record 4.3 "Round taken berths", 4.9
-"Stand-off"). The outcome table under [Results](#results) and the first part of
-[Failure](#failure-found-agents-stranded-inside-their-own-formation) were measured on the
-present code with GCC, and the flights `ctest` flies also with Clang. The Memory and core
-total columns are the present sizes. The timing and RSS tables, the profile and every figure
-in milliseconds on this page were **not** measured again and describe the core before the
-change: the sparse flights and crowded 30 are the same flights, figure for figure; crowded
-84 and crowded 256 are different flights now (1191 and 1496 coordination ticks, 1057 and
-3600 in the timing tables), and the route adds work of its own to the ticks of agents whose
-line to their berth is closed. What that costs is not known until the tables are measured
-again.
+**What on this page was measured when.** All timing, memory and outcome tables, the profile, the
+split of crowded 84 and the experiment with compiler flags: on the present core, with nothing else
+running on the machine. Not repeated: the agent counts under
+[Failure](#failure-found-agents-stranded-inside-their-own-formation). They are outcomes, not times,
+and the speed-up changes none.
 
-**What on this page was measured when.** The tables under [Results](#results), the outcome
-of every flight, the reproduction block, the isolated-flight floor and the agent counts under
-[Failure](#failure-found-agents-stranded-inside-their-own-formation) were measured on the
-code as it is now, after the review fixes, with nothing else running on the machine. Two
-things were not repeated and say so where they stand: the `gprof` profile and the link-time
-optimisation experiment, both from an earlier core, and the split of crowded-84 into ticks
-inside and outside the crossing.
-
-**Against the previous measurement** (the first merged core; median / p95 in ms, GCC then
-Clang). sparse 30: 0.431 / 0.532 and 0.363 / 0.432; sparse 84: 3.120 / 3.904 and
-2.616 / 3.141; sparse 256: 28.319 / 36.528 and 23.262 / 28.152; crowded 30: 0.545 / 2.620
-and 0.447 / 2.234; crowded 84: 5.055 / 14.642 and 4.103 / 12.158; crowded 256:
-46.559 / 76.303 and 42.000 / 62.367. With Clang the present core is 1 % to 3 % slower on the
-median in the five cases that fly the same or nearly the same flight. With GCC it is 6 % to
-15 % slower on the median and 5 % to 21 % on the p95, on the same number of pair checks in
-the three sparse cases and crowded 30. So GCC now spends more per sweep than it did and
-Clang does not; which of the changes to the sweep and to the candidates did that was **not
-looked for**. Outcomes that moved since then: crowded 84 arrives in 52.83 s with 0.20
-agent-seconds of waiting (53.30 s and 5.45 before); crowded 256 strands 11 agents where it
-stranded 6, and 3 on an intermediate core. That last step was traced to one commit: with the
-core of the commit before "candidates: limit the speed first and shorten to the attainable
-acceleration second" 253 of 256 arrive, with that commit 245, and 86 of 88 become 85 of 88.
-The change corrects which accelerations a candidate may use at the speed cap; nothing in it
-is about berths. Who strands in this scene depends on who is delayed in the crossing, and a
-small change in the candidates moves that.
+**An earlier change of outcome.** Between the first merged core and the one after the review
+fixes, crowded 256 went from 6 stranded agents to 11. That was traced to one commit, "candidates:
+limit the speed first and shorten to the attainable acceleration second", which corrects which
+accelerations a candidate may use at the speed cap; nothing in it is about berths. Who strands in
+that scene depends on who is delayed in the crossing, and a small change in the candidates moves
+that. All agents of all six cases arrive now (design record 4.3 "Round taken berths", 4.9
+"Stand-off").
 
 ## What is measured
 
@@ -119,7 +93,7 @@ reach the origin at the same time in the same two layers. Four obstacle spheres 
 
 How crowded "crowded" is, measured: at the worst tick 93 % (30), 99 % (84) and 87 % (256)
 of the agents have an order that names a limiting body, and more than half of them do for
-about 20 s of each flight (386, 401 and 438 ticks). In the sparse scenes no order ever
+about 20 s of each flight (386, 404 and 424 ticks). In the sparse scenes no order ever
 names one.
 
 ## Machine and build
@@ -156,8 +130,8 @@ Commands, from the repository root:
 
 Other options: `--agents N[,N...]`, `--case sparse|crowded|all`, `--csv PREFIX` (per-tick
 samples), `--trace PREFIX` (the judged run as a host trace for `tools/plot_trace.py`),
-`--verbose`, `--help`. The whole default run takes about five minutes per repeat with GCC,
-most of it the crowded 256 case.
+`--verbose`, `--help`. The whole default run takes
+about a minute and a half.
 
 ## Results
 
@@ -168,38 +142,44 @@ sample of all three repeats.
 
 | case | agents | ticks | median | p95 | p99 | max | mean | largest sample | allocations in step() | pair checks / tick mean (max) | candidates / tick mean (max) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| sparse | 30 | 1079 | 0.459 | 0.588 | 0.751 | 0.886 | 0.480 | 1.354 | 0 | 1829 (4350) | 31 (60) |
-| sparse | 84 | 1081 | 3.381 | 4.673 | 5.563 | 5.711 | 3.592 | 8.863 | 0 | 14682 (34860) | 87 (168) |
-| sparse | 256 | 1082 | 32.631 | 44.042 | 50.759 | 52.536 | 33.499 | 75.881 | 0 | 137434 (326400) | 265 (512) |
-| crowded | 30 | 966 | 0.581 | 2.764 | 3.189 | 3.287 | 0.943 | 4.632 | 0 | 4288 (16140) | 107 (533) |
-| crowded | 84 | 1057 | 5.391 | 15.447 | 16.501 | 17.317 | 6.386 | 24.070 | 0 | 30367 (86203) | 352 (1642) |
-| crowded | 256 | 3600 | 52.328 | 79.133 | 91.492 | 97.766 | 54.824 | 143.858 | 0 | 338293 (492484) | 933 (3795) |
+| sparse | 30 | 1079 | 0.131 | 0.154 | 0.160 | 0.174 | 0.131 | 0.251 | 0 | 0 (0) | 31 (60) |
+| sparse | 84 | 1081 | 0.642 | 0.702 | 0.769 | 0.785 | 0.633 | 1.115 | 0 | 0 (0) | 87 (168) |
+| sparse | 256 | 1082 | 4.206 | 4.489 | 5.851 | 5.964 | 4.223 | 9.642 | 0 | 0 (0) | 265 (512) |
+| crowded | 30 | 966 | 0.165 | 1.139 | 1.343 | 1.429 | 0.316 | 1.431 | 0 | 245 (2424) | 107 (533) |
+| crowded | 84 | 1191 | 0.838 | 4.624 | 5.086 | 5.268 | 1.374 | 7.463 | 0 | 659 (5694) | 312 (1648) |
+| crowded | 256 | 1496 | 6.929 | 21.718 | 23.030 | 23.338 | 9.756 | 33.533 | 0 | 3002 (17714) | 1108 (3952) |
 
-The 30- and 84-agent cases again, alone (`--agents 30,84 --repeat 3`), straight after the
-two full runs. The medians repeat to within 3 %, the p95 to within 4 %. A single-repeat
-`--lean` run afterwards gave 3.331 ms median and 4.200 ms p95 for sparse 84; its p95 is the
-least settled figure on this page (4.2 ms to 4.7 ms).
-
-| case | agents | ticks | median | p95 | p99 | max | mean | largest sample |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| sparse | 30 | 1079 | 0.449 | 0.566 | 0.744 | 0.759 | 0.475 | 0.775 |
-| sparse | 84 | 1081 | 3.371 | 4.551 | 5.684 | 6.177 | 3.566 | 8.822 |
-| crowded | 30 | 966 | 0.586 | 2.787 | 3.246 | 3.331 | 0.958 | 4.352 |
-| crowded | 84 | 1057 | 5.444 | 15.926 | 17.192 | 18.405 | 6.494 | 28.243 |
-
-**Clang 18.1.3** (same ticks, same work counters, same final state hashes as GCC in all
-six cases)
+**Clang 18.1.3** (same ticks, same work counters, same final state hashes as GCC in all six
+cases)
 
 | case | agents | ticks | median | p95 | p99 | max | mean | largest sample | allocations in step() |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| sparse | 30 | 1079 | 0.367 | 0.435 | 0.638 | 0.649 | 0.382 | 0.671 | 0 |
-| sparse | 84 | 1081 | 2.663 | 3.215 | 4.744 | 4.840 | 2.770 | 6.985 | 0 |
-| sparse | 256 | 1082 | 23.798 | 28.993 | 42.730 | 43.229 | 24.470 | 49.927 | 0 |
-| crowded | 30 | 966 | 0.456 | 2.309 | 2.664 | 2.751 | 0.784 | 3.412 | 0 |
-| crowded | 84 | 1057 | 4.158 | 12.492 | 13.301 | 13.574 | 5.151 | 19.937 | 0 |
-| crowded | 256 | 3600 | 45.099 | 64.866 | 73.228 | 75.935 | 46.179 | 127.705 | 0 |
+| sparse | 30 | 1079 | 0.132 | 0.185 | 0.193 | 0.202 | 0.136 | 0.358 | 0 |
+| sparse | 84 | 1081 | 0.625 | 0.762 | 0.784 | 0.804 | 0.629 | 1.087 | 0 |
+| sparse | 256 | 1082 | 4.156 | 4.550 | 5.287 | 5.444 | 4.181 | 7.577 | 0 |
+| crowded | 30 | 966 | 0.166 | 1.060 | 1.237 | 1.330 | 0.308 | 2.220 | 0 |
+| crowded | 84 | 1191 | 0.813 | 4.216 | 4.465 | 4.627 | 1.295 | 5.942 | 0 |
+| crowded | 256 | 1496 | 7.178 | 21.347 | 23.302 | 26.797 | 10.119 | 35.230 | 0 |
 
-Clang is 14 % to 27 % faster than GCC on the median and 16 % to 34 % on the p95.
+The 84-agent cases again, `--lean`, straight after the two full runs: GCC 0.639 ms median and
+0.699 ms p95 sparse, 0.816 ms and 4.594 ms crowded; Clang 0.629 ms and 0.763 ms, 0.814 ms and
+4.201 ms. Between builds and runs of one day the crowded p95 moved by about 2 %; one Clang run in
+several gave a sparse p95 of 0.90 ms.
+
+A "pair check" is a pair of paths that was *swept*. Most pairs are shown clear without a sweep and
+are not counted since the speed-up, which is why the sparse scenes have none.
+
+**Before the speed-up**, the same flights (median / p95 / p99 / max; sparse and crowded 256 with
+`--lean`):
+
+| case | agents | GCC | Clang | pair checks / tick mean (max) |
+|---|---:|---|---|---:|
+| sparse | 30 | 0.460 / 0.572 / 0.745 / 0.760 | 0.381 / 0.440 / 0.640 / 0.656 | 1829 (4350) |
+| sparse | 84 | 3.385 / 4.212 / 5.584 / 5.722 | 2.741 / 3.235 / 4.756 / 4.863 | 14682 (34860) |
+| sparse | 256 | 30.202 / 38.659 / 50.251 / 51.364 | 24.250 / 29.458 / 43.469 / 44.249 | 137434 (326400) |
+| crowded | 30 | 0.590 / 2.773 / 3.211 / 3.309 | 0.460 / 2.307 / 2.649 / 2.747 | 4288 (16140) |
+| crowded | 84 | 4.693 / 15.385 / 16.203 / 16.864 | 3.608 / 12.508 / 13.263 / 13.735 | 29984 (85529) |
+| crowded | 256 | 50.868 / 94.069 / 96.789 / 99.485 | 42.548 / 76.629 / 78.476 / 81.569 | 295986 (503121) |
 
 **Allocations.** `operator new` was called 0 times inside `step()`, on the first tick and
 on every later tick of every repeat, in all cases and with both compilers. (The host
@@ -209,12 +189,12 @@ around it allocates: 7,763 to 28,844 calls per recorded run.)
 
 | case | agents | Workspace | Memory (each of 2) | orders | core total | peak RSS, host recording the flight | peak RSS, `--lean` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| sparse | 30 | 97,024 | 261,168 | 11,280 | 630,640 | 32,548 | 4,920 |
-| sparse | 84 | 262,912 | 261,168 | 31,584 | 816,832 | 81,436 | 5,300 |
-| sparse | 256 | 791,296 | 261,168 | 96,256 | 1,409,888 | 236,440 | 6,128 |
-| crowded | 30 | 98,560 | 261,168 | 11,280 | 632,176 | 29,972 | 5,544 |
-| crowded | 84 | 264,448 | 261,168 | 31,584 | 818,368 | 79,892 | 5,572 |
-| crowded | 256 | 792,832 | 261,168 | 96,256 | 1,411,424 | 772,200 | 6,564 |
+| sparse | 30 | 97,024 | 261,168 | 11,280 | 630,640 | 32,536 | 5,020 |
+| sparse | 84 | 262,912 | 261,168 | 31,584 | 816,832 | 81,524 | 5,408 |
+| sparse | 256 | 791,296 | 261,168 | 96,256 | 1,409,888 | 236,528 | 6,192 |
+| crowded | 30 | 98,560 | 261,168 | 11,280 | 632,176 | 30,056 | 5,152 |
+| crowded | 84 | 264,448 | 261,168 | 31,584 | 818,368 | 89,400 | 5,496 |
+| crowded | 256 | 792,832 | 261,168 | 96,256 | 1,411,424 | 324,720 | 6,408 |
 
 The core's own footprint is fixed by the capacities: 0.6 MB to 1.4 MB. `Memory` does not
 shrink with the agent count (it is sized for `FLIGHTWEAVE_MAX_AGENTS`). The large RSS
@@ -238,104 +218,98 @@ rejected. Peak speed at most 13.3 m/s and peak acceleration 1.8 m/s² in every c
 
 ## Reading
 
-**The target.** Against "p95 ≤ 2 ms for 84 agents": sparse 4.673 ms (GCC) / 3.215 ms
-(Clang), crowded 15.447 ms / 12.492 ms. Not one tick of either 84-agent run is under 2 ms
-with GCC (the first tick, with an empty Memory, is the cheapest at 2.2 ms). The design
-record's risk 2 anticipated the crowded miss; the sparse miss is the more telling one,
-because nothing is happening in that scene.
+**The target.** Against "p95 ≤ 2 ms for 84 agents": sparse 0.702 ms (GCC) / 0.762 ms (Clang), met
+with every tick under 0.81 ms. Crowded 4.624 ms / 4.216 ms, **missed by a factor of 2.3 and
+2.1**. The 404 ticks in which more than half the agents are limited have a median of 2.2 ms and a
+maximum of 5.3 ms (GCC); the other 787 ticks have a median of 0.83 ms. 213 of the 1191 ticks are
+above 2 ms (Clang: 204). The p95 lands inside the crossing because the crossing lasts about 20 s of
+a 60 s flight.
 
-**Cost follows pair checks, and pair checks follow n², not contention.** Total step time
-divided by total pair checks is 162 ns to 262 ns in every case (GCC), and the sparse scene
-spends 14,682 pair checks per tick at 84 agents: 175 per agent, 2.1 for each of the 83
-other bodies, although no agent has anything but its own five flight mates within 46 m and
-no order ever names a limiter. At 256 it is 537 per agent, again 2.1 per body. The
-selection lists every other body for every agent and then sweeps each of them about twice
-per tick (contingency and intent), either as the "cull" sweeps or as the first candidate's
-own checks; the culls are themselves full sweeps. From 30 to 84 to 256 agents the sparse
-median grows 7.4× and then 9.7×; n² predicts 7.8× and 9.3×.
+**Cost still grows with n² in the open, from a much lower floor.** From 30 to 84 to 256 agents the
+sparse median grows 4.9 times and then 6.6 times; before it was 7.4 and 8.9. At 256 agents it is
+4.2 ms for 65,280 ordered pairs, 64 ns a pair for everything: listing the body, its gaps, look-ahead
+and passing side, and the two tests that show it clear.
 
-What the same flights cost when nobody else is in the snapshot, measured with
-`--agents 6,12 --case sparse` (GCC): one flight of six 0.026 ms median, 0.031 ms p95; two
-flights 0.083 ms and 0.098 ms. Fourteen separate flights of six would therefore cost about
-14 × 0.026 = 0.36 ms where sparse-84 costs 3.38 ms, and forty-three about 1.1 ms where
-sparse-256 costs 32.6 ms. Almost nine tenths of the sparse 84 time, and more than nineteen
-twentieths at 256, is spent establishing that far bodies are far.
+**Crowding adds candidates on top.** The worst crowded-84 tick has 1,648 candidates (19.6 per
+agent). Each is tested against the bodies the culls have left; about nine in ten of those tests
+show the pair clear, and the rest are sweeps whose result is used.
 
-**Crowding adds candidates on top.** In the crowded scenes the median outside the crossing
-is the same n² floor (crowded-84, in the previous measurement: 4.9 ms median over the ticks
-in which fewer than half the agents are limited, 7.3 ms median and up to 16.0 ms inside the
-crossing; that split was not made again). The worst tick has up to 1,642 candidates and
-86,203 pair checks (19.5 candidates and 1,026 pair checks per agent), now as then. The p95 lands inside the crossing because the crossing lasts about
-20 s of a 53 s flight.
+**Where the time goes inside `step()`.** `perf` is not available on this machine. The attribution is
+from a sampling profiler (a timer signal every millisecond that records the call stack) on a
+`-O3 -g -fno-omit-frame-pointer` build with GCC. Share of the samples inside `step()`, callees
+included; rows overlap where one function calls another:
 
-**Where the time goes inside `step()`.** `perf` is not available on this machine; the
-attribution is from `gprof` on a `-O3 -pg` build (`--lean`, so the host does little).
-*This profile was taken on the core the benchmark was written for and has not been
-repeated since.* The work counters of the three sparse cases are the same to the last pair
-check on the present core; crowded 84 and crowded 256 fly differently now. The sweep itself
-was changed in between (it no longer refines a growing keep-out by halving), so the shares
-below are a guide to where the time went then, not a measurement of the present code.
-Self time, as a share of the whole process:
-
-| function | sparse 84 | crowded 84 | sparse 256 | crowded 256 |
+| what | sparse 84 | crowded 84 | sparse 256 | crowded 256 |
 |---|---:|---:|---:|---:|
-| `sweep` | 56.0 % | 60.8 % | 67.1 % | 68.8 % |
-| `chord_closest`, `linear_approach`, `radius_range` (called from the sweep, not inlined) | 14.5 % | 14.2 % | 14.4 % | 17.0 % |
-| `list_bodies` and what it calls (`anticipation_time`, `responsibility`, `find_side`) | 10.7 % | 6.6 % | 11.0 % | 6.7 % |
-| everything else in the core (candidates, preference, orders, validation, membership) | 5.6 % | 11.0 % | 4.4 % | 4.9 % |
-| host and hashing outside `step()` | 13.3 % | 7.4 % | 3.1 % | 2.6 % |
+| `select`, all of it | 79 % | 85 % | 82 % | 77 % |
+| tests that a pair is clear without a sweep (`surely_clear_of`) | 26 % | 34 % | 32 % | 36 % |
+| sweeps (`pair_sweep`) | 0 % | 11 % | 0 % | 9 % |
+| listing the bodies (`list_bodies`) | 20 % | 9 % | 28 % | 10 % |
+| `generate_candidates` | 17 % | 9 % | 8 % | 4 % |
+| `preferred_velocity` (flock terms, route, berths) | 12 % | 10 % | 13 % | 18 % |
 
-So 70 % to 86 % of the process, which is 81 % to 88 % of `step()`, is the sweep and its
-three helpers, and in the sparse scenes most of the rest is listing the bodies. Sweep calls per tick in the
-profile equal the pair checks above (31.7 M calls over two repeats of sparse-84 is 14.7 k
-per tick). `gprof` attributes the sweep time to callers by call count: in sparse 84 and
-256 roughly half to `apply_culls` and half to `run_intent` (37.7 % and 33.4 % of the
-process at 84, 43.7 % and 39.1 % at 256); in crowded 256 `apply_culls` and what it calls
-are 62.9 % of the process and `run_intent` 26.1 %. `apply_culls` ran 4.07 M times there
-for 921,600 agent-ticks, 4.4 times per agent per tick: the cull sweeps are redone for
-each of the 3.4 passes (rest velocities) an agent averages. Call-count attribution
-assumes every sweep costs the same, which is only roughly true.
+In the crossing itself the sweeps are 23 % of `step()` and the tests 33 %. Before the speed-up the
+sweeps were 81 % to 88 % of `step()` in every case (`gprof`, on an earlier core).
 
-An experiment that changes no source, made on the earlier core and not repeated: the same
-GCC build with link-time optimisation
-(`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`) gave, for 84 agents, sparse 2.679 ms median /
-3.522 ms p95 and crowded 4.262 ms / 12.894 ms, with the same state hashes: about 10 % and
-12 % off the p95 (14 % and 15 % off the median). The sweep's helpers live in other
-translation units and are called two to four billion times in a crowded 256 run.
+## The speed-up
 
-**Is a spatial index warranted at 256?** Not yet, and not first. The first step is a
-constant-time rejection per pair before any sweep is run (a conservative reach bound, or
-a bounding sphere kept with each published path). That needs no index: at 256 agents it is
-65,280 ordered pairs per tick, a few nanoseconds each. It attacks the 90 %; an index
-attacks what is left. What is left then is `list_bodies`, which today costs 30 ns to 56 ns
-per ordered pair in the profile (sparse 256: 2.83 s self and 1.13 s in what it calls, for
-70.6 M bodies): 0.2 ms to 0.4 ms per tick at 84, which fits the target, and 2 ms to 4 ms
-per tick at 256, plus the pair rejection itself. If 256
-agents are to be held to a low-single-millisecond budget, that residue is what a uniform
-grid over the snapshot would remove, and only then is it worth its determinism and
-capacity questions (cell order, fixed workspace). For the 84-agent target it is not
-needed. None of this is measured on changed code; the candidates and their expected gains
-are estimates from the counts above.
+Six commits, `8de05db` to `6e8c43c`. The first pins the results of 35 flights of the core as it was,
+before anything was changed: a hash each of the state trajectory, of every order and of every
+decision (`tests/state_hashes.cpp`; the acceptance scenes, sparse and crowded at 30, 84 and 256
+agents, and flights with compound proxies, uncertain contacts, routes, moving frames, latency and
+mixed abilities). `ctest -L state_hashes` flies them. After each step all hashes were the same on
+both compilers and the whole suite passed. p95 in ms, as measured at each step:
 
-**Optimisation candidates**, in the order they should be tried (the core was not touched):
+| step | sparse 84, GCC | Clang | crowded 84, GCC | Clang |
+|---|---:|---:|---:|---:|
+| before | 4.21 | 3.24 | 15.39 | 12.51 |
+| a pair that is certainly clear is not swept (`core/src/bounds.h`) | 0.93 | 0.82 | 5.21 | 4.96 |
+| no second sweep for a candidate already beaten | 0.88 | 0.81 | 5.07 | 4.87 |
+| a tighter bound: one chord is enough for most clear pairs | 0.87 | 0.81 | 4.77 | 4.25 |
+| the share of a pair worked out once for bodies alike | 0.77 | 0.77 | 4.68 | 4.26 |
+| `give_way` looks only at the bodies that may be given way to | 0.72 | 0.75 | 4.63 | 4.18 |
 
-1. *Reject far pairs before sweeping* (in `list_bodies` or ahead of `apply_culls`).
-   Expected: sparse-84 from 3.4 ms median toward the measured 0.36 ms floor plus the pair
-   loop, i.e. well under 1 ms, p95 under the target; sparse-256 from 33 ms to a few ms.
-   Crowded p95 is harder to predict: the n² floor (most of the 5.4 ms median at 84)
-   goes, the crossing's candidate work stays; a guess is 15 ms → 4 to 6 ms p95.
-2. *Do the far-field work once per agent per tick, not once per pass.* The culls are
-   repeated for every rest velocity an agent tries. Expected: matters in crowded and
-   stalled scenes only; bounded by the 62.9 % share above at 256, and less after (1).
-3. *Inline the sweep's inner helpers* (headers, or LTO for the library). Measured with LTO:
-   10 % to 12 % of p95 at 84, results bit-identical.
-4. *Cheaper `list_bodies`*: `required_gap`, `responsibility` and `anticipation_time` are
-   recomputed per ordered pair per tick; compute them only for bodies that survive (1).
-   Expected: the 7 % to 11 % share, and it removes the residue that would otherwise call
-   for an index at 256.
-5. *Fewer candidates at the peak.* Up to 19.5 candidates per agent in the worst crowded-84
-   tick. After (1) each costs sweeps against near bodies only. Not quantified.
-6. *A uniform grid*, only if 256 agents need more than (1) to (4) deliver.
+The first step is most of it. Every path is sampled once at 11 common instants. The chord between
+two samples, with a proven bound on how far the path can be off it, shows for most pairs that the
+sweep would report them clear, and nothing is ever read of a clear sweep but that. The derivation is
+in `bounds.h`. A build with `-DFLIGHTWEAVE_VERIFY_BOUNDS` sweeps every such pair all the same and
+aborts if the sweep disagrees; the suite passes on it and CI is set up to run it.
+
+**Tried and left out**, because each was worth less than about 5 %:
+
+- link-time optimisation: 2 % to 3 % of the crowded p95 on the present core. With
+  `-march=haswell -mno-fma` besides, 1 % to 4 %. Both are open to whoever builds the library:
+  `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`, and the pinned hashes were the same with both together.
+  (FMA instructions change the last bits and with them the flights; `-ffp-contract=off` keeps them
+  out.)
+- testing all bodies of an agent in one loop over compact arrays: 2 % (GCC) and 6 % (Clang) of
+  the crowded p95, 3 % slower in the sparse scene, 200 lines and 22 kB of stack.
+- a uniform grid: it would save the listing and the first tests of far bodies, which is most of a
+  sparse tick at 256 agents and little of a crowded one. Not needed for the target in the sparse
+  scene and no help in the crowded one. Not built.
+
+## What is left
+
+The crowded 84-agent target is not reached by doing the same work faster: the crossing would have to
+become more than twice as fast again. What remains changes decisions, so it would need the
+acceptance cases and the crowded schools judged again, over several agent counts and shifts. **None
+of it is done.** Where a figure is given it is from one experiment on an early version of this
+speed-up, whose crowded-84 p95 was 5.1 ms, or it is an estimate.
+
+- *Decide for half of the agents each tick* (each agent at 10 Hz, on alternate ticks). Estimated
+  2.5 ms to 3 ms. The others keep flying certified plans; reactions come up to 50 ms later.
+- *A ceiling on the candidates*, per agent or for the whole tick, or stopping at the first candidate
+  that is clear. The only one of these that could bound the worst tick. Not measured. An agent that
+  runs out of its share would take a worse manoeuvre than it could have had.
+- *Fewer candidate directions.* Without the eight corner directions 4.8 ms, and the smallest gap of
+  that one flight fell to 1.5 m; without the axis directions as well nothing more was gained.
+- *A shorter look-ahead* (`Selection::anticipation_min` 3 s instead of 4 s): 5.0 ms.
+- *A coarser `Safety::sweep_tolerance`*: almost nothing.
+- *Only the nearest k neighbours*: ruled out by the design, because a body left out is a body that
+  nothing is promised about.
+- *Several threads*: agents decide one after the other, each against the plans already published in
+  this tick, and the clearance guarantee rests on that order. It cannot be split without changing
+  the algorithm.
 
 ## Failure found: agents stranded inside their own formation
 

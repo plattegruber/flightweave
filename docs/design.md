@@ -812,14 +812,30 @@ contingency of any ordinary candidate stays within
     D = a dt (dt/2 + T_hold + (s + a dt)/b) + s (dt + T_hold)
 
 of the zero-acceleration contingency (*s* present speed relative to rest; braking straight
-to rest is a contraction, so velocity differences do not grow while braking). One sweep of
-that reference contingency showing more than `required + D` skips the body for I and F.
+to rest is a contraction, so velocity differences do not grow while braking). If that
+reference contingency certainly keeps more than `required + D`, the body is skipped for I and F.
 At cruise *D* is about 2.0 m, so school neighbours at 12 m (3.9 m of slack) are skipped
 while flying in step. The analogous bound on intent velocities skips bodies for N; it is
 a bound on intents without their stop, so it covers a candidate for a body only when the
 pair's anticipation ends before that candidate's intent begins to brake for its target,
-and the body is swept otherwise. The tests run selection with culling on and off and
+and the body is looked at otherwise. The tests run selection with culling on and off and
 require identical orders and Memory.
+
+**Certainly clear, without a sweep** (`bounds.h`). Of a pair that is clear nothing is read but
+that it is, and nearly every pair is. So every path is sampled once, at 11 common instants from
+0 to 32 s, together with the integrals of |a| and |a|t up to each. Between any two instants *t0* and
+*t1* a path is off the chord between its two samples by at most
+
+    integral over [t0, t1] of (s - t0) (t1 - s) / (t1 - t0) |a(s)| ds
+
+(the Green's function of the second derivative), which stays small however long the chord is once
+the manoeuvre is over. If the chord of the relative motion keeps the gap asked for, both radii,
+both errors and four sweep tolerances, `sweep()` would report the pair clear and is not called. The
+culls above are the same test with *D*, or *U t* for the intents, added. It is one-sided: "not
+certain" means that the pair is swept. No result depends on it. The tests compare it with the sweep
+on random paths; a build with `FLIGHTWEAVE_VERIFY_BOUNDS` sweeps every pair it calls clear and
+aborts if the sweep disagrees; `tests/state_hashes.cpp` holds the results of 35 flights as they
+were before it existed. A body whose keep-out grows is always swept.
 
 ### 4.8 Passing sides (`sides.h`)
 
@@ -1577,7 +1593,7 @@ the measured numbers and where they differ, is in section 15 ("Acceptance A02 to
 | Far go-to and uncapped jetselect braking | No go-to in release A. Velocity orders to the berth, `Hold` only after arrival, executed by a capped pilot-side tracker. |
 | Candidate chatter | `repeat` candidate, change-of-intent cost, coast hysteresis, tie band. The runner counts acceleration-direction reversals per agent. |
 | Weak-agent cruise was a hard-coded length | Leg cap derived from the leg and the agent's own braking (`brake_leg_fraction`). |
-| Crowded cost | Check order I, F, N with early exit; other bodies' paths built once per tick; result-neutral culls; lazy cut-off; `Result::candidates_evaluated` and `pair_checks` for the benchmark. No grid. |
+| Crowded cost | Check order I, F, N with early exit; other bodies' paths built once per tick; a conservative test before every sweep, and result-neutral culls made of it (4.7); lazy cut-off; `Result::candidates_evaluated` and `pair_checks` for the benchmark. No grid. |
 | No snapshot freshness input | `Clock::snapshot_age`, `Frame::age`, `Contact::age` in seconds; whole-snapshot staleness rejects, a stale target is a per-group status. |
 | Data-dependent rejection (pair pool, debug slots, config fingerprint) | None of the three exists. Capacity is counts only; debug truncates; Config may change. |
 | `no_id = 0`; shared id space; input-index output | `no_id` is the maximum; separate spaces with an `Entity` tag; output in ascending id. |
@@ -1612,7 +1628,12 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
    on the merged code: the target is missed at 84 agents even when they hardly interact
    (p95 3.9 ms sparse, 14.6 ms crowded, GCC), because every body is swept about twice per
    agent per tick however far away it is; 256 agents cost 28 ms to 47 ms median. No heap
-   allocation in any tick. Nothing has been optimised yet.
+   allocation in any tick. **Since then** `step()` was made faster without changing a result (4.7,
+   "Certainly clear"): p95 0.70 ms sparse, which meets the target, and 4.6 ms crowded, which does
+   not; 256 agents 4.2 ms and 6.9 ms median. What is left in the crowded scene is work whose
+   result is used. The levers that remain all change decisions (deciding for half the agents each
+   tick, a ceiling on the candidates, fewer directions, a shorter look-ahead) and none is taken;
+   [benchmark.md](benchmark.md#what-is-left) lists them.
 3. **Low ids do more.** The fixed decision order gives low ids precedence in every tie and
    more of the dodging. Deterministic and stable, visibly asymmetric. Rotating the order
    would trade this for oscillation risk and is not proposed.
@@ -1830,6 +1851,7 @@ and changed only by agreement.
 | limits | `planning_limits.cpp` | — |
 | path | `path.cpp` | — |
 | sweep | `sweep.cpp` | path |
+| bounds | `bounds.cpp` | — |
 | sides | `sides.cpp` | hashing |
 | arrival | `arrival.cpp` | — |
 | route | `route.cpp` | — |
@@ -1839,7 +1861,7 @@ and changed only by agreement.
 | giveway | `giveway.cpp` | arrival, hashing, select (`required_gap`) |
 | preferred | `preferred.cpp` | arrival, route, flock, detour, berth, progress, hashing |
 | candidates | `candidates.cpp` | limits, path (in-flight schedule), detour (tangent), hashing |
-| select | `select.cpp` | candidates, path, sweep, sides |
+| select | `select.cpp` | candidates, path, sweep, bounds, sides |
 | progress | `progress.cpp` | sides, arrival |
 | orders | `orders.cpp` | path, arrival |
 | diagnostics | `diagnostics.cpp` | limits |
@@ -2373,7 +2395,7 @@ reproduced on the merged code before it was judged.
 | Unreal boundary | Two tests keep a `Memory` (a quarter megabyte) on the stack | **Fixed** (tests only). Largest test frame now 3 kB |
 | Unreal boundary | A core test fails on wall time (0.7 s for about 35,000 sweeps) | **Fixed** (test only). 0.30 s was measured in a sanitised Debug build; the ceiling is 20 s, a guard against a refinement that runs away, and the time is still printed |
 | Benchmark | A late School member strands itself inside its own formation (86 agents and more) | **Real; answered after integration, not closed: risk 21.** A liveness failure with clearance kept. What it needed was a route round occupied berths (4.3) and a stand-off (4.9). Over eight shifts at 86, 88, 120, 200 and 256 agents every agent arrives in 38 of 40 flights (4 of 40 before). What still strands is shut in between held berths, says so, and the host's exchange of berths, flown, brings it home |
-| Benchmark | The 2 ms p95 target is missed at 84 agents; cost grows with n² even when nothing interacts | **Real, not a defect of behaviour: risk 2.** A provisional target, missed and reported; nothing was optimised. The candidates are in [benchmark.md](benchmark.md) |
+| Benchmark | The 2 ms p95 target is missed at 84 agents; cost grows with n² even when nothing interacts | **Real, not a defect of behaviour: risk 2.** A provisional target, missed and reported. Since the speed-up (4.7, "Certainly clear") it is met in the sparse scene and still missed in the crowded one ([benchmark.md](benchmark.md)) |
 | JetSelect example | A body that realises 62.5 % of the ordered acceleration (mass x 1.6) is not reported as `LimitedAuthority` | **As designed.** The threshold is 60 % (4.11) and the body is not the one `Ability` describes (assumption 3). Clearance held; the approach to the berths was slow and `Waiting`. Not changed: a threshold nearer 1 would trade this for false reports during ordinary transients, and it was not tuned on one diagnostic flight |
 | JetSelect example | A body lighter than jetselect is told over-delivers and breaks the scene's acceleration limit (mass x 0.85) | **Not the library's to fix.** `step()` orders 1.8 m/s² and the body does 2.12; the pilot and the host own what the body realises. The library has no rule for over-delivery and none was added |
 | JetSelect example | With thrust caps at a tenth, `Ability` promises what the body cannot do; two agents do not arrive | **Assumption 3 violated by construction.** Reported by the library as `LimitedAuthority`, and at the worst as `UnavoidableConflict`; clearance held |
@@ -2385,9 +2407,12 @@ the process pinned to one core: median 0.55 ms, p95 0.82 ms, p99 0.97 ms, larges
 in the baseline and 0.58 ms, 0.83 ms, 0.93 ms, 1.1 ms in the crossing (GCC 13; Clang 18:
 0.46 ms, 0.72 ms, 0.83 ms in the baseline). Unpinned, beside other work, single ticks of
 1.3 ms to 3.2 ms were seen. Median and p95 were 0.89 ms and 1.11 ms in the first flight;
-nothing was optimised since, the scene is less contested. After the review fixes, pinned,
+nothing had been optimised by then, the scene is less contested. After the review fixes, pinned,
 three runs each: 0.59 ms, 0.87 to 0.89 ms, 1.0 ms, 1.0 to 1.2 ms in the baseline and 0.62 ms,
 0.87 to 0.88 ms, 0.97 ms, 1.1 ms in the crossing (GCC); 0.47 to 0.50 ms and 0.72 to 0.74 ms
-in the baseline with Clang. The runner prints these figures with every
-summary. They are under the provisional 2 ms p95 for this 30-agent scene; at 84 agents the
-target is missed ([benchmark.md](benchmark.md), risk 2).
+in the baseline with Clang. **After the speed-up**, pinned, three runs each: median 0.17 to
+0.18 ms, p95 0.26 ms, p99 0.27 to 0.29 ms, largest 0.33 to 0.45 ms in the baseline and 0.19 ms, 0.26 ms,
+0.29 ms, 0.33 to 0.52 ms in the crossing (GCC); 0.19 ms and 0.25 ms in the baseline with Clang. The
+runner prints these figures with every summary. They are under the provisional 2 ms p95 for this 30-agent scene; at 84 agents the
+target is met when the agents hardly interact and missed when they cross
+([benchmark.md](benchmark.md), risk 2).

@@ -30,7 +30,7 @@ What passing does not show is in [limitations.md](limitations.md), and briefly u
 | A03 encounters | **Pass** | `flightweave_school --case a03` | `acceptance.a03_encounters` |
 | A04 membership, moving home | **Pass** | `flightweave_school --case a04` | `acceptance.a04_membership_moving_home` |
 | A05 replay, bad inputs | **Pass** | `flightweave_school --case a05` | `acceptance.a05_replay_bad_inputs` |
-| Benchmark, 2 ms p95 at 84 agents | **Missed** | `flightweave_benchmark` | see [benchmark.md](benchmark.md) |
+| Benchmark, 2 ms p95 at 84 agents | Sparse **met** (0.70 ms), crowded **missed** (4.6 ms) | `flightweave_benchmark` | see [benchmark.md](benchmark.md) |
 
 Build, then run everything:
 
@@ -42,23 +42,24 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example and benchmark), no compiler warning in
-any of the three builds. With the default options it is 440 tests, six of them acceptance
+any of the three builds. With the default options it is 449 tests, six of them acceptance
 flights, fifteen flights of the crowded benchmark scenes (`-L crowded`; seven of them labelled
-`slow`) and 28 the
+`slow`), four that hold the results of 35 flights by hash (`-L state_hashes`, one of them `slow`)
+and 28 the
 engine-free tests of the Unreal boundary, which are on by default
 (`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 20 are the 17 tests of the
 JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
-g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 460   (acceptance: 8 tests)
-clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 460   (acceptance: 8 tests)
+g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 469   (acceptance: 8 tests)
+clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 469   (acceptance: 8 tests)
 g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
-                         100% tests passed, 0 tests failed out of 440   (acceptance: 6 tests)
+                         100% tests passed, 0 tests failed out of 449   (acceptance: 6 tests)
 ```
 
-The first two are builds from scratch in an empty directory with every option on. The sanitizer
+The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
-here) and the default options; it takes about 30 minutes to test on four cores and reports
+here) and the default options; it takes about 7 minutes to test on four cores and reports
 nothing. A Debug sanitizer build passed 431 of 431, the JetSelect tests included, on the code
 before the route round taken berths and was not repeated.
 

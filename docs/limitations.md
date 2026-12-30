@@ -139,20 +139,25 @@ desktop core). "Sparse" agents hardly interact; "crowded" ones cross and berth t
 
 | Agents | Sparse, median / p95 | Crowded, median / p95 |
 |---|---|---|
-| 30 | 0.46 / 0.59 ms | 0.58 / 2.76 ms |
-| 84 | 3.38 / 4.67 ms | 5.39 / 15.45 ms |
-| 256 | 32.6 / 44.0 ms | 52.3 / 79.1 ms |
+| 30 | 0.13 / 0.15 ms | 0.17 / 1.14 ms |
+| 84 | 0.64 / 0.70 ms | 0.84 / 4.62 ms |
+| 256 | 4.2 / 4.5 ms | 6.9 / 21.7 ms |
 
 Every row is the smallest of three repeats per tick, measured on the present code with nothing
-else running on the machine. [benchmark.md](benchmark.md) has the full report, with Clang (14 %
-to 27 % faster on the median), p99, work counters, and a profile that is from an earlier core.
+else running on the machine. [benchmark.md](benchmark.md) has the full report, with Clang (up to
+9 % faster on the crowded p95, no faster on the medians), p99, work counters, a profile, and the
+figures from before the speed-up.
 
-- **The provisional target, 2 ms p95 at 84 agents, is missed** in both scenes, by a factor of
-  2.3 and of 7.7. Nothing has been optimised yet.
-- **With GCC it is slower than it was before the review fixes**: 6 % to 15 % on the median for
-  the same number of pair checks (1 % to 3 % with Clang). What caused it was not looked for.
-- **Cost grows with the square of the agent count** even when nobody interacts, because every
-  other body is swept for every agent every tick. There is no spatial index.
+- **The provisional target, 2 ms p95 at 84 agents, is met in the sparse scene and missed in the
+  crowded one**, there by a factor of 2.3. About one tick in six of that flight is above 2 ms, all of
+  them while the two teams cross.
+- **More speed there would change results.** Everything found that leaves every decision as it is
+  has been done or is worth less than 5 %. What remains is to decide less often, to look at fewer
+  candidates or to look less far ahead; each would need the acceptance cases and the crowded schools
+  judged again. The list, with what is known of each, is in
+  [benchmark.md](benchmark.md#what-is-left).
+- **Cost grows with the square of the agent count** even when nobody interacts: every agent looks at
+  every other body every tick, 64 ns a pair at 256 agents. There is no spatial index.
 - **A large declared uncertainty costs clearance, not time.** `velocity_uncertainty` and
   `acceleration_bound` are accepted up to 1e12 and no longer change what a sweep costs (they once
   did: a tick with `velocity_uncertainty` 1e12 did not return). What they do is grow the contact's
@@ -160,13 +165,13 @@ to 27 % faster on the median), p99, work counters, and a profile that is from an
   16 km after 40 s. Thirty agents flying 200 m from such a contact all report
   `UnavoidableConflict` on every tick, where with `acceleration_bound` 0 all are `Valid`. That is
   the answer to the number that was declared. Declare what the mover can do.
-- **At 20 Hz one tick is 50 ms.** 256 agents take most of that in the sparse scene, and more than
-  that on more than half the ticks of the crowded one (median 52 ms with GCC).
+- **At 20 Hz one tick is 50 ms.** Every tick measured fits it; the largest single sample was 35 ms, at
+  256 crowded agents. At 2 ms a tick 256 agents do not fit in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
 - **Memory:** 261,168 bytes of `Memory` at the default capacity (you keep two), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
-- The 30-drone school of A01 costs 0.59 ms median, 0.89 ms p95, 1.2 ms at most (GCC; the
-  baseline flight, three runs).
+- The 30-drone school of A01 costs 0.17 ms median, 0.26 ms p95 and at most 0.6 ms (GCC; the baseline
+  flight, three runs).
 
 ## Known weak points
 
@@ -347,7 +352,7 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 - **Measured here:** GCC 13.3 and Clang 18.1 on Linux x86-64. Both give the same state hashes for
   every acceptance case.
 - **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
-  the address and undefined-behaviour sanitizers, 440 of 440, nothing reported.
+  the address and undefined-behaviour sanitizers, 449 of 449, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
   address and undefined-behaviour sanitizers, and passed on all of them at `e2adfb8`
   (30 December 2026), before the changes to the stall ladder that came after it. No number on these pages comes from MSVC or AppleClang, and none of the Windows commands
