@@ -463,8 +463,12 @@ bool Simulator::rebase(Vec3 translation) {
     scenario_ = with_origin_shift(std::move(scenario_), -translation);
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         bodies_[i].position = bodies_[i].position - translation;
-        // The only position an order carries: the point a Hold keeps.
+        // The positions an order carries: the point a Hold keeps, and for an Approach the
+        // socket and the start of the body origin's motion.
         orders_[i].target_position = orders_[i].target_position - translation;
+        if (orders_[i].kind == flightweave::OrderKind::Approach) {
+            orders_[i].position = orders_[i].position - translation;
+        }
         pilots_[i]->rebase(translation);
     }
     // The state hash covers positions, so it is a new one from here on; the frame of this

@@ -30,6 +30,18 @@
 //   Hold                    the same match, the setpoint being steered by a station-keeping
 //                           loop on the point to keep (critically damped, closing speed
 //                           bounded as in fwhost::ReferencePilot)
+//   Approach (release B)    the same match and the same loop, on the position the order has for the
+//                           BODY ORIGIN in every stage of its timeline. Where the host says where
+//                           the socket is, on that (fwhost::follow_socket)
+//
+// Once a body turns, the control point given to jetselect is zero for every kind but Hold: the
+// velocities of those orders are the body origin's, and the shoe of a turning body has another.
+//
+// ATTITUDE (release B). Until an order asks for an attitude the body keeps the one it started
+// with. From then on Attitude::orientation is given a setpoint of its own: jetselect turns as fast
+// as the jets can, so the setpoint moves toward the attitude of the order within
+// a part of Ability::turn_rate and turn_acceleration (PilotOptions, fwhost::steer_turn), and goes along with its rate. Under an order without an attitude it comes
+// to rest. Never Attitude::point or automatic, never Translation::go_to: the order says all six.
 //
 // control_point is always given (Guidance::control_point, body axes; zero is the body
 // origin), because flightweave positions are body origins and jetselect would otherwise
@@ -66,6 +78,12 @@ struct PilotOptions {
     // The position term of a Hold closes at no more than this fraction of the order's
     // velocity tolerance (and never above its speed cap).
     double hold_closing_fraction = 0.5;
+    // The attitude setpoint: how it is steered, and what part of the body's turn rate and turn
+    // acceleration it uses. jetselect's own loop follows it and overshoots a step of the turn
+    // acceleration by an eighth: from full one way to full the other way that is a quarter.
+    fwhost::TurnOptions turn{};
+    double turn_rate_fraction = 0.95;
+    double turn_acceleration_fraction = 0.8;
 };
 
 inline constexpr std::size_t jetselect_status_count = 5;  // values of jetselect::Status
@@ -99,12 +117,15 @@ struct PilotLog {
     // certifies a holding agent within hold_allowance_factor position tolerances.
     double max_station_error = 0;
     double max_station_error_ratio = 0;
+    // m. Largest distance of the body origin from the path of an Approach order.
+    double max_approach_error = 0;
     // m/s^2. Largest feedforward asked of jetselect, and largest realised (v1 - v0) / dt.
     double max_commanded_acceleration = 0;
     double max_acceleration = 0;
     // N. Largest |achieved - requested| force of jetselect's own report.
     double max_force_error = 0;
-    // rad, rad/s. Largest rotation away from the attitude to keep; largest angular speed.
+    // rad, rad/s. Largest rotation away from the attitude to keep, or from its setpoint while an
+    // order turns the body; largest angular speed.
     double max_attitude_error = 0;
     double max_angular_speed = 0;
     // N. Largest thrust of any outlet of role "main". Must stay zero: it is inhibited.
@@ -125,6 +146,8 @@ public:
                             PilotOptions options = {});
 
     fwhost::PilotOutput advance(const fwhost::PilotInput& input, fwhost::BodyState& body) override;
+    // Forgets the solver memory and both setpoints: they start from `body` again.
+    void wake(const fwhost::BodyState& body) override;
     // A copy with the solver memory and the tracker state. It writes to the same log.
     std::unique_ptr<fwhost::Pilot> clone() const override;
 
@@ -138,9 +161,12 @@ private:
 
     // One per body, carried from tick to tick.
     jetselect::Memory memory_{};
-    // The attitude to keep: the one the body had on its first tick.
+    // The attitude to keep: the one the body had on its first tick, or, once `turning_`, a
+    // setpoint that turns at `turn_rate_` (rad/s, reference axes).
     bool has_attitude_ = false;
     jetselect::Quat attitude_{};
+    bool turning_ = false;
+    flightweave::Vec3 turn_rate_{};
     // Tracker state for the order in force.
     bool tracking_ = false;
     flightweave::Tick tracked_tick_ = 0;

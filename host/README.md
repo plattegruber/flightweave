@@ -18,6 +18,9 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `intercept.h` | Would the intruder have hit the baseline, and the time shift that makes it |
 | `mission.h` | Several groups on moving frames with a membership that changes in flight (A04): the mission, its flight, its own evaluation on the same chord sweep, traces |
 | `cases.h` | The acceptance cases A02 to A05, each a battery of flights with its assertions and a report to read |
+| `docking.h` | Release B: `DockingSim`, turning vessels, latches, the host's programme, `cut_off_everywhere`, and `StandinDocking`, a stand-in for the coordinator that avoids nobody |
+| `docking_check.h` | `DockingChecker`: judges the realised motion of a docking flight, sharing no code with the core |
+| `docking_scenes.h` | B01, B02 and the scenes that break weak designs (`docs/design-b.md`, section 12); flown only once `step()` accepts sockets |
 
 ## Commands
 
@@ -92,3 +95,35 @@ outcome; the state hash is the same with and without them.
 - **Intercept.** The crossing "exercises avoidance" when the intruder, swept through the
   recorded baseline paths, comes inside the required 1 m gap. Otherwise `--shift auto` adds
   a run with the appearance time moved (same point, same velocity) so that it does.
+
+## Docking (release B)
+
+The host's side is here before the core's: `step()` of this build refuses a snapshot with
+sockets, so `fly_docking` with the library reports the flight as refused, which is a failure and
+not a pass. Until then `StandinDocking` gives the orders in the tests. It is no coordinator: one
+drone, one socket, no neighbours.
+
+- A body turns only where a scene asks for it (`ReferencePilotOptions::turns`). Everything of
+  release A flies as before, bit for bit.
+- The checker takes truth only: positions, attitudes and velocities of every physics tick, what
+  the host commanded, and the claims of the library (ready). It has no allowance for measurement
+  noise. `tests/test_docking_check.cpp` plants a fault for every rule.
+- A latched body has the motion of its seat. When it is let go it keeps `v + w x r` of the seat
+  and its turn rate; the checker measures that.
+
+Flown against the prototype of the core (not in this repository), B01, B02 and most of the
+scenes pass, and these fail. They are left as they are, for the core to answer:
+
+| Scene | What fails |
+|---|---|
+| 3c, a body stops 19 m out, 0.5 m/s | the drone comes to 0.30 m of the body (1 m is required) and never gets ready |
+| 8b, both without a pilot in the corridor | the one who is in the way is not named |
+| 9, when is the crew ready | the prototype has no `required_missing` |
+| 17, 3 orders in 10 lost, w = 0.2, latency 2 and 4 | `UnavoidableConflict` on 2 ticks each |
+| push and noise together, seed 1 | ready claimed when the truth had held for 0.467 s of the 0.5 s |
+| crowd, seeds 77 and 138 of 0 to 199, both with noise | `UnavoidableConflict` on 13 ticks each; 489 of 491 drones latched, no rule of the checker broken |
+
+Two expectations differ from the table of the design. In 3b to 3d the drone shut in by the body
+may report a conflict that names that body (section 4.2 and risk 14 say so, the table says
+none). B02 sets `withdraw_speed` to 1.5 m/s: at the default of 1 m/s the way out took 11.85 s
+of the 10 s it may take.
