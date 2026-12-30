@@ -25,10 +25,15 @@ struct TransitLimits {
 };
 
 // Seconds to fly `distance` with `along` and `across` the speeds now, along the way and off it:
-// turn back if along < 0, ramp up to c, cruise, brake, and close in on the exponential end of
-// release A's arrival curve,
-//   t = across / (2 a) + (c - u) / a + ramp / 2 + rest / c + c / b + T ln(c / end_speed)
-// where c is the cruise speed, that of release A's leg cap, or the largest the distance allows.
+// turn back if along < 0, ramp up to c, cruise, and close in on release A's arrival curve, which
+// takes the last d(c) = c^2 / (2 b) + T c metres,
+//   t = across / (2 a) + |along| / a if along < 0
+//     + (c - u) / a + ramp / 2 + rest / c + (c - end_speed) / b + T ln(c / end_speed)
+// where c is the cruise speed or the largest the distance allows, and rest what neither the ramp
+// nor the curve has covered. The ramp costs its half only for a change of speed of more than a *
+// ramp, less in proportion. An agent that is faster than the curve allows brakes until it is on it,
+// and comes back if it cannot stop in time. Continuous in all four: an estimate that jumps would
+// make matches flicker.
 double transit_time(double distance, double along, double across, const TransitLimits& limits);
 
 // ln(x) for x >= 1e-6: halved or doubled into [1, 2), then twice the series of artanh to z^21.
@@ -36,18 +41,22 @@ double natural_log(double x);
 
 // Seconds until `agent` is ready to latch in `socket` with nobody else about:
 //   transit     to the staging point where it is NOW, by way_round() of the owner's S, speeds
-//               relative to the owner's velocity, |w| x staging distance added to along's target
+//               relative to the owner's velocity. At the policy's cruise speed, the speed cap, or
+//               release A's leg cap of that way and the speed of the staging point on top; not
+//               below the speed it has already. (Where the station will be on arrival, found by
+//               iteration, was tried: on turning owners it was farther from the time flown.)
 //   align       max(0, angle_error / turn_rate - transit)
-//   corridor    staging depth at approach_speed, and the end of the braking curve:
-//               xi / v + v / (2 B) + ln(v / capture.speed) / k (k of approach_law)
+//   corridor    from the staging depth on the braking curve of approach_law, at approach_speed (a
+//               lower one found by entry_test counts), and 1 / speed_gain for the start
 //   hold_time
-// For an agent already in the corridor only what is left of the last two; for a locked one 0.
-// `memory` is its DockMemory or nullptr. Infinity if it cannot go there at all: both turn
-// abilities must be > 0, the axis must lead away from the owner (s . n >= 0), and the staging
-// point must be one it can hold (resolve_docks in dock.h, SpinTooFast), or assign() would send it
-// where step() refuses it.
+// For an agent already in the corridor only what is left of the last two, from the depth it has.
+// `full_radius` is that of the owner (dock.h) as assign() knows it. `memory` is its DockMemory or
+// nullptr. Infinity if it cannot go there at all, or assign() would send it where step() refuses
+// it (resolve_docks in dock.h): a turn ability that is not > 0 (CannotDock) and, unless it is in
+// that corridor already, an axis into the owner (AxisInward), a spin it cannot follow or stay with
+// (SpinTooFast) and a Socket::staging too near (StagingTooClose).
 double arrival_alone(const Agent& agent, const Socket& socket, const Contact& owner,
-                     const DockMemory* memory, const Config& config, double cruise_speed,
-                     double dt);
+                     double full_radius, const DockMemory* memory, const Config& config,
+                     double cruise_speed, double dt);
 
 }  // namespace flightweave::detail
