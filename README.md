@@ -69,7 +69,7 @@ What does not work, or is not there:
 | A hard corridor, a global route | Not implemented |
 | Rendezvous, sockets, slot assignment (release B); the assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `8de05db` (30 December 2026), before the speed-up of `step()`. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `f8c6ebc` (30 December 2026), with the speed-up of `step()` in. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
