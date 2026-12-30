@@ -45,14 +45,14 @@ struct Scene {
         agent.ability.max_braking = 2;
         agent.ability.turn_rate = 0.3;
         agent.ability.turn_acceleration = 0.5;
-        agents = {agent};
+        agents.push_back(agent);
         agent.id = 2;
         agent.position = {60, 40, 0};
         agents.push_back(agent);
         Contact vessel;
         vessel.id = 9;
         vessel.proxy.radius = 10;
-        contacts = {vessel};
+        contacts.push_back(vessel);
         orders.resize(agents.size());
     }
 
