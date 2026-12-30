@@ -788,7 +788,7 @@ DockingScene scene_owner_accelerates(double much, bool declared) {
     DockingScene s = scene_b01_approach({0, 0, 0.1}, {40, 20, 10});
     s.name = "owner accelerates at " + num(much) + (declared ? ", declared" : ", undeclared");
     s.what = declared ? "within what the socket allows for" : "four times what the socket allows for";
-    s.vessels[0].legs = {{0.0, {0, much, 0}, {}}};
+    s.vessels[0].legs.push_back({0.0, {0, much, 0}, {}});
     s.vessels[0].declares = declared;
     if (declared) s.sockets[0].motion_uncertainty = std::max(much, 0.05);
     s.duration = 90;

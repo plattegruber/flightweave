@@ -380,10 +380,10 @@ one agent per corridor has it (section 7).
 | any | its group or slot changes | unchanged | the slot is not used until the docking ends; then the new one |
 | any | tick rejected, orders late | unchanged | the pilot flies the order: after expiry it leaves |
 | locked (no stage) | command Withdraw | none | order `None`; `ReadyToRelease` on the ticks on which the way out is clear (section 7) |
-| none, Transit, Staged | Active, shoe in the funnel of the socket it names, nearer to the owner or to one docked there than the required gap; any command | Inside | wanted: as above; else Leaving in the same tick |
+| none, Transit, Staged | Active, shoe in the funnel of the socket it names, nearer than S for the owner as it is now (its proxy and who is locked in it); any command | Inside | wanted: as above; else Leaving in the same tick |
 
-The last row is narrower than S on purpose: S has the tracking tolerance and a margin in it, and an
-ordinary agent that is allowed to be there must not be pulled into a corridor that is not its turn.
+In the last row the owner does not yet count as large as this agent would make it. Between the two
+distances an ordinary agent may be, with a plan of its own, and must not be taken into a corridor.
 
 `tests/test_dock.cpp` has a test for every row, through `step()`.
 
@@ -896,7 +896,7 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 | Rule before | What it did | Now |
 |---|---|---|
-| Whoever stands in a funnel nearer than S is taken into the corridor | from S inwards to the required gap an ordinary agent may be there with a plan of its own; taken over by the corridor it was in conflict | nearer than the required gap, where no ordinary agent may be |
+| Whoever stands in a funnel nearer than S is taken into the corridor | S has the owner as large as this agent would make it. Between that and S for the owner as it is an ordinary agent may be, with a plan of its own; taken over by the corridor it was in conflict | nearer than S for the owner as it is |
 | Out of the funnel ends the approach only nearer than S | after lost orders the law of the corridor brought a drone back round the owner from 27 m out | at any distance |
 | The hold time runs from the first tick in the tolerances | with noise, ready was claimed when the truth had held for 0.467 s of 0.5 s | from the second; not with hold_time 0. Ready comes 0.05 s later. 3 of 1,000 noisy flights still do it |
 
