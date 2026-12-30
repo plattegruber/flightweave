@@ -1703,7 +1703,8 @@ Two concerns are **not** solved by design and are carried as risks: the cost in 
     /permissive- /GR- /fp:precise`, `_HAS_EXCEPTIONS=0`). `.github/workflows/ci.yml` builds
     and tests with GCC, Clang, Clang with ASan and UBSan, MSVC and AppleClang, with jetselect
     fetched at the pinned revision, and builds the engine-free Unreal tests with GCC and
-    MSVC. It has run, and all eight jobs pass, the acceptance cases A02 to A05 included.
+    MSVC. One more GCC job sweeps every pair the clear-pair bound calls clear. It has run, and all
+    ten jobs passed at `5a6932a`, the acceptance cases A02 to A05 included.
     No measured number in this record comes from MSVC or AppleClang, and nothing has been
     compiled against Unreal here. Locally the whole suite, the JetSelect flights and the
     benchmark's smoke case included, passes in a Debug build under GCC's ASan and UBSan
