@@ -149,7 +149,9 @@ int judge_flights(const Asked& asked) {
                 asked.flights, entered, arrived, left, ticks, uncertified, cuts, bad, least,
                 least_cut);
     const bool wrong = asked.push > 1 || asked.delay > 0;
-    return cuts > 0 && (bad > 0) == wrong && (wrong || uncertified == 0) ? 0 : 1;
+    // With most orders lost there are plans that say themselves that they are not certified.
+    const bool certain = wrong || asked.lost > 0.25 || uncertified == 0;
+    return cuts > 0 && (bad > 0) == wrong && certain ? 0 : 1;
 }
 
 }  // namespace

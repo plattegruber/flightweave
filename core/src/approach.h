@@ -26,7 +26,11 @@ struct ApproachHead {
     // periods (ticks were lost) are flown by the last order that arrived, an Approach order with
     // stages of its own: coast_acceleration until plan_brake_tick, then retreat_acceleration for
     // retreat_time, then the brake to AgentMemory::rest_velocity; a period with two of them in it
-    // gets the mean. Not zero: release A's orders coast there, these do not.
+    // gets the mean. Not zero: release A's orders coast there, these do not. They start from the
+    // velocity the order itself has reached by then (planned_velocity and the schedule), not from
+    // the body's: a pilot flies the changes its order asks for, and what the body was pushed to
+    // stays. Braking from the body's velocity instead was wrong by 0.08 m/s after a gap that
+    // followed a gap, 0.25 m at the end.
     std::array<Vec3, max_latency_ticks> in_flight{};
     std::uint32_t in_flight_count = 0;
     double lead = 0;                    // s, in_flight_count * dt
@@ -36,8 +40,9 @@ struct ApproachHead {
     //          straight line between its ends by at most 2 A s (dt - s) / dt, the position by
     //          A dt^2 / 3: for each period that got a mean, A the larger of retreat and brake.
     //   drift  m/s. An order that brakes ends at the rest velocity. Whether the pilot takes off
-    //          what it was pushed to since the order was made, or only what the order says, nobody
-    //          knows here: DockView::uncertainty times the time since AgentMemory::plan_tick.
+    //          what it was pushed to since, or only what the order says, nobody knows here: how
+    //          far the body's velocity is from the order's now, and no less than
+    //          DockView::uncertainty times the time since AgentMemory::plan_tick.
     double slip = 0;
     double drift = 0;
 };
@@ -66,8 +71,8 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
 // than required_gap already does not "come" unless it comes 0.1 m nearer than it is now: else the
 // rule for a blocked way out (select_dock) would end where it is needed most. Steps of 0.25 s, at
 // most 400. With `speed` 0 it stays at its depth, and latch_time counts from now; with `speed` < 0
-// it moves out at -speed, until it is outside S, and that is the end of it. A forecast, not a proof:
-// a body that turns towards the corridor later is met by the way out.
+// it moves out at -speed, until it is outside S, and that is the end of it. A forecast, not a
+// proof: a body that turns towards the corridor later is met by the way out.
 double corridor_forecast(const World& world, const DockView& dock, double speed);
 
 // May the corridor be entered? For v = Socket::approach_speed, then v / 2, then v / 4: at these

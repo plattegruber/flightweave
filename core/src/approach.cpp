@@ -501,36 +501,60 @@ ApproachHead approach_head(const World& world, const DockView& dock) {
         const DockMemory& memory = memory_of(world, dock);
         const Tick covered = plan.plan_tick + plan.schedule_count;
         const Tick brake_tick = plan_brake_tick(plan);
-        Vec3 velocity = me.velocity;
-        for (std::uint32_t k = 0; k < head.in_flight_count; ++k) {
-            const Tick period = world.tick + k;
-            if (period >= covered && period < brake_tick) {
-                head.in_flight[k] = memory.coast_acceleration;
-            } else if (period >= covered) {
-                const double gone = static_cast<double>(period - brake_tick) * world.dt;
-                double run = memory.retreat_time - gone;
-                run = run > world.dt ? world.dt : run > 0 ? run : 0.0;
-                Vec3 change = memory.retreat_acceleration * run;
-                bool mixed = run > 0 && run < world.dt;
-                const Vec3 excess = velocity + change - plan.rest_velocity;
-                const double speed = length(excess);
-                const double braked = plan.fallback_brake * (world.dt - run);
-                if (speed > 0) {
-                    mixed = mixed || (braked > speed && run < world.dt);
-                    change = change - excess * ((braked < speed ? braked : speed) / speed);
-                }
-                head.in_flight[k] = change * (1.0 / world.dt);
-                if (run < world.dt) {
-                    head.drift = dock.uncertainty * world.dt *
-                                 static_cast<double>(world.tick - plan.plan_tick);
-                }
-                if (mixed) {
-                    const double pull = length(memory.retreat_acceleration);
-                    const double most = pull > plan.fallback_brake ? pull : plan.fallback_brake;
-                    head.slip += most * world.dt * world.dt / 3.0;
+        // What the order asks for by itself, at the beginning of a period: the retreat and the
+        // brake start from there, and not from what the body was pushed to.
+        const auto asked = [&](Tick period) {
+            Vec3 velocity = plan.planned_velocity;  // at plan_tick + 1
+            for (std::uint32_t k = 1; k < plan.schedule_count; ++k) {
+                if (plan.plan_tick + k < period) {
+                    velocity = velocity + plan.schedule[k] * world.dt;
                 }
             }
-            velocity = velocity + head.in_flight[k] * world.dt;
+            const Tick coasted = period < brake_tick ? period : brake_tick;
+            if (coasted > covered) {
+                velocity = velocity + memory.coast_acceleration *
+                                              (static_cast<double>(coasted - covered) * world.dt);
+            }
+            if (period <= brake_tick) {
+                return velocity;
+            }
+            const double gone = static_cast<double>(period - brake_tick) * world.dt;
+            const double run = gone < memory.retreat_time ? gone : memory.retreat_time;
+            velocity = velocity + memory.retreat_acceleration * run;
+            const Vec3 excess = velocity - plan.rest_velocity;
+            const double speed = length(excess);
+            const double braked = plan.fallback_brake * (gone - run);
+            return braked < speed ? velocity - excess * (braked / speed)
+                   : gone > run   ? plan.rest_velocity
+                                  : velocity;
+        };
+        bool braking = false;
+        for (std::uint32_t k = 0; k < head.in_flight_count; ++k) {
+            const Tick period = world.tick + k;
+            if (period < covered) {
+                continue;
+            }
+            if (period < brake_tick) {
+                head.in_flight[k] = memory.coast_acceleration;
+                continue;
+            }
+            head.in_flight[k] = (asked(period + 1) - asked(period)) * (1.0 / world.dt);
+            const double left =
+                    memory.retreat_time - static_cast<double>(period - brake_tick) * world.dt;
+            if (left < world.dt) {
+                // The brake is in it, and may end in it.
+                braking = true;
+                const double pull = length(memory.retreat_acceleration);
+                const double most = left > 0 && pull > plan.fallback_brake ? pull
+                                                                           : plan.fallback_brake;
+                head.slip += most * world.dt * world.dt / 3.0;
+            }
+        }
+        if (braking) {
+            const double pushed = length(me.velocity - asked(world.tick));
+            const double declared = dock.uncertainty * world.dt *
+                                    static_cast<double>(world.tick - plan.plan_tick);
+            head.drift = pushed > declared ? pushed : declared;
         }
     }
 

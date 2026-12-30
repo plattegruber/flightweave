@@ -167,6 +167,8 @@ endforeach()
 add_test(NAME retreat_property.flights COMMAND flightweave_retreat_property --flights 400)
 add_test(NAME retreat_property.flights_with_gaps
   COMMAND flightweave_retreat_property --flights 400 --lost 0.15)
+add_test(NAME retreat_property.flights_mostly_gaps
+  COMMAND flightweave_retreat_property --flights 300 --from 50000 --lost 0.55)
 add_test(NAME retreat_property.finds_push
   COMMAND flightweave_retreat_property --flights 60 --push 1.5)
 add_test(NAME retreat_property.finds_delay

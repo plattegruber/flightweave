@@ -172,6 +172,56 @@ TEST_CASE("approach: the order is the path that was certified, second for second
     CHECK(chosen[candidate::keep] > 0);
 }
 
+TEST_CASE("approach: after gap upon gap it knows what the old orders still do", "[approach]") {
+    // A pilot flies the changes its orders ask for; what it is pushed to besides stays. An order
+    // that brakes therefore ends beside its rest velocity, by as much as the body was off when it
+    // began, and the next plan has to know that. Pushed until the orders stop, and not after.
+    double velocity = 0;
+    double position = 0;
+    int compared = 0;
+    for (std::uint64_t seed = 0; seed < 120; ++seed) {
+        Random random(seed + 9000);
+        Harbour h = random_harbour(random);
+        const Vec3 way = random.direction();
+        bool in = false;
+        for (int n = 0; n < 400; ++n) {
+            if (in && random.chance(0.55)) {
+                h.send_nothing(0);
+                h.fly_tick(0, 1);
+                continue;
+            }
+            h.look();
+            const Harbour::Choice c = h.decide(0);
+            if (!c.taken) {
+                break;
+            }
+            in = true;
+            h.pilots[0].push = way * h.docks[0].uncertainty;
+            h.send(0, c.order);
+            if (random.chance(0.1)) {
+                const Path& path = h.contingency[0];
+                Harbour alone = h;
+                alone.pilots[0].push = {};
+                const int ticks = static_cast<int>(std::ceil(path.rest_time / h.dt)) + 1;
+                for (int k = 0; k < ticks; ++k) {
+                    alone.fly_tick(0, 1);
+                    alone.send_nothing(0);
+                }
+                const PathState there = state_at(path, ticks * h.dt);
+                const Agent& body = alone.agent_inputs[0];
+                velocity = std::max(velocity, length(body.velocity - there.velocity));
+                position = std::max(position, length(body.position - there.position));
+                ++compared;
+            }
+            h.fly_tick(0, 1);
+        }
+    }
+    CAPTURE(velocity, position);
+    CHECK(compared > 500);
+    CHECK(velocity < 1e-6);  // 0.08 m/s when the brake was taken from the body's velocity
+    CHECK(position < 0.02);  // a period with several stages in it is flown as their mean
+}
+
 TEST_CASE("approach: nobody is let in who is not ready", "[approach]") {
     const auto refused = [](Harbour& h, Reason reason, DockStage stage) {
         h.look();
