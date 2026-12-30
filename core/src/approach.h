@@ -26,10 +26,25 @@ struct ApproachHead {
     // periods (ticks were lost) are flown by the last order that arrived, an Approach order with
     // stages of its own: coast_acceleration until plan_brake_tick, then retreat_acceleration for
     // retreat_time, then the brake to AgentMemory::rest_velocity; a period with two of them in it
-    // gets the mean. Not zero: release A's orders coast there, these do not.
+    // gets the mean. Not zero: release A's orders coast there, these do not. They start from the
+    // velocity the order itself has reached by then (planned_velocity and the schedule), not from
+    // the body's: a pilot flies the changes its order asks for, and what the body was pushed to
+    // stays. Braking from the body's velocity instead was wrong by 0.08 m/s after a gap that
+    // followed a gap, 0.25 m at the end.
     std::array<Vec3, max_latency_ticks> in_flight{};
     std::uint32_t in_flight_count = 0;
     double lead = 0;                    // s, in_flight_count * dt
+    // What such periods leave open, for the certificate (RetreatQuery); 0 unless the last order is
+    // past its coast before the next can take effect.
+    //   slip   m. Accelerations of at most A within a period let the velocity stray from the
+    //          straight line between its ends by at most 2 A s (dt - s) / dt, the position by
+    //          A dt^2 / 3: for each period that got a mean, A the larger of retreat and brake.
+    //   drift  m/s. An order that brakes ends at the rest velocity. Whether the pilot takes off
+    //          what it was pushed to since, or only what the order says, nobody knows here: how
+    //          far the body's velocity is from the order's now, and no less than
+    //          DockView::uncertainty times the time since AgentMemory::plan_tick.
+    double slip = 0;
+    double drift = 0;
 };
 ApproachHead approach_head(const World& world, const DockView& dock);
 
@@ -52,9 +67,12 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
 // in at `speed` now and stays latch_time in the socket; infinity: none does. The body origin is
 // put on the axis at the shoe's present depth, moves in on the braking curve of approach_law, and
 // turns with the owner; contacts keep their velocity and grow as contact_path does, and so do
-// agents that are not guided and not Excluded. Steps of 0.25 s, at most 400. With `speed` 0 it
-// stays at its depth, and latch_time counts from now. A forecast, not a proof: a body that turns
-// towards the corridor later is met by the way out.
+// agents that are not guided and not Excluded. For an agent in the corridor a body that is nearer
+// than required_gap already does not "come" unless it comes 0.1 m nearer than it is now: else the
+// rule for a blocked way out (select_dock) would end where it is needed most. Steps of 0.25 s, at
+// most 400. With `speed` 0 it stays at its depth, and latch_time counts from now; with `speed` < 0
+// it moves out at -speed, until it is outside S, and that is the end of it. A forecast, not a
+// proof: a body that turns towards the corridor later is met by the way out.
 double corridor_forecast(const World& world, const DockView& dock, double speed);
 
 // May the corridor be entered? For v = Socket::approach_speed, then v / 2, then v / 4: at these
@@ -106,13 +124,15 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   are at best tier 2: it leaves if it can. If it is outside S then, |b - o| >= S, it becomes
 //   Leaving with CorridorSwept before the candidates are tried: with a plain plan keep_docks()
 //   makes it an ordinary agent, which can also go round what comes. Inside it could not.
-//   THE WAY OUT IS BLOCKED. If the best is tier 4 and its limiter is a body that is not guided (a
-//   contact other than the owner, an agent out of control), better() would drive it out, into that
-//   body, although the corridor may be the one safe place. So: with v = approach_speed when
-//   Inside, 0 when Leaving, if corridor_forecast(v) is infinity, `preferred` (Inside) or
-//   approach_law(0) as `coast` (Leaving) is taken, provided its way out is certified against the
-//   OWNER. It goes in, or stays, and leaves when it can. The evaluation stays what it is: tier 4,
-//   UnavoidableConflict with that body, because if orders stopped now it would go out.
+//   THE WAY OUT IS BLOCKED. If the best is tier 3 or 4 (traffic is only predicted, so it never
+//   makes a tier 4), or, when Leaving, of any tier but 0 with corridor_forecast(-withdraw_speed)
+//   finite, and its limiter is a body that is not guided (a contact other than the owner, an agent
+//   out of control), better() would drive it out, into that body, although the corridor may be the
+//   one safe place. So: with v = approach_speed when Inside, 0 when Leaving, if
+//   corridor_forecast(v) is infinity, `preferred` (Inside) or approach_law(0) as `coast` (Leaving)
+//   is taken, provided its way out is certified against the OWNER. It goes in, or stays, and leaves
+//   when it can. The evaluation is that of what is taken: with tier 3 or 4 UnavoidableConflict with
+//   that body, because if orders stopped now it would go out.
 //   The intent of every candidate is approach_intent().
 bool select_dock(const World& world, std::uint32_t dock, AgentMemory& memory,
                  std::span<ActiveBody> scratch, Decision& decision);
@@ -132,8 +152,11 @@ Retreat approach_remainder(const World& world, const DockView& dock, const DockM
 Path approach_intent(const World& world, const DockView& dock);
 
 // Turns the order make_order() built into an Approach order, for an agent Inside or Leaving:
-// kind, position, velocity (approach_head), the coast, the retreat, target_* and tolerances (the
-// socket at second 0), control_point; and, whatever make_order() took the candidate for,
+// kind, position and velocity (World::contingency after the orders in flight. Not approach_head():
+// select_dock() has written the new coast and retreat into the DockMemory by now, and after a gap
+// in the ticks the periods in flight are flown by the old ones), the coast, the retreat, target_*
+// and tolerances (the socket at second 0), control_point; and, whatever make_order() took the
+// candidate for,
 //                     acceleration             commit_time   valid_until_tick
 //   keep              0                        0             max(its brake_tick, tick)
 //   every other one   Candidate::acceleration  dt            Candidate::brake_tick
@@ -145,6 +168,13 @@ Path approach_intent(const World& world, const DockView& dock);
 // to its largest acceleration.
 void approach_order(const World& world, const DockView& dock, const DockMemory& memory,
                     const Decision& decision, Guidance& order);
+
+// After commit_plan() of an Approach order: what is in flight before the new order, into
+// AgentMemory::schedule, period by period as World::contingency flies it. commit_plan() has zeros
+// where the old schedule had run out (ticks were lost); an Approach order does not coast there. The
+// last entry, the candidate's own, is left as it is. The same numbers when no tick was lost, but
+// for rounding.
+void approach_schedule(const World& world, const DockView& dock, AgentMemory& memory);
 
 // The way out of an agent that is in a corridor and has no Approach plan yet, because it was locked
 // at the last tick: plan_retreat() with commit w x (w x r) for dt and nothing in flight but
