@@ -18,6 +18,9 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `intercept.h` | Would the intruder have hit the baseline, and the time shift that makes it |
 | `mission.h` | Several groups on moving frames with a membership that changes in flight (A04): the mission, its flight, its own evaluation on the same chord sweep, traces |
 | `cases.h` | The acceptance cases A02 to A05, each a battery of flights with its assertions and a report to read |
+| `docking.h` | Release B: `DockingSim`, turning vessels, latches, the host's programme, `cut_off_everywhere`, and `StandinDocking`, a stand-in for the coordinator that avoids nobody |
+| `docking_check.h` | `DockingChecker`: judges the realised motion of a docking flight, sharing no code with the core |
+| `docking_scenes.h` | B01, B02 and the scenes that break weak designs (`docs/design-b.md`, section 12); flown only once `step()` accepts sockets |
 
 ## Commands
 
@@ -92,3 +95,18 @@ outcome; the state hash is the same with and without them.
 - **Intercept.** The crossing "exercises avoidance" when the intruder, swept through the
   recorded baseline paths, comes inside the required 1 m gap. Otherwise `--shift auto` adds
   a run with the appearance time moved (same point, same velocity) so that it does.
+
+## Docking (release B)
+
+The host's side is here before the core's: `step()` of this build refuses a snapshot with
+sockets, so `fly_docking` with the library reports the flight as refused, which is a failure and
+not a pass. Until then `StandinDocking` gives the orders in the tests. It is no coordinator: one
+drone, one socket, no neighbours.
+
+- A body turns only where a scene asks for it (`ReferencePilotOptions::turns`). Everything of
+  release A flies as before, bit for bit.
+- The checker takes truth only: positions, attitudes and velocities of every physics tick, what
+  the host commanded, and the claims of the library (ready). It has no allowance for measurement
+  noise. `tests/test_docking_check.cpp` plants a fault for every rule.
+- A latched body has the motion of its seat. When it is let go it keeps `v + w x r` of the seat
+  and its turn rate; the checker measures that.
