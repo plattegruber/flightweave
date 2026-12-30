@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
-#include <string_view>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -325,16 +325,16 @@ TEST_CASE("docking: turned is a rotation", "[docking]") {
 }
 
 TEST_CASE("docking: every new enumerator has a name of its own", "[docking]") {
-    CHECK(std::string_view(describe(AssignStatus::NotImplemented)) != "unknown");
+    CHECK(std::string(describe(AssignStatus::NotImplemented)) != "unknown");
     for (int i = 0; i <= static_cast<int>(MatchReason::NotAvailable); ++i) {
-        CHECK(std::string_view(describe(static_cast<MatchReason>(i))) != "unknown");
+        CHECK(std::string(describe(static_cast<MatchReason>(i))) != "unknown");
     }
     for (int i = 0; i <= static_cast<int>(SeatReason::LeftEmpty); ++i) {
-        CHECK(std::string_view(describe(static_cast<SeatReason>(i))) != "unknown");
+        CHECK(std::string(describe(static_cast<SeatReason>(i))) != "unknown");
     }
     for (int i = 0; i <= static_cast<int>(Reason::Withdrawing); ++i) {
-        CHECK(std::string_view(describe(static_cast<Reason>(i))) != "unknown");
+        CHECK(std::string(describe(static_cast<Reason>(i))) != "unknown");
     }
-    CHECK(std::string_view(describe(Phase::Withdraw)) == "withdraw");
-    CHECK(std::string_view(describe(Phase::ReadyToRelease)) == "ready to release");
+    CHECK(std::string(describe(Phase::Withdraw)) == "withdraw");
+    CHECK(std::string(describe(Phase::ReadyToRelease)) == "ready to release");
 }
