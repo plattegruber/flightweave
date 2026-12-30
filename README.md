@@ -33,8 +33,9 @@ both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.00
 ## Status
 
 Release A (free flight and formation) is implemented. Release B (rendezvous, assignment) is
-implemented and passes its two acceptance cases, but it is **new**: a review that tries to break it is
-under way, and its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 8: rebuild
+implemented and passes its two acceptance cases, but it is **not safe to rely on yet**: a review found
+four serious faults that are being repaired ([what they are, and what a host can do](docs/limitations.md#docking)),
+and its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 8: rebuild
 everything that uses the library; states saved by an earlier build do not load, and `Memory` has grown
 from 261 kB to 372 kB, sockets or not.
 
@@ -60,7 +61,7 @@ What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | Flown by about 80 scenes and by random crowds. Safe in all but one of 1,200 noisy random flights (0.93 m from the vessel where 1 m is required), not always successful: 10 of 2,816 drones were not docked at the end. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **In repair.** Flown by about 80 scenes and by random crowds. In 2 of 9,000 random flights two drones came nearer than the required 1 m (0.39 m and 0.53 m), and three more serious faults were found. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |

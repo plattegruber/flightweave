@@ -26,8 +26,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
    rejected tick.
 7. **Low ids do more of the dodging.** Deterministic, stable, and visibly asymmetric.
 8. **The Unreal example's engine-facing half has never been compiled here.**
-9. **Docking is new and flown in one simulator only.** B01 and B02 pass, and what fails is listed
-   under [Docking](#docking). Release C, the assembly adapter, does not exist.
+9. **Docking is not safe to rely on yet.** B01 and B02 pass, but a review found four serious faults
+   that are being repaired. They are listed under [Docking](#docking), with what a host can do. Release C, the assembly adapter, does not exist.
 
 ## What the safety claim is, and what it assumes
 
@@ -376,23 +376,48 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 
 Release B, flown on the reference host and, for B01 and one seat of the cassette, through JetSelect.
 Never on another host and never on hardware. The full list is in
-[design-b.md](design-b.md#15-known-risks); what a host will notice:
+[design-b.md](design-b.md#15-known-risks).
+
+**Four serious faults, found by a review on 30 December 2026 and being repaired.** Each was
+reproduced with the reference host and its checker. None shows in B01 or B02:
+
+- **A drone that brakes much harder than it accelerates may leave its corridor when orders stop.**
+  The way out counts on `max_braking` in a direction in which it has only `max_acceleration`. With
+  1.0 and 3.0 m/s² 56 of 310 cut-offs in the geometry of B01 left the funnel; with a ratio of 2 there
+  were hardly any, with equal values none. **Until it is repaired, declare `max_braking` no larger than
+  `max_acceleration` for a drone that docks.**
+- **Two flying drones can come nearer than the required gap**, one of them in a corridor. In 2 of
+  9,000 random flights the gap was 0.39 m and 0.53 m where 1 m is required. Both had a declared thrust
+  lag of 0.1 s, and without the lag neither did it.
+- **A drone called back while a body crosses its corridor can back out into it.** 62 of 2,000 flights
+  made for this came nearer than 1 m, and the bounding spheres overlapped by up to 0.88 m. Without the call back
+  0 of 160. Until it is repaired, do not call a drone back while something is about to cross.
+- **A member that holds a slot near the owner can block a docking for ever:** in 32 of 84 cases
+  tried. With an owner that does not turn it was a slot within 20 degrees of the axis of the socket; with one that turns
+  it can be anywhere near. Give the member another slot for as long as somebody docks.
+
+What else a host will notice:
 
 - **A body that stops across the way out turns a drone back** when it can still leave safely, also
   one that is half way in, and in the scenes flown it did not get in again while the body was there. Four scenes that
   ask for the opposite are listed in the suite as known failures.
 - **`UnavoidableConflict` appears now and then in dense traffic with noise, a push or thrust lag:** in
-  11 of 1,200 random flights, 211 ticks in all. In none of the 1,200 did two flying drones come nearer than 1.5 m
-  (1 m is required).
+  98 of 9,000 random flights.
 - **A drone called back just outside the clearance of its vessel may dip into it** before it has
-  turned: 0.93 m of the required 1 m in one of those flights. It is in its funnel and on its way out.
+  turned: in 25 of those 9,000 flights, down to 0.85 m of the required 1 m, and further with a larger
+  `Socket::approach_speed` (0.46 m at 1.2 m/s). It is in its funnel and on its way out.
+- **`ReadyToLatch` is judged on the snapshots.** The tolerances may have been left by less than a
+  millimetre between two of them, so the hold on the true motion can be shorter than `hold_time`.
 - **It may take long, or never end.** From 15 m beside the owner a docking took 140 s instead of 58.
   With two or three orders in a row lost again and again nobody arrives. There is no time limit:
   that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.
 - **The hull is yours.** The library keeps the shoe in the funnel and the tilt within the tolerance.
   That nothing touches inside them is a promise the host makes with the numbers of the socket.
 - **An owner that manoeuvres harder than it declares** sends its drones out, on the certificate they had.
-- **Members that hold a slot near an owner in use** are led out of the way and stay off their slot.
+- **Members that hold a slot near an owner in use** are led out of the way and stay off their slot,
+  where that works at all (see above).
+- **A release that is withheld gives no reason.** An agent locked with `Withdraw` that is not granted
+  `ReadyToRelease` does not say who is in the way.
 
 ## Left for release C
 

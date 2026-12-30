@@ -904,6 +904,12 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 ## 15. Known risks
 
+**A review of the finished code (30 December 2026) found four serious faults, being repaired.** They are listed in
+[limitations.md](limitations.md#docking): the certified way out counts on the brake of a drone in a
+direction in which it has only its acceleration; a corridor and a drone in transit can lose the
+invariant under a declared thrust lag; a call back in front of a crossing body; an escort near the
+owner that blocks a docking for ever. Where the figures below say less, that list is right.
+
 **Known failures.** Five flights of section 12 do not do what is asked of them. They are flown
 in the suite with their demands unchanged; `known_failures` in `tests/test_docking_flight.cpp` lists
 them, and a listed scene that fails in another way, or not any more, turns the suite red.
