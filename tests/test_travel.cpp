@@ -103,7 +103,7 @@ TEST_CASE("travel: the way round a ball", "[travel]") {
     CHECK(bent > 2000);
     // Dead opposite, from inside, and nowhere at all.
     CHECK(d::way_round({20, 0, 0}, {-20, 0, 0}, {}, 10) ==
-          Approx(2 * std::sqrt(300.0) + 10 * (M_PI - 2 * std::acos(0.5))));
+          Approx(2 * std::sqrt(300.0) + 10 * (std::acos(-1.0) - 2 * std::acos(0.5))));
     CHECK(d::way_round({5, 0, 0}, {30, 0, 0}, {}, 10) == Approx(25));
     CHECK(d::way_round({5, 0, 0}, {5, 0, 0}, {}, 10) == 0);
     CHECK(d::way_round({0, 0, 0}, {30, 0, 0}, {}, 10) == Approx(30));

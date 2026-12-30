@@ -115,18 +115,22 @@ struct Answer {
     std::vector<Seat> seats;
 
     const Match& match(Id agent) const {
+        const Match* found = nullptr;
         for (const Match& one : matches) {
-            if (one.agent == agent) return one;
+            if (found == nullptr && one.agent == agent) found = &one;
         }
-        FAIL("agent " << agent << " did not take part");
-        return matches.front();
+        INFO("agent " << agent << " did not take part");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     const Seat& seat(Id socket) const {
+        const Seat* found = nullptr;
         for (const Seat& one : seats) {
-            if (one.socket == socket) return one;
+            if (found == nullptr && one.socket == socket) found = &one;
         }
-        FAIL("no socket " << socket);
-        return seats.front();
+        INFO("no socket " << socket);
+        REQUIRE(found != nullptr);
+        return *found;
     }
     Id socket_of(Id agent) const { return match(agent).socket; }
     bool has(Id agent) const {

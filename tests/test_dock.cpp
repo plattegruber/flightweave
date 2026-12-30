@@ -90,26 +90,32 @@ struct Port {
     }
 
     Agent& agent(Id id) {
+        Agent* found = nullptr;
         for (Agent& a : agents) {
-            if (a.id == id) return a;
+            if (found == nullptr && a.id == id) found = &a;
         }
-        FAIL("no such agent");
-        return agents.front();
+        INFO("no such agent");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     Socket& socket(Id id) {
+        Socket* found = nullptr;
         for (Socket& s : sockets) {
-            if (s.id == id) return s;
+            if (found == nullptr && s.id == id) found = &s;
         }
-        FAIL("no such socket");
-        return sockets.front();
+        INFO("no such socket");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     Contact& owner() { return contacts.front(); }
     const Guidance& order(Id id) const {
+        const Guidance* found = nullptr;
         for (const Guidance& g : orders) {
-            if (g.id == id) return g;
+            if (found == nullptr && g.id == id) found = &g;
         }
-        FAIL("no order");
-        return orders.front();
+        INFO("no order");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     const DockMemory* dock(Id id) const {
         for (std::uint32_t i = 0; i < previous->dock_count; ++i) {
