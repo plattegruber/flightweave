@@ -44,7 +44,7 @@ double interval_length(double t, double left) {
 }
 
 double growth_at(const RetreatQuery& query, double t) {
-    return 0.5 * query.uncertainty * t * t;
+    return query.slip + query.drift * t + 0.5 * query.uncertainty * t * t;
 }
 
 // m, by how much the whole interval of length `h` that ends at `t_end` is outside S + growth;
@@ -62,13 +62,13 @@ struct Shoe {
 };
 
 // What of the geometry stays the same along a path.
-struct Frame {
+struct ShoeFrame {
     const RetreatQuery& query;
     Vec3 offset{};        // m, owner axes: R(0)^-1 arm - p
     double spin = 0;      // rad/s, |w|
     double swing = 0;     // m, how far the attitude error moves the shoe at most
 
-    explicit Frame(const RetreatQuery& q)
+    explicit ShoeFrame(const RetreatQuery& q)
         : query(q),
           offset(rotate(conjugate(q.owner.orientation), q.arm) - q.shape.position),
           spin(length(q.owner.angular_velocity)),
@@ -97,7 +97,7 @@ struct Walk {
 
 // The certificate of one path, interval by interval (check_retreat in retreat.h). Gives up as
 // soon as the margin is no more than `floor`: the caller has something as good.
-Walk walk(const Frame& frame, const Path& path, double floor) {
+Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
     const RetreatQuery& query = frame.query;
     Walk result;
     Seen now{path.position - query.owner.position, path.velocity - query.owner.velocity};
@@ -205,7 +205,7 @@ Path lay_out(const RetreatQuery& query, double late, Vec3 coast, Vec3 retreat,
 }
 
 // check_retreat() that gives up on a margin of `floor` or less.
-Retreat check_above(const RetreatQuery& query, const Frame& frame, Vec3 coast, Vec3 retreat,
+Retreat check_above(const RetreatQuery& query, const ShoeFrame& frame, Vec3 coast, Vec3 retreat,
                     double retreat_time, Vec3 rest, double brake, double floor) {
     Retreat plan;
     plan.coast = coast;
@@ -292,11 +292,12 @@ bool brakes_outside(const RetreatQuery& query, const Start& start, Vec3 retreat,
 
 Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, double retreat_time,
                       Vec3 rest, double brake) {
-    return check_above(query, Frame(query), coast, retreat, retreat_time, rest, brake, -infinity);
+    return check_above(query, ShoeFrame(query), coast, retreat, retreat_time, rest, brake,
+                       -infinity);
 }
 
 Retreat plan_retreat(const RetreatQuery& query) {
-    const Frame frame(query);
+    const ShoeFrame frame(query);
     const Vec3 rest = query.owner.velocity;
     const Vec3 w = query.owner.angular_velocity;
 

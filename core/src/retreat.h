@@ -21,7 +21,7 @@
 // and from the last instant in the funnel on it is outside, through the brake and for `dwell`
 // after it. The owner is taken at constant velocity and constant angular velocity; what that and
 // the pilot may be wrong by is
-//   growth(t) = uncertainty * t^2 / 2
+//   growth(t) = slip + drift * t + uncertainty * t^2 / 2
 // and the shoe is taken to turn with the owner from its present attitude error on.
 // It is a proof for the whole path and not for samples of it: see check_retreat().
 #pragma once
@@ -54,6 +54,10 @@ struct RetreatQuery {
     double brake = 0;                 // m/s^2, the contingency brake b; the retreat is as strong
     double speed_cap = 0;             // m/s, relative to V, that the retreat stays below; > 0
     double uncertainty = 0;           // m/s^2
+    // m and m/s: how far off the place and the velocity may be to which the orders in flight take
+    // the body. 0 unless ticks were lost (ApproachHead, approach.h).
+    double slip = 0;
+    double drift = 0;
     double dwell = 0;                 // s
     double radius = 0;                // m, of the agent: Path::radius
 };

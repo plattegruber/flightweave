@@ -66,6 +66,8 @@ struct Mischief {
     Vec3 owner_push{};     // m/s^2
     Vec3 owner_twist{};    // rad/s^2
     Vec3 pilot_push{};     // m/s^2
+    Vec3 slip{};           // m, and drift, m/s: it is not where the orders in flight should take it
+    Vec3 drift{};
     double delay = 0;      // s, by which the retreat begins late
     Vec3 tilt{};           // rad, attitude error, owner axes, turning with the owner
     double tilt_decay = 0;  // 1/s
@@ -131,7 +133,8 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
         }
         const Vec3 a = k < stages.size() ? stages[k].acceleration : Vec3{};
         const double s = t - begun;
-        const Vec3 body = p0 + v0 * s + a * (0.5 * s * s) + how.pilot_push * (0.5 * t * t);
+        const Vec3 body = p0 + v0 * s + a * (0.5 * s * s) + how.slip + how.drift * t +
+                          how.pilot_push * (0.5 * t * t);
         const Vec3 owner = q.owner.position + q.owner.velocity * t + how.owner_push * (0.5 * t * t);
 
         // The pilot turns at the rate it was told; its error stays, dies away, or goes round.
@@ -150,9 +153,8 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
         const double depth = dot(y, q.shape.axis);
         const double side = length(y - q.shape.axis * depth);
         const double outside = length(body - owner) - q.keep_out;
-        const double room =
-                std::min(depth + q.shape.funnel_depth,
-                         q.shape.funnel_radius + q.shape.funnel_slope * std::max(depth, 0.0) - side);
+        const double width = q.shape.funnel_radius + q.shape.funnel_slope * std::max(depth, 0.0);
+        const double room = std::min(depth + q.shape.funnel_depth, width - side);
         const double best = std::max(outside, room);
         if (t == 0) {
             seen.started_inside = best >= 0;
@@ -161,7 +163,8 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
             seen.worst = best;
             seen.when = t;
         }
-        const double spare = best - 0.5 * q.uncertainty * t * t - q.tilt * length(arm);
+        const double spare = best - q.slip - q.drift * t - 0.5 * q.uncertainty * t * t -
+                             q.tilt * length(arm);
         if (t > 0 && spare < seen.tightest) {
             seen.tightest = spare;
             seen.tight_time = t;
@@ -228,6 +231,10 @@ inline Case draw(Random& random) {
     q.brake = random.in(0.6, 4);
     q.speed_cap = random.in(3, 15);
     q.uncertainty = random.in(0.01, 0.12);
+    if (random.chance(0.25)) {
+        q.slip = random.in(0, 0.01);
+        q.drift = random.in(0, 0.05);
+    }
     q.dwell = random.in(0, 4);
     q.coast_time = q.dt * std::floor(random.in(0, 3.99));
     q.commit_time = random.chance(0.8) ? q.dt : 0;
@@ -281,6 +288,8 @@ inline std::vector<Mischief> draw_mischief(const RetreatQuery& q, Random& random
         const double owner = random.unit() * (1 - pilot);
         const double twist = 1 - pilot - owner;
         m.pilot_push = way * (pilot * q.uncertainty);
+        m.slip = way * q.slip;
+        m.drift = way * q.drift;
         m.owner_push = way * (-owner * q.uncertainty);
         m.owner_twist = random.direction() *
                         (twist * q.uncertainty / (q.keep_out + length(q.arm)));
@@ -304,6 +313,8 @@ inline void aim_mischief(const RetreatQuery& q, const Retreat& plan, Vec3 rest, 
     for (const Vec3& way : {calm.out_of_funnel, calm.at_owner,
                             both * (1 / std::max(length(both), 1e-9))}) {
         m.pilot_push = way * q.uncertainty;
+        m.slip = way * q.slip;
+        m.drift = way * q.drift;
         // An error about `axis` moves the shoe along `way`, as far as the arm lets it.
         const Vec3 axis = cross(calm.arm, way);
         const Quat then = rotation(q.owner.angular_velocity * calm.tight_time) *
@@ -421,6 +432,8 @@ inline void judge_calm_case(std::uint64_t seed, Tally& tally) {
         return;
     }
     c.query.uncertainty = 0;
+    c.query.slip = 0;
+    c.query.drift = 0;
     c.query.tilt = 0;
     c.query.response = 0;
     const auto narrowed = [&](double factor) {
