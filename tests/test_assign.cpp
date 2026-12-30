@@ -518,10 +518,12 @@ Scene random_scene(std::mt19937_64& random) {
         }
         scene.agents.push_back(agent);
         if (pick(4) == 0 && agent.docking.socket != no_id) {
-            scene.put_in_corridor(agent.id, pick(6) == 0 ? some_socket() : agent.docking.socket,
-                                  pick(3) == 0   ? DockStage::Leaving
-                                  : pick(5) == 0 ? DockStage::Staged
-                                                 : DockStage::Inside);
+            // One draw after the other: compilers evaluate arguments in different orders.
+            const Id in = pick(6) == 0 ? some_socket() : agent.docking.socket;
+            const DockStage stage = pick(3) == 0   ? DockStage::Leaving
+                                    : pick(5) == 0 ? DockStage::Staged
+                                                   : DockStage::Inside;
+            scene.put_in_corridor(agent.id, in, stage);
         }
     }
     const std::uint64_t extra = pick(4);

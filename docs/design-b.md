@@ -443,8 +443,11 @@ price of an empty optional seat = empty + keep. Every seat then pays keep unless
 committed to it: a constant plus keep per broken pair.
 
 **Continuity.** A new match wins only if it saves more than 5 s per pair it breaks: two agents trade
-seats only for more than 10 s. With ±2 s of noise on the estimate no match changed **(E)**. An agent
-in a corridor is never moved.
+seats only for more than 10 s. An agent in a corridor is never moved. Flown (`test_assign.cpp`, 24
+flights of six drones to four seats of the cassette under release A's `step()`, w = 0, 0.02 and
+0.05, `assign()` on every coordination tick, the host doing at once what it says, noise of 0.3 and 1
+m and m/s on every coordinate it sees): no match changed. Without a keep price they change hundreds
+of times.
 
 **Settled before the match**, seat by seat, and never moved by it: the agent **locked** in it, else
 the one **in its corridor**, else the one **pinned** to it, and of several of one kind the lowest
@@ -455,7 +458,7 @@ seat gets `PinUnusable` (also if the pinned socket is missing), or `SeatLost`, a
 match for the other seats. The same words are in `assign.h`, `docking.h` and `roster.h`.
 
 **Shut.** A seat that is Occupied or Closed is offered to nobody new. The agent committed to it (of
-several the best claim, then the lowest id) keeps it and waits outside, unless an open **required**
+several the lowest id that may have it) keeps it and waits outside, unless an open **required**
 seat would stay empty without it. It is never moved to an optional one, however near. The seat is
 `missing` all the same if it is required. Before, an optional seat 13 s nearer took it.
 
@@ -467,13 +470,23 @@ are all they can have (Hall).
 
 **The estimate** is for one agent flying **alone**: round the owner's keep-out, with release A's
 ramp, cruise, brake and exponential end; turning if that takes longer; the corridor; the hold time.
-Mean error 0.43 s for lone flights **(E)**. With company it is a lower estimate: queues and traffic
-are not in it, and the field is called `arrival_alone` for that reason. It decides matches, never
-"ready".
+With company it is a lower estimate: queues and traffic are not in it, and the field is called
+`arrival_alone` for that reason. It decides matches, never "ready". Against lone flights of release
+A's `step()` to where the staging point of B01 is, 14 for each figure, 4 m/s: mean error 0.47 s, 1.2
+s at worst, beside an owner that does not turn; 0.93 s and 2.2 s at 0.02 rad/s. **From 0.05 rad/s on
+it is far off**: 9 to 15 s too early on average, 84 s at worst, because `step()` as it is loses time
+at a slot that turns with a body (it reports the goal inside the keep-out, or is blocked, for up to a
+minute). The corridor has not been flown.
 
-**Checked** by brute force on 40,000 random small tables: the integer sum and the order above pick
-the same match, 6,659 of them with an agent of a shut seat needed elsewhere. That is the table only;
-settling and the whole of `assign()` have not been run.
+**Checked** by brute force: the match on 60,000 random tables of up to 5 by 6, sum and list; the
+whole of `assign()` on 20,000 random scenes of up to 4 sockets and 5 agents, against every match
+there is under the rules of `assign.h`, with keep price, pins, corridors, shut seats, traits, pair
+costs, locked agents and missing owners, reasons included; least causes on every infeasible one of
+40,000 tables, that they are closed, one agent short, and that no part of them is.
+
+**Time**, one thread of a machine others were using: at 256 by 256 the match takes 0.05 to 10.5 ms
+on eleven tables, ordinary and adversarial, the canonical form included; all of `assign()` 18 to 23
+ms, most of it the 65,536 estimates.
 
 **Bounds.** O(S² A), scratch 4096 + 96 S + 96 A + 4 S A bytes (315,392 at 256 by 256). Integer sums:
 at most 2^20 empty optional seats at 1.1 · 10^9 ms stay below 2^52, and potentials stay within one
