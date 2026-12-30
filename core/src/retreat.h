@@ -1,0 +1,106 @@
+// Internal, release B. Module "retreat": the certified way out of a corridor.
+//
+// Next to a turning body neither "hold the velocity" nor "brake to the owner's velocity" is safe:
+// both leave the socket moving away sideways. So the contingency of an agent in a corridor has two
+// more stages than release A's (guidance.h, Approach):
+//
+//   orders in flight | commit a, dt | coast ac, Tc | retreat A, T | brake to V at the brake b | V
+//
+// with Tc = order_grace_ticks * dt + response_delay. At most max_latency_ticks + 4 =
+// max_path_segments pieces of constant acceleration, so it is an ordinary Path: every other body
+// is checked against it by the sweeps of release A. This module builds it and proves the one thing
+// they cannot: that it keeps clear of the OWNER.
+//
+// THE CERTIFICATE. At every instant t of the path, one of the two holds:
+//   outside     |b - o| >= S + growth(t):  release A's gap to the full owner
+//   in funnel   funnel_room(shoe) >= lost(t)
+// and from the last instant in the funnel on it is outside, through the brake and for `dwell`
+// after it. The owner is taken at constant velocity and constant angular velocity; what that and
+// the pilot may be wrong by is
+//   growth(t) = uncertainty * t^2 / 2
+// and the shoe is taken to turn with the owner from its present attitude error on.
+// It is a proof for the whole path and not for samples of it: see `lost` below.
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "flightweave/math.h"
+#include "model.h"
+
+namespace flightweave::detail {
+
+struct RetreatQuery {
+    // The body now, realised.
+    Vec3 position{};                  // m
+    Vec3 velocity{};                  // m/s
+    std::span<const Vec3> in_flight;  // m/s^2, one per latency tick (path.h, in_flight_schedule)
+    double dt = 0;                    // s
+    Vec3 commit{};                    // m/s^2, the candidate's own acceleration
+    double commit_time = 0;           // s; dt, or 0 for what is left of an earlier plan
+    double coast_time = 0;            // s, Tc
+    RigidState owner{};               // now
+    SocketShape shape{};
+    Vec3 arm{};                       // m, reference axes: R Q c now
+    double tilt = 0;                  // rad, attitude error now, whatever it is: it moves the shoe
+                                      // by at most tilt * |arm|, a chord being no longer than its arc
+    double keep_out = 0;              // m, S
+    double brake = 0;                 // m/s^2, the contingency brake b; the retreat is as strong
+    double speed_cap = 0;             // m/s, relative to V, that the retreat stays below; > 0
+    double uncertainty = 0;           // m/s^2
+    double dwell = 0;                 // s
+    double radius = 0;                // m, of the agent: Path::radius
+};
+
+struct Retreat {
+    bool certified = false;
+    // m, the least funnel_room - lost along the path; infinity if it is never in the funnel.
+    double margin = -infinity;
+    Vec3 coast{};             // m/s^2, ac
+    Vec3 retreat{};           // m/s^2, A
+    double retreat_time = 0;  // s, T
+    Path path{};
+};
+
+// Checks one given plan: `query.commit` and in-flight pieces, then these. `rest` and `brake` are
+// those of the plan (for an old one they may differ from what is planned now). Used for what is
+// left of the last plan, and by plan_retreat for its own.
+//
+// Nodes at a step h of 0.05 s while t < 0.5 s and of 0.1 s after. Node t stands for [t, t + h]:
+//   outside if |b - o - V t| - (|a| + b) h^2 / 8 >= S + growth(t + h)
+//   else, with y the shoe in the owner's axes and vr the speed relative to V,
+//     lost = growth(t + h) + curve + tilt |arm|  (tilt only for t > 0)
+//     curve = (|a| + 2 |w| (vr + |w| |b - o| + brake h) + |w|^2 (|b - o| + |arm|)) h^2 / 8
+//     room = min(depth + funnel_depth - lost,
+//                funnel_radius + funnel_slope max(depth, 0) - side - lost (1 + funnel_slope))
+//   `curve` bounds how far the true path between two nodes strays from the straight line between
+//   them, and both regions contain the segment between two points of them.
+// Certified: every room >= 0, outside from some node on without a break, and at rest_time + dwell
+// still |b - o| >= S + growth.
+Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, double retreat_time,
+                      Vec3 rest, double brake);
+
+// The way out after the candidate acceleration `query.commit`.
+//   1. The plain plan: coast 0, retreat_time 0. If it is outside from beginning to end it is
+//      taken: it is exactly release A's contingency, and an agent that holds it can become
+//      ordinary again.
+//   2. Else, with r1, r2 the positions relative to the centre at the beginning and end of the
+//      coast, and v2 the velocity at its end relative to V + w x r2:
+//        ac = w x (w x r1)                      it turns with the owner
+//        ff = w x (w x r2) + 2 w x v2
+//        N  = the axis at that time
+//        room = way along N from r2 to |r| = S
+//        L  = brake, or speed_cap^2 / (2 room) if that is less
+//      For each lead q of 1/2, 1/4, 3/4, 0, 1 (how much of the axis's turning is followed), three
+//      rounds of
+//        T = (u + sqrt(u^2 + 2 a room)) / a,  u = max(0, -v2 . N)        (first a = L)
+//        d = N + (w x N) (2/3) q T
+//        a = the larger root of |ff + a d| = L;  none, or below 1e-3: next lead
+//      give A = ff + a d. T is then lengthened in steps of 0.25 s, at most 24, from where the
+//      path is outside for good, until the brake after it keeps outside too.
+//   Of the certified leads the one with the largest margin wins, the earlier one on a tie.
+// Not certified: `margin` is the best that was found and `path` belongs to it, so that the
+// callers can still take the least bad.
+Retreat plan_retreat(const RetreatQuery& query);
+
+}  // namespace flightweave::detail

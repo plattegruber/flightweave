@@ -45,6 +45,7 @@ endif()
 
 # One file per internal module; see docs/design.md, "Module split".
 set(FLIGHTWEAVE_SOURCES
+  ${PROJECT_SOURCE_DIR}/core/src/approach.cpp
   ${PROJECT_SOURCE_DIR}/core/src/arena.cpp
   ${PROJECT_SOURCE_DIR}/core/src/arrival.cpp
   ${PROJECT_SOURCE_DIR}/core/src/assign.cpp
@@ -55,9 +56,11 @@ set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/describe.cpp
   ${PROJECT_SOURCE_DIR}/core/src/detour.cpp
   ${PROJECT_SOURCE_DIR}/core/src/diagnostics.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/dock.cpp
   ${PROJECT_SOURCE_DIR}/core/src/flock.cpp
   ${PROJECT_SOURCE_DIR}/core/src/giveway.cpp
   ${PROJECT_SOURCE_DIR}/core/src/hashing.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/match.cpp
   ${PROJECT_SOURCE_DIR}/core/src/planning_limits.cpp
   ${PROJECT_SOURCE_DIR}/core/src/membership.cpp
   ${PROJECT_SOURCE_DIR}/core/src/memory.cpp
@@ -67,11 +70,15 @@ set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/preferred.cpp
   ${PROJECT_SOURCE_DIR}/core/src/progress.cpp
   ${PROJECT_SOURCE_DIR}/core/src/resolve.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/retreat.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/roster.cpp
   ${PROJECT_SOURCE_DIR}/core/src/route.cpp
   ${PROJECT_SOURCE_DIR}/core/src/select.cpp
   ${PROJECT_SOURCE_DIR}/core/src/sides.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/socket.cpp
   ${PROJECT_SOURCE_DIR}/core/src/step.cpp
   ${PROJECT_SOURCE_DIR}/core/src/sweep.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/travel.cpp
   ${PROJECT_SOURCE_DIR}/core/src/validate.cpp)
 add_library(flightweave STATIC ${FLIGHTWEAVE_SOURCES})
 add_library(flightweave::flightweave ALIAS flightweave)
