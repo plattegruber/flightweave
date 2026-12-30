@@ -110,3 +110,20 @@ drone, one socket, no neighbours.
   noise. `tests/test_docking_check.cpp` plants a fault for every rule.
 - A latched body has the motion of its seat. When it is let go it keeps `v + w x r` of the seat
   and its turn rate; the checker measures that.
+
+Flown against the prototype of the core (not in this repository), B01, B02 and most of the
+scenes pass, and these fail. They are left as they are, for the core to answer:
+
+| Scene | What fails |
+|---|---|
+| 3c, a body stops 19 m out, 0.5 m/s | the drone comes to 0.30 m of the body (1 m is required) and never gets ready |
+| 8b, both without a pilot in the corridor | the one who is in the way is not named |
+| 9, when is the crew ready | the prototype has no `required_missing` |
+| 17, 3 orders in 10 lost, w = 0.2, latency 2 and 4 | `UnavoidableConflict` on 2 ticks each |
+| push and noise together, seed 1 | ready claimed when the truth had held for 0.467 s of the 0.5 s |
+| crowd, seeds 77 and 138 of 0 to 199, both with noise | `UnavoidableConflict` on 13 ticks each; 489 of 491 drones latched, no rule of the checker broken |
+
+Two expectations differ from the table of the design. In 3b to 3d the drone shut in by the body
+may report a conflict that names that body (section 4.2 and risk 14 say so, the table says
+none). B02 sets `withdraw_speed` to 1.5 m/s: at the default of 1 m/s the way out took 11.85 s
+of the 10 s it may take.
