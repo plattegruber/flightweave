@@ -17,6 +17,10 @@ implementation should reach; they are not results of the code in this repository
 is an acceptance result. Figures marked **(E)** were measured by the authors of the three competing
 designs with other prototypes and not repeated.
 
+**Revised once.** A later review found nine major and eight minor defects in the first version of
+this page. The rules that answer them were flown in the prototype too, except where section 14 says
+that they were not. All figures marked (P) are from that second state unless they say "before".
+
 Contents: [decisions](#1-decisions) · [contract](#2-the-contract-in-one-page) ·
 [keep-out](#3-the-keep-out-and-the-one-pair-that-may-break-it) · [in the
 corridor](#4-in-the-corridor) · [order, pilot, attitude](#5-order-pilot-and-attitude) ·
@@ -44,9 +48,9 @@ what is certified and against what. The rows below are the outcome.
 | Order | `OrderKind::Approach` with two more stages, evaluated by `reference()` as a motion of the body origin | The pilot needs nothing new but the attitude; the way out is in the order and works with no fresh data | `go_to` on the socket (no acceleration limit, no way out); a table of samples |
 | Who commits a match | The host, by `Agent::docking = {socket, Approach}` on every tick | The brief: the host owns locks and assignment. `step()` keeps no opinion of its own | `step()` calling `assign()`; a commit event |
 | Lock acknowledgement | `FlightState::Excluded` with `docking.socket` set | Exists already, is level-triggered, survives save and replay | A lock event; a socket field the host must keep in step with it |
-| Size of the owner | The library covers the docked agents itself, from the slot pose | Growing the proxy at the moment of the lock (10 to 14.97 m) put agents nearby inside the keep-out at once **(E: 44 ticks)** | "The host enlarges the proxy" |
-| Waiting | On a sphere round the owner that does **not** turn with it, beyond where a retreat ends | Turning places failed at high spin and stood where a retreat ends (deadlock at w = 0.1 rad/s) **(P)** | Waiting at a point further out on the axis |
-| Letting go | `Phase::ReadyToRelease` says when the way out is clear of everybody, with 1 m to spare | An agent that appears beside others without a certified way out breaks the induction: 273 conflict ticks in 3 flights **(P)** | Unlock at any time (still accepted, just not certified) |
+| Size of the owner | The library covers the docked agents itself, from the slot pose, and lets the owner grow when an agent is let in, at a moment when nobody's way of stopping lies inside the larger sphere | Growing the proxy at the moment of the lock (10 to 14.97 m) put agents nearby inside the keep-out at once **(E: 44 ticks)**; growing it at the commitment did the same to an escort at 16 m **(P: 57 ticks)** | "The host enlarges the proxy"; growing at the commitment |
+| Waiting | On a sphere round the owner that does **not** turn with it, beyond where a retreat from **any** of its sockets ends | Turning places failed at high spin and stood where a retreat ends (deadlock at w = 0.1 rad/s) **(P)** | Waiting at a point further out on the axis |
+| Letting go | `Phase::ReadyToRelease` says when the way out is clear of everybody, with 1 m to spare, and of the ways out granted before it on the same tick. It holds for the next snapshot | An agent that appears beside others without a certified way out breaks the induction: 273 conflict ticks in 3 flights **(P)**; two released together from seats 7 m apart came within 0.40 m **(P, before)** | Unlock at any time (still accepted, just not certified) |
 | Unknown accelerations | A learnt bias, limited to the declared uncertainty | Without it 60 of 555 flights never became ready under a steady push **(E)** | An integrator on the position error (winds up while waiting) |
 | Match | Exact least cost in integers, shortest augmenting paths, one canonical answer | 256 by 256 in 4 to 5 ms, 24 ms at worst **(E)**; bounded; optimal | Greedy nearest; an auction (time depends on the prices); floating-point costs (ties depend on order) |
 | Price of change | One price per committed pair that is broken | "How much must a new match win by" has one answer in seconds | A factor; a price per agent moved that a newcomer does not pay |
@@ -66,12 +70,13 @@ what is certified and against what. The rows below are the outcome.
 4. The host latches and sets `FlightState::Excluded`, keeping `docking.socket`.
 5. `command = Withdraw` cancels. Outside the corridor it takes effect in the same tick.
 6. To undock: `Withdraw` while still `Excluded`, wait for `Phase::ReadyToRelease`, then `Active` on
-   the next tick.
+   the next tick. A grant holds for that one snapshot and lapses with it; a crew may be told to
+   leave all at once, and is let go in an order that keeps their ways out clear of each other.
 
 The library never latches, never decides on a match inside `step()`, never moves an agent to another
 socket and never reports ready while a tolerance is not met. It cannot see hulls. The host promises
 that a hull whose shoe is in the funnel, turned as ordered to within `capture.angle * (1 +
-min(depth, 1 m) / 1 m)`, touches nothing fixed to the owner.
+min(depth, 1 m) / 1 m)`, touches nothing fixed to the owner, **docked neighbours included**.
 
 ---
 
@@ -94,13 +99,17 @@ From |b − o| ≥ S on, release A's own check against this owner holds and noth
 ±5, y = ±5.55, z = −5.65, axis −z): **19.55 m**.
 
 **Funnel.** Depth ≥ −capture.position and distance from the axis ≤ funnel_radius + funnel_slope ·
-max(ξ, 0). Defaults 0.10 m and 0.25.
+max(ξ, 0). Defaults 0.10 m and 0.25. It is an endless cone, so its axis must lead away from the
+owner: a socket with s · n < 0 is refused with `AxisInward`, for this agent and not for the tick.
+Before that rule a B01 socket with its axis turned round led the drone through the middle of the
+owner to `ReadyToLatch`; now it stays 52.9 m away **(P)**.
 
 | Pair | Region | Checks |
 |---|---|---|
 | agent and the owner of its socket | \|b − o\| ≥ S | release A: I at the owner's velocity, else F |
 | the same | nearer than S | the shoe is in the funnel, attitude inside the envelope, and a certified way out exists (section 4.3). No I, F or N against this owner |
-| agent and any other body, docked neighbours at the same owner included as spheres of theirs or of the grown owner | everywhere | I, F and N as in release A, on the approach's own paths |
+| agent and any other body: guided, uncontrolled, other contacts | everywhere | I, F and N as in release A, on the approach's own paths |
+| agent in a corridor and an agent **locked** at the same owner | nearer than S | **none.** The locked one is part of the owner, whose sphere is the one body left out. Only the host's hull promise covers it: seats 7 m apart leave the spheres 0.4 m |
 | two agents in two corridors of one owner | everywhere | I, F and N; 1.5 m between the spheres |
 
 **Speeds inside.** Closing at most `approach_speed` (0.5 m/s), and never more than u(ξ) = sqrt(2 B ξ
@@ -108,12 +117,35 @@ max(ξ, 0). Defaults 0.10 m and 0.25.
 0.1 m, falling exponentially at the end. On the way out the retreat may use the whole contingency
 brake.
 
-**The owner's size.** Everybody but the agent itself sees the owner large enough for every seat that
-is taken or being approached (`grown_radius`). The agent itself sees it with every *other* seat
-filled (`full_radius`), whether or not they are, so S does not jump while it is inside. With the
-cassette both are 15.0 m: a docked neighbour reaches 10.47 + 3.3 = 13.8 m. A compound owner that is
-in use counts as one sphere; two drones beside a large flat vessel are therefore kept further out
-than they need be (risk 6).
+**The owner's size.** With reach(j, a) = |seat of a in socket j| + radius of a, who **counts** is an
+agent locked in j, one in the corridor of j, and the one that has the turn for j and has been
+*cleared*. A commitment does not count, however long it stands. Three sizes follow:
+
+| Size | Covers | Used for |
+|---|---|---|
+| `grown_radius` | proxy and reach of everybody who counts | everybody who has no dock at this owner |
+| `seen_radius` | the same without the agent itself | an agent with a dock while it is outside. Its own entry must not put it in conflict |
+| `full_radius` | `seen_radius` and its own reach in every *other* socket, filled or not | S and the staging point only, so neither moves when a neighbour is latched |
+
+An agent that is merely committed to the socket another one is flying into changes none of them. At
+the cassette all three are 15.0 m: a docked neighbour reaches 10.47 + 3.3 = 13.8 m. A compound owner
+whose size is more than its proxy counts as one sphere; two drones beside a large flat vessel are
+then kept further out than they need be (risk 6).
+
+**When it grows** (`ask_for_room` in `dock.h`). After every agent's contingency for this tick is
+known and before anybody decides, the agent with the turn is cleared if nobody's contingency comes
+nearer than the required gap to the sphere as it would become, and no S of an agent in a corridor
+would move. Then everybody's remaining plan is as good against the larger owner as it was against
+the smaller, and the induction of release A goes on. Otherwise it waits on station,
+`OwnerCrowded`, and names who is in the way. An agent whose **station** rides with the owner and
+lies too near is led outward first, `MakingRoom`: a preference like release A's `give_way`, never a
+permission. One without a goal is not moved, only named; the turn passes on as in section 7.
+
+**(P)** An escort on a slot 14.8 to 24 m from the centre: 0 conflict ticks (before: 57 at 16 m, 37
+at 18 m); from 16 m it is led out to 21.5 m. It stays off its slot for as long as somebody is
+docked there. Three passers-by at 15 to 16 m, and an agent of radius 6 m committed while another is
+in the corridor: 0. An agent at 16 m that never leaves: the docking waits and names it; it goes in
+25 s after the other one has gone.
 
 ---
 
@@ -125,6 +157,11 @@ The staging point is the point on the axis where the body origin is full_radius 
 `staging_gap` from the centre: 17.3 m in B01 (ξ = 5.63 m), 22.3 m at the cassette (ξ = 13.7 m). It
 moves with V + w × r and the agent holds on it with release A's `Hold`, the control point being the
 body origin so that turning does not move it.
+
+Staying there takes |w|² r of acceleration and |w| r of speed. If either is more than
+`station_share` (0.7) of what the agent has, the docking is refused with `SpinTooFast` before it
+gets a turn. **(P)** With a share of 0.75 the drone still arrived, after 51 s; with 0.865 a weak one
+did, after 73.6 s, and the ordinary one did not; from 1.05 on nobody does.
 
 Why 4.0 m and not the least possible: a Hold on a turning point may stray by the comfort margin and
 what the turn costs, so an agent can be held only from about 1.25 + 2.0 + 0.1 |w| S on. A gate at S
@@ -147,11 +184,26 @@ it), `coast` (stay), `brake` (leave now), `keep` (what is left of the last plan)
 only the outward law, `brake` and `keep`. All go through release A's `evaluate()` against every body
 but the owner.
 
+**When the way out is blocked** by a body that nobody guides, no plan is certified, and the least
+bad by release A's order was to leave: a drone 7 m clear of a body that had stopped across its way
+out flew out into it and stayed there **(P, before: 1,689 steps closer than 1 m, hull contact in one
+variant)**. Now, if nobody is forecast to come where it is going, it goes on in, or stays where it
+is when it is to leave, and leaves when the way is free. The status is `UnavoidableConflict` all
+the while, because if orders stopped it would go out. If the forecast finds a body coming while the
+agent is still outside S, it gives the corridor up and is an ordinary agent, which can go round.
+**(P)** The same scenes: 0 steps too close, 0 contacts, and the random flights unchanged.
+
 ### 4.3 The way out, and its certificate (`retreat.h`)
 
     orders in flight | commit, dt | coast ac, Tc | retreat A, T | brake at b to V | V for ever
 
-Tc = one grace tick + response time. ac = w × (w × r) keeps the body turning with the owner while
+Tc = one grace tick. **What is certified is what is ordered**: these stages are the fields of the
+`Approach` order, and `reference()` of it is this path. A body that answers late is covered against
+the owner by certifying a second path, whose retreat begins `response_time` later. It is not in the
+order, and against the *other* agents the lag is covered by the tracking tolerance alone (risk 11).
+From 0.5 s of declared response on B01 is refused, `NoWayOut` **(P)**; up to 0.45 s it is not.
+
+ac = w × (w × r) keeps the body turning with the owner while
 nobody knows yet that orders have stopped. A is one constant acceleration, at most the contingency
 brake (1.7 m/s²), that leaves along the axis and leads its turning; its size is found from a
 quadratic, with five leads tried and the one with most room taken. T ends where the path is outside
@@ -172,20 +224,38 @@ has a kink at depth 0 and is convex on either side of it only. A first version t
 by one missed both, by millimetres. Judged by intervals the same flights are certified, with the
 same times, except the cassette about x at 0.15 rad/s, which is now refused.
 
-Worst cases **(P)**: B01 is inside S for at most 1.85 s after the last order, the cassette 3.8 s,
-top speed relative to the centre 6.9 m/s. The way out ends at about twice the depth of S.
+**Orders that were lost** (`ApproachHead`). A release A pilot holds its velocity when nothing new
+comes, so release A counts periods without an order as zero. A pilot with an `Approach` order flies
+its coast and then its retreat. The head of the next plan, the remainder and the bias therefore take
+what that order says for such periods.
+
+**`brake` and `keep` as orders** (table at `approach_order`). `brake`, "leave now", is a plan like
+the others: the first period of the retreat is its committed acceleration, commit_time = dt, and a
+coast and a new retreat follow. `keep` commits nothing: commit_time 0, valid until the plan it keeps
+ran out, or this tick if that is past.
+
+Worst cases **(P)**: B01 is inside S for at most 1.85 s after the last order, the cassette 4.05 s,
+top speed relative to the centre 6.4 m/s. The way out ends at about twice the depth of S.
 
 ### 4.4 Entry (`entry_test`, `corridor_forecast`)
 
 Let in only if, at once: on station within 0.25 m and 0.10 m/s; turned to within 1° and 1°/s; nobody
-else in the corridor; a certified way out exists from **every** depth on the way in, at this
-approach speed, or half, or a quarter; no body is forecast to come through until latch_time after
-arrival; and the first plan is tier 0. The entry test is what makes a socket that turns too fast a
-*refusal outside* (`SpinTooFast`) and not a surprise inside.
+else in the corridor; the owner has been allowed to grow (section 3); a certified way out exists
+**at these depths**: every 0.1 m to 1 m, every 0.5 m from there to the depth of S, and that one, at
+this approach speed, or half, or a quarter; no body is forecast to come through until latch_time
+after arrival; and the first plan is tier 0. Between those depths nothing is shown. It is a filter
+that turns a socket nobody could leave into a *refusal outside* (`NoWayOut`); what makes the flight
+safe is the certificate of every tick.
+
+The forecast watches other contacts and agents that are **not guided**. A guided one is met by I, F
+and N, and gives way.
+
+Cost **(P)**: about 1.1 ms per agent, once or twice in a turn; the average tick is unchanged.
 
 Limits found **(P)**: B01's sphere up to w = 0.24 rad/s (turn_share · turn_rate), the cassette
-turning about its x axis up to 0.14 rad/s, there at a lowered approach speed (ready after 124 s, not
-44).
+turning about its x axis up to 0.135 rad/s, there at a lowered approach speed (ready after 124 s,
+not 44). At 0.14 rad/s it is refused; the first version let it in, because its eight depths left out
+those at which there was no way out.
 
 ---
 
@@ -234,41 +304,56 @@ asked to do anything.
 ## 6. The states of a docking
 
 `DockStage` in Memory; a stage is per agent with a docking. `wanted` = command Approach for this
-socket and no reason against it (list in `dock.h`, `resolve_docks`).
+socket and no reason against it (list in `dock.h`, `resolve_docks`). "The turn" is `front`: at most
+one agent per corridor has it (section 7).
 
 | From | Event | To | Order, phase, reason |
 |---|---|---|---|
 | none | command Approach | Transit | `Hold`/`Velocity` to the waiting or staging point, `Staging` |
 | Transit | next for the corridor (`front`) and on station | Staged | `Hold`, `Align` |
 | Transit | not next | Transit | waits, `Waiting`: `SocketTaken`, `CorridorTaken` |
-| Staged | off station (pushed, gave way) | Transit | `Staging`; keeps its turn |
+| Staged | off station (pushed, gave way) | Transit | `Staging`; keeps its turn, and its clock runs on |
 | Staged | aligned, entry tests pass | Inside | `Approach`, `FinalApproach` |
-| Staged | a test fails | Staged | `Waiting`: `Aligning` (status Valid), `CorridorTaken`, `CorridorSwept`, `SpinTooFast` |
-| Staged | could not enter for turn_time and somebody else could use the turn | Transit, stepped back | goes to a waiting place, no turn for turn_time |
+| Staged | a test fails | Staged | `Waiting`: `Aligning` (status Valid), `CorridorTaken`, `OwnerCrowded`, `NoWayOut`, `CorridorSwept` |
+| Transit, Staged | has the turn, and for turn_time came no nearer to the staging point or could not enter; somebody else at this owner wants in | Transit, stepped back | goes to a waiting place with the reason it had, else `Stalled`; no turn for turn_time |
+| Transit | the same, nobody else there | Transit, stepped back | after 3 turn_time. On station it keeps the turn |
 | Transit, Staged | Withdraw, None, or another socket named | none (or Transit for the other one) | ordinary agent in the same tick |
 | Transit, Staged | locked by the host | none | order `None` |
 | Transit, Staged | socket or owner gone, or its track too old | Transit | `MissingTarget`, `SocketMissing`; release A's order without a goal |
 | Transit, Staged | socket Occupied, Closed or locked by another | Transit | waits outside, `SocketTaken`. The match stands |
-| Transit, Staged | it may not dock here now: `CannotDock`, `StagingTooClose`, `SpinTooFast`, `OwnerManoeuvring` | Transit | waits outside, `Waiting` with that reason. The first three also lose the turn |
+| Transit, Staged | it may not dock here: `CannotDock`, `AxisInward`, `SpinTooFast`, `StagingTooClose`; or not now: `OwnerManoeuvring` | Transit | waits outside, `Waiting` with that reason. All but the last also lose the turn |
 | Inside | all tolerances for hold_time | Inside | `ReadyToLatch`, for as long as it stays true |
 | Inside | tolerance lost after ready | Inside | `FinalApproach` again; the hold time starts anew |
 | Inside | Withdraw, None, or another socket named, **at any depth** | Leaving | `Withdraw`, `Withdrawing` |
+| Inside | no nearer to the socket for turn_time, and neither ready nor within the tolerances | Leaving, stepped back | `Withdraw`, `Stalled`. It does not turn round on the way out |
 | Inside | socket Occupied, Closed, taken; owner accelerates too much; spins up; turn ability lost | Leaving | `Withdraw` with that reason |
-| Inside | socket gone, moved in the owner's axes, or owner gone or its track too old | Leaving | leaves by the remembered socket and owner, `SocketMissing` |
-| Inside | a body forecast through the corridor | Inside | `preferred`, `nudge`, `coast` drop to tier 2: a certified leave wins, `CorridorSwept` |
+| Inside | socket gone, moved in the owner's axes (tolerance below), or owner gone or its track too old | Leaving | leaves by the remembered socket and owner, `SocketMissing` |
+| Inside, nearer than S | a body forecast through the corridor | Inside | `preferred`, `nudge`, `coast` drop to tier 2: a certified leave wins, `CorridorSwept` |
+| Inside, outside S | the same | Leaving | gives the corridor up, `CorridorSwept`; with a plain plan an ordinary agent from the next tick on |
+| Inside, Leaving | no certified plan, because an unguided body blocks the way out | unchanged | goes on in, or stays; `UnavoidableConflict` naming it (section 4.2) |
 | Inside | out of the funnel or beyond the attitude envelope, nearer than S | Leaving | `OffApproach` |
-| Leaving | wanted again, depth ≥ 1 m, well inside the funnel, aligned | Inside | `FinalApproach` |
+| Leaving | wanted again, not stepped back, depth ≥ 1 m, well inside the funnel, aligned | Inside | `FinalApproach` |
 | Leaving | outside: the plain brake is certified | none, or Transit if still Approach | ordinary agent; back of the queue |
-| Inside, Leaving | locked by the host, **ready or not** | none | order `None`; the owner is as large as it was, so nothing jumps |
+| Inside, Leaving | locked by the host, **ready or not** | none | order `None`; it counted already, so nothing jumps |
+| Transit, Staged | locked by the host without having been let in | none | order `None`; the owner grows on that tick, over whoever is there: the host's doing |
 | Inside, Leaving | not in the snapshot | none | as in release A |
 | Inside, Leaving | not guided any more (`Uncontrolled`, no authority) | Leaving | order `None`, `ControlLost`; when control comes back it is taken up from where it is |
+| Leaving, not guided | outside S and not on its way back | none, or Transit if still Approach | the corridor is free again |
+| Leaving, not guided | stays inside S | Leaving | keeps the corridor; who waits names it. To tow it out or to lock it is up to the host |
 | any | its group or slot changes | unchanged | the slot is not used until the docking ends; then the new one |
 | any | tick rejected, orders late | unchanged | the pilot flies the order: after expiry it leaves |
-| locked (no stage) | command Withdraw | none | order `None`; `ReadyToRelease` while the way out is clear |
+| locked (no stage) | command Withdraw | none | order `None`; `ReadyToRelease` on the ticks on which the way out is clear (section 7) |
 | none, Transit, Staged | Active, shoe in the funnel of the socket it names, nearer than S; any command | Inside | wanted: as above; else Leaving in the same tick |
 
 After a rejected tick or a missed one the agent may be on its way out when the next order comes.
 That order starts from where it is; `Inside` continues inwards if it is still in the funnel.
+
+**When a socket has moved.** Its pose is compared with the one at entry: another owner, position off
+by more than 0.01 · capture.position, or axis or orientation by more than 0.01 · capture.angle, with
+q and −q the same. Less is rounding and ignored. Corridor, approach speed, funnel, the funnel's end
+and motion_uncertainty stay those of the entry until the agent is out; state and capture tolerances
+count as the snapshot has them. Compared bit for bit, a pose that jittered by 1e-15 m turned the
+drone back 483 times in 200 s; now it is ready after 31.75 s **(P)**.
 
 At release the body has the velocity of its seat, V + w × R s, and the shoe that of the socket: the
 departing point keeps its tangential velocity because nobody changes it.
@@ -282,27 +367,56 @@ departing point keeps its tangential velocity because nobody changes it.
   docked side by side must share one: at the cassette, seats 10 m and 11.1 m apart have 3.4 m
   between them and need not.
 - **Who is next.** Higher `Agent::priority`, then longer waiting, then lower id. Only the next one
-  goes to the staging point.
-- **Where the others wait.** At rest relative to the owner's centre on a sphere of radius |s + n x|,
-  x = max(ξ_staging, 2 ξ(S)) + 2 radius + 1.5 + `waiting_distance`, in the direction they came from,
-  each rank a berth (2 radius + 3.5 m) further out. B01: 29.5 m. That is beyond the end of a retreat
-  (which gathers speed up to S and needs as much again to stop).
+  goes to the staging point. Those behind it name the one that has the corridor or goes first.
+- **How long a turn lasts.** It is counted from the moment it is given, whatever the stage.
+  `turn_best` is the nearest the agent has been to its staging point; without progress for
+  `turn_time` the turn is over. Once it has been on station nothing sets the clock back, so
+  flickering between Transit and Staged does not. In the corridor the same clock runs on the depth.
+- **Where the others wait.** At rest relative to the owner's centre on a sphere of radius E + own
+  radius + largest radius + 1.5 + `waiting_distance`, in the direction they came from, each rank a
+  berth (2 · largest radius + 3.5 m) further out. E is the largest |s + n x|, x = max(ξ_staging,
+  2 ξ(S)), over **every** socket of that owner and every agent bound for it. B01: 29.5 m. That is
+  beyond the end of any retreat there (which gathers speed up to S and needs as much again to
+  stop), also from a deep seat on another side.
 - **Occupied by something else** (`Occupied`, `Closed`): the agent waits outside as above; if it is
   inside it leaves. The host reopens the socket and it resumes, without a new command.
 - **Another body in the corridor.** Forecast before entry until latch_time after arrival. A body
   that turns into the corridor later is met by leaving, as far as there is time (section 9).
 
-**Why nobody waits for ever.** Inside corridors no one waits for anyone outside, and every way out
-is certified against those who wait. So the only things that can hold a corridor are an agent that
-is ready and a host that does not latch (the host's business: it sees `ReadyToLatch`), and one that
-is next and cannot enter. The second steps back after turn_time when somebody else could use the
-turn, waits at least turn_time and joins at the back. Rotation of turns, not a proof: a set of
-sockets where nobody can ever enter stays waiting and says why, agent by agent.
+- **Letting a crew go** (`grant_releases`). Those that are locked with command `Withdraw` are asked
+  about in order of priority, then id, when all orders are made. One is refused while somebody is in
+  its corridor or was granted a shared one on this tick, while its way out is not certified, or
+  while that comes nearer than required gap + `release_margin` to anybody's published plan. The way
+  out of one that is granted counts as a body for the next. So the host may let go all of the
+  granted, or any of them. Nothing is remembered: a grant that is not used by the next snapshot has
+  lapsed, and is asked for afresh. One that is granted and never let go keeps those behind it
+  waiting; the host takes its command back.
 
-Measured **(P)**: four neighbours with corridors of their own all locked in 49 to 64 s for w = −0.15
-to 0.2 rad/s; the same four through one corridor in 171 to 182 s; 270 random flights with 1 to 8
-drones and cancels, undocks, noise and latency: 618 of 622 docked within 330 s, the other four on
-their way (node by node certificate; 131 of the flights repeated with the final one: 317 of 320).
+**What can hold a corridor.** Inside corridors no one waits for anyone outside, and every way out is
+certified against those who wait. What is left:
+
+| Who | Ends by |
+|---|---|
+| ready, and the host does not latch | the host; it sees `ReadyToLatch` |
+| has the turn and does not arrive, or arrives and cannot enter | stepping back after turn_time |
+| in the corridor and comes no nearer | backing out after turn_time, `Stalled` |
+| not guided, drifting out | leaving S |
+| not guided, and stays inside S | the host; it is named to whoever waits |
+| shares the corridor and undocks | leaving S |
+
+Who steps back waits at least turn_time and joins at the back. That is rotation of turns, not a
+proof: a set of sockets where nobody can enter stays waiting and says why, agent by agent.
+
+Measured **(P)**: four neighbours with corridors of their own all locked in 56 to 61 s for w = −0.15
+to 0.2 rad/s; the same four through one corridor in 173 to 174 s. 660 random flights with 1 to 8
+drones and cancels, undocks, noise and latency: 1,522 of 1,527 docked within their time (before:
+1,517). Of the other five two were in their final approach, two circled a turning owner in search of
+a staging point that lies inside release A's comfort distance from it, and one waited behind one of
+these (risk 10).
+
+Two crew members 7 m apart that share a corridor and undock on one tick: the second is let go after
+16.6 s, 0 conflicts (before: 69 and 68 ticks, least gap 0.40 m). Four from the cassette with
+corridors of their own: all on the first tick, least gap 2.72 m; through one corridor: 12 s apart.
 
 ---
 
@@ -314,12 +428,14 @@ with reasons. It changes nothing; the host commits what it likes of the answer. 
 
 **Objective**, in this order:
 
-1. as many required seats filled as possible (each empty one costs 2^52);
-2. the least sum, in whole milliseconds, of arrival estimate + `PairCost::seconds` per filled seat,
+1. as many **open required** seats filled as possible (each empty one costs 2^52);
+2. as few agents as possible taken from a seat that is shut (each costs 2^42);
+3. the least sum, in whole milliseconds, of arrival estimate + `PairCost::seconds` per filled seat,
    `keep_price` (5 s) per committed pair broken, `empty_price` (600 s) per optional seat left empty;
-3. of all matches with that sum, the lexicographically smallest list of agent ids by ascending
+4. of all matches with that sum, the lexicographically smallest list of agent ids by ascending
    socket id.
 
+Two matches differ in time by less than 2^40, so each price is out of reach of the ones below it.
 Optional seats do not outrank time: an optional seat nobody can reach within 600 s stays empty.
 
 **How the keep price gets into a linear cost.** cost(s, a) = t + pair + (committed ? 0 : keep),
@@ -330,13 +446,18 @@ committed to it: a constant plus keep per broken pair.
 seats only for more than 10 s. With ±2 s of noise on the estimate no match changed **(E)**. An agent
 in a corridor is never moved.
 
-**Settled before the match**, and never moved by it: locked; in a corridor for its socket; pinned. A
-pinned pair is kept whatever it costs and even if the traits do not fit: the host said so. Pinned to
-a missing socket or one with somebody else in it: `PinUnusable`.
+**Settled before the match**, seat by seat, and never moved by it: the agent **locked** in it, else
+the one **in its corridor**, else the one **pinned** to it, and of several of one kind the lowest
+id. In the corridor means stage Inside or Leaving with command `Approach` for that seat still: one
+that is backing out to try again is not sent elsewhere. A pinned pair is kept whatever it costs and
+even if the traits do not fit: the host said so. Who had one of the last two claims and lost the
+seat gets `PinUnusable` (also if the pinned socket is missing), or `SeatLost`, and takes part in the
+match for the other seats. The same words are in `assign.h`, `docking.h` and `roster.h`.
 
-**Not open.** A seat that is Occupied or Closed can only be kept by the agent that is committed to
-it, which then waits outside. It is `missing` all the same if it is required. So an occupied seat
-does not cancel its waiter, and does not draw new agents.
+**Shut.** A seat that is Occupied or Closed is offered to nobody new. The agent committed to it (of
+several the best claim, then the lowest id) keeps it and waits outside, unless an open **required**
+seat would stay empty without it. It is never moved to an optional one, however near. The seat is
+`missing` all the same if it is required. Before, an optional seat 13 s nearer took it.
 
 **Infeasible.** `feasible` is true only if every required seat is open and matched, or locked.
 Otherwise the answer is still the best match, `Seat::missing` marks the empty ones, and `in_cause`
@@ -349,6 +470,10 @@ ramp, cruise, brake and exponential end; turning if that takes longer; the corri
 Mean error 0.43 s for lone flights **(E)**. With company it is a lower estimate: queues and traffic
 are not in it, and the field is called `arrival_alone` for that reason. It decides matches, never
 "ready".
+
+**Checked** by brute force on 40,000 random small tables: the integer sum and the order above pick
+the same match, 6,659 of them with an agent of a shut seat needed elsewhere. That is the table only;
+settling and the whole of `assign()` have not been run.
 
 **Bounds.** O(S² A), scratch 4096 + 96 S + 96 A + 4 S A bytes (315,392 at 256 by 256). Integer sums:
 at most 2^20 empty optional seats at 1.1 · 10^9 ms stay below 2^52, and potentials stay within one
@@ -365,26 +490,35 @@ separate.
 **Claim B.** If all orders stop at any tick at which an agent in a corridor had a tier 0 to 3 order,
 then until it is outside S its shoe stays in the funnel; once outside it stays outside; and all the
 while it keeps the required gap from every other agent with the same rest velocity and from every
-body at rest in the owner's frame. Release A's claim for all other pairs is untouched.
+body at rest in the owner's frame. Release A's claim for all other pairs is untouched: **no
+commitment and no entry puts a bystander in conflict.** Two pairs are left out, and nothing is
+claimed for them: an agent in a corridor and one locked at the same owner, and a bystander at an
+owner in which the host locks an agent that had not been let in.
 
 **Argument.** The certificate of section 4.3 covers the owner for the whole path. For the others the
 path is an ordinary contingency, checked by I like any other; `keep`, the remainder of last tick's
 plan, is always a candidate, so the induction of release A goes through. An agent enters only with a
-tier 0 plan.
+tier 0 plan. The owner grows only on a tick on which every bystander's remaining plan already keeps
+clear of the larger sphere (`ask_for_room`), so that plan is still a candidate afterwards. A body
+that appears by being let go has a certified way out that is clear of everybody's plan and of the
+others let go with it; that holds for one tick, and the grant for one snapshot.
 
 **Assumptions**, besides those of release A:
 
 1. The owner's motion departs from constant velocity and constant angular velocity by at most
    `motion_uncertainty` (0.05 m/s²) at the agent's distance, for as long as the way out takes (up to
-   4 s). |w| and |r| have no other limit than that the entry test passed.
+   4.1 s). |w| and |r| have no other limit than that the entry test passed.
 2. The pilot flies the order to within `pilot_uncertainty` · 1.7 = 0.034 m/s² of acceleration and
-   keeps turning at the ordered rate after orders stop; its attitude error does not grow.
+   keeps turning at the ordered rate after orders stop; its attitude error does not grow. It
+   answers no later than `Ability::response_time`; that is certified against the owner, not against
+   the other agents.
 3. Thrust along the outward axis is available at the docked attitude: axis limits in that direction
    are > 0 and truthful, and the whole contingency brake can be had there.
 4. The host's promise about the hull (section 2), and sockets that say where they are.
 5. The way in and out is planned only through the funnel. Another body that starts to turn towards
-   the corridor after entry is **not** covered: checks F and N see it, and the agent leaves if it
-   can.
+   the corridor after entry, or stops in the way out, is **not** covered: checks F and N see it, and
+   the agent leaves if it can, or keeps to the corridor if it cannot (section 4.2). If orders then
+   stop as well, it flies out into that body.
 6. The agent entered with this library's order. One unlocked without `ReadyToRelease` has a way out
    from the owner, but nobody has checked it against others.
 
@@ -392,11 +526,15 @@ tier 0 plan.
 owner manoeuvres harder than declared (the agent leaves, `OwnerManoeuvring`, on the certificate it
 had).
 
-**Evidence of the prototype (P).** Orders were cut at every tick of the approach: 43,944 cut-offs
-with spheres and the cassette, w from 0 to 0.24 rad/s about three axes, with steady pushes: 0 left
-the funnel, 0 hull contacts. The check can fail: with a push eight times the declared one 9 of 2,052
-left it, at sixteen times 332 did and 16 hulls touched. That is evidence for the construction, not
-for the code to come: the implementation has to repeat it (section 12).
+**Evidence of the prototype (P).** Orders were cut at every tick of the approach: 14,944 cut-offs in
+18 cases with spheres and the cassette, w from 0 to 0.24 rad/s about three axes, with a steady push,
+latency, and response times of 0.3 and 0.45 s: 0 left the funnel, 0 hull contacts (43,944 of the
+state before gave 0 as well). The check can fail: with a push eight times the declared one 9 of
+2,052 left it, at sixteen times 332 did and 16 hulls touched (before). In the 660 random flights 0
+steps were outside the regions of section 3 and 0 hulls touched; the least distance between two
+spheres was 1.62 m. **Four flights had conflict ticks, 33 in all**, every one with sensor noise
+(risk 1); none came from a commitment or an entry. That is evidence for the construction, not for
+the code to come: the implementation has to repeat it (section 12).
 
 ---
 
@@ -404,20 +542,29 @@ for the code to come: the implementation has to repeat it (section 12).
 
 | Struct | New | Validated |
 |---|---|---|
-| `Snapshot` | `sockets` | ids unique; owner_kind Contact, axis unit to 1e-6, tolerances > 0, slope in [0, 1], else `SocketOutOfRange` |
+| `Snapshot` | `sockets` | ids unique; owner_kind Contact, axis unit to 1e-6, slope in [0, 1], funnel_radius in (0, 1] m, capture.position in (0, funnel_radius], capture.angle in (0, 0.1] rad, the other tolerances > 0, else `SocketOutOfRange` |
 | `Agent` | `docking` | command is an enumerator; two locked in one socket: `SocketLockedTwice` |
 | `Ability` | `turn_rate`, `turn_acceleration` | ≥ 0. 0 means "not to be turned": `CannotDock` |
 | `Contact` | `acceleration`, `angular_acceleration` | finite, bounded |
 | `Guidance` | `angular_velocity`, `socket`, `position`, `coast_acceleration`, `retreat_acceleration`, `retreat_time` | |
-| `Memory` | `dock_count`, `docks`; version 7 | count ≤ max_agents |
+| `Memory` | `dock_count`, `docks`; version 7, and 8 with `cleared`, `turn_tick`, `turn_best` | count ≤ max_agents |
 | `Config` | `docking` | ranges in `settings.h`. None depends on dt: a host that never docks cannot be refused for them |
 | `Limits` | `sockets`, `docking` | 0 without release B |
 | `AgentDebug` | shoe against socket, retreat | |
-| `GroupReport` | `unmatched` is used | |
+| `GroupReport` | `unmatched` is used, `required_missing` | |
+
+**When a group is ready.** `arrived` counts guided members within the `ArrivalPolicy`, those with a
+socket only at `ReadyToLatch`, and members that are locked, unless their command is `Withdraw`.
+`required_missing` counts, at the owners a member is committed to or locked in, the required sockets
+in which nobody is locked and for which nobody is `ReadyToLatch`; whose member that would be does
+not matter. `ready` is true if all guided and locked members have arrived, there is at least one,
+and `unmatched` and `required_missing` are 0. So with seat 3 of B02 shut the group is not ready
+however well the other three sit. Not flown.
 
 New `Reason`, `Phase` and `Problem` values are at the end of their enums: no number of release A
 changed. Not problems but reasons: socket not in the snapshot, owner missing, socket taken, two
-agents committed to one socket (the second waits), staging too close.
+agents committed to one socket (the second waits), staging too close, an axis that leads into the
+owner.
 
 **Determinism.** Same rules as release A: + − × ÷ and sqrt only, `turned()` by a series, order of
 input irrelevant (sockets by ascending id, docks by ascending agent id), nothing accumulated but the
@@ -425,9 +572,10 @@ bias. `rebase()` moves the owner's remembered position and velocity.
 
 **Hashes.** `hash(orders)` includes the new fields only for orders that have an orientation or the
 kind `Approach`, so all order hashes of release A are what they were. State hashes changed with
-memory_version 7.
+memory_version 7 and again with 8; with the version number put back, the 35 pinned ones are the old
+ones.
 
-**Sizes.** `Guidance` 488 bytes (was 376), `DockMemory` 416, `Memory` 367,672 (was 261,168).
+**Sizes.** `Guidance` 488 bytes (was 376), `DockMemory` 432, `Memory` 371,768 (was 261,168).
 Workspace + 128 per socket + 1,024 per docking agent; for a host without sockets unchanged. The four
 seats of B02 with six candidates need 6.7 kB more.
 
@@ -446,7 +594,7 @@ agents, 90.5 against 89.7 µs for 30, 2.446 against 2.435 ms for 256; the 30-dro
 | Field | Default | What it trades |
 |---|---|---|
 | `staging_gap` | 4.0 m | less is quicker, but below 3.42 m (B01) a Hold does not come to rest |
-| `waiting_distance` | 4.0 m | room beyond the end of a retreat |
+| `waiting_distance` | 4.0 m | room beyond the end of the farthest retreat of that owner |
 | `entry_position`, `entry_speed` | 0.25 m, 0.10 m/s | |
 | `entry_angle`, `entry_rate` | 1°, 1°/s | the hull promise allows twice capture.angle at 1 m |
 | `approach_brake_fraction` | 0.35 | of the planning acceleration; the rest is for disturbances |
@@ -454,14 +602,17 @@ agents, 90.5 against 89.7 µs for 30, 2.446 against 2.435 ms for 256; the 30-dro
 | `pilot_uncertainty` | 0.02 | of the contingency brake |
 | `withdraw_speed` | 1.0 m/s | an unhurried way out |
 | `latch_time` | 10 s | how far ahead the corridor must be free |
-| `turn_time` | 20 s | before the next one may try |
+| `turn_time` | 20 s | without progress, before the next one may try; and before one in the corridor backs out |
 | `turn_share` | 0.8 | of turn_rate that following the owner may use |
+| `station_share` | 0.7 | of acceleration and speed cap that staying at the staging point may use |
 | `release_margin` | 1.0 m | more than the required gap, before `ReadyToRelease` |
 
 `Socket`: funnel 0.10 m + 0.25 per m, approach_speed 0.5 m/s, motion_uncertainty 0.05 m/s², capture
-0.05 m, 0.05 m/s, 1°, 0.5°/s, 0.5 s. A precession counts as uncertainty: 0.0032 rad/s² at 19.5 m is
-0.062 m/s², more than the default. `MatchPolicy`: keep_price 5 s, empty_price 600 s, cruise_speed 4
-m/s.
+0.05 m, 0.05 m/s, 1°, 0.5°/s, 0.5 s. The way out is certified with the shoe swung by capture.angle,
+so capture.angle · |c| has to stay well below capture.position: 0.03 rad with a shoe 4 m from the
+origin and 0.10 m let nobody in, `NoWayOut` **(P)**. A precession counts as uncertainty: 0.0032
+rad/s² at 19.5 m is 0.062 m/s², more than the default. `MatchPolicy`: keep_price 5 s, empty_price
+600 s, cruise_speed 4 m/s.
 
 ---
 
@@ -520,13 +671,51 @@ Drones 11 to 16 start 40 to 80 m off; 12 is pinned to seat 2, 16 lacks trait 1. 
 checker, same limits.
 
 **Scenes that break weak designs**, each a test: w = 0.2 and 0.24; w = 0.3 (must refuse outside,
-`SpinTooFast`); cassette about x at 0.14 (slow) and 0.16 (refuse); start on the far side,
+`SpinTooFast`); cassette about x at 0.13 (slow) and 0.15 (refuse); start on the far side,
 (−80,30,20); four neighbours, own corridors and one shared; a vessel of 4 m sweeping the corridor at
 entry and at contact; cancel at 10 cm, at 1 m, at the staging point; socket closed at contact and
 reopened; socket gone at contact; owner gone at contact; lock while not ready; unlock without
 asking; undock with two waiting; owner accelerating 0.05, 0.1 declared, 0.2 undeclared; latency 0 to
 4 ticks; permuted input; `rebase()` in the corridor; save and restore in the corridor; regrouping in
 the corridor; a seed-driven crowd (1 to 2 vessels, 1 to 8 drones, 200 flights).
+
+**The scenes of the second review.** Each is a test the implementers must fly, with the checker on.
+In all of them: 0 conflict ticks, 0 steps outside the allowed regions, 0 hull contacts. The last
+column is what the prototype did **(P)**, to compare with, not to pass by.
+
+| # | Scene | Must | Prototype |
+|---|---|---|---|
+| 1a | Two locked in seats 7 m apart, one corridor, both `Withdraw` on one tick; w = 0, 0.1. Let go whoever is granted | never two granted on one tick; the second once the first has left the corridor and is clear | 16.6 s, 17.85 s |
+| 1b | The same 10 m apart; the crew of four at the cassette, own corridors and one shared; latency 0 to 2; w to 0.2 | own corridors: together, gap ≥ 1.5 m planned; shared: one by one | first tick, 2.72 m; about 12 s apart |
+| 1c | A grant is not used; it is used one tick late; one of several granted stays locked | it is asked afresh every tick; who is let go stays certified | not flown |
+| 2a | 10 m sphere, two sockets, one corridor; agent 1 has 0.5 m/s², w = 0.2 and 0.18 | agent 1 `SpinTooFast` without ever having the turn; agent 2 enters | 30.1 s, 26.1 s |
+| 2b | The same at w = 0.1 | agent 1 gets a turn and loses it; agent 2 enters | agent 1 `NoWayOut` (2 mm short); 57.1 s |
+| 2c | An agent pushed on and off its station for longer than turn_time while another waits | the turn ends turn_time after the last progress | pushed 10 times from 11.5 s on; 2 enters at 42.4 s |
+| 3a | 15 m sphere, X on the rim taken, Y deep at (0, 0, −5.65) with axis −z, a waiter for X that comes from below | the one for Y gets ready | 90.7 s, waiter at 53.8 m |
+| 3b | An agent inside that comes no nearer for turn_time: approach speed 0.2 m/s and a body that stops 30 m out | `Stalled`, backs out, the next one gets the turn | from 68.0 s; 2 enters at 84.5 s |
+| 3c | A body of 1 m that appears after entry, crosses at 1.5 m/s and stops 19, 21, 22, 24, 27, 30 m out on the axis; approach speed 0.1 and 0.5 m/s | never nearer than 1 m to it; at 0.5 m/s it goes in and gets ready, at 0.1 m/s it gives the corridor up | ready at 37 to 38 s; 2 enters at 24.4 s |
+| 3d | The same at 24 m, with `Withdraw` when it is in front of the socket; then the body goes away | stays in the corridor; leaves when the way is free | the same |
+| 4a | An escort on a slot at 14.8, 16, 18 and 24 m; at 20 s a drone 100 m away is committed | no jump at the commitment; the escort is led out, `MakingRoom`; docked | escort to 21.5 m |
+| 4b | An agent without a goal at 16 m that stays; then leaves at 90 s | `OwnerCrowded` naming it, no entry; entry after it has left | enters at 115.3 s |
+| 4c | Three passers-by at 15 to 16 m during entry | 0 conflicts for them too | 0 |
+| 5 | Axis turned round, w = 0, 0.02, 0.1 | `AxisInward`; never nearer than S; the tick is not rejected | 52.9 m |
+| 6 | `assign()`: committed to a shut required seat, optional open one 13 s nearer; then a required open one that only this agent can fill | stays; then moves | table only |
+| 7 | `assign()`: pinned against in the corridor, in the corridor against locked, two in one corridor, two pinned, one `Leaving` with `Approach` | one seat one agent; the loser has its reason and may get another seat | not run |
+| 8a | An agent loses guidance in the corridor and drifts out | the next one enters once it is outside S | 40.9 s |
+| 8b | The same, and it stays inside S; then the host locks it or tows it out | the corridor stays taken and it is named; then it is free | first part; never enters |
+| 9 | B02 with seat 3 shut; then a member unmatched on its slot; then all locked | `ready` false, `required_missing` 1; false; true | not flown |
+| 10 | A second agent, of 3.3 and of 6 m, is committed to the socket while the first is at 0.5 and 0.3 m; w = 0.1, 0.2, 0.23 | S and the staging point of the first do not move by a bit | 0 conflicts |
+| 11 | Random spins to 0.24 rad/s at B01 and the cassette: compare `entry_test` with a scan every 0.01 m | what is let in and has a gap in between flies by a slower candidate | cassette 0.135 in, 0.14 refused |
+| 12 | Socket position alternating by 1e-15 m; q and −q alternating; a move just below and just above the tolerance | no turning back, except above | 31.75 s |
+| 13 | capture.angle 0.11, capture.position above the funnel, funnel_radius 1.1 | `SocketOutOfRange` (in `test_docking_surface.cpp` already) | |
+| 14 | The order of every candidate, `brake` and `keep` too, through `reference()` | equals the certified path, second for second | not run as a test |
+| 15 | response_time 0.1 to 0.45 s with a pilot that begins the retreat that much later, cut-offs at every tick; 0.5 s | 0 leave the funnel; `NoWayOut` | the same |
+| 16 | Two seats 7 m apart, one locked, one coming in | docks; the checker's hulls do not touch | w = 0, 0.05, 0.1: ready at 48 s, spheres 0.40 m, hulls 3.20 m |
+| 17 | Latency 0 to 4; 1, 2 and 3 orders lost now and then in the corridor; w = 0.05, 0.2 | never outside the funnel. With one lost it docks | **not reached** at w = 0.2 with latency 2 and 4, where one lost order in seven is enough to keep it out; with 3 lost it never docks and leaves each time. Safe in all of them |
+
+Three more that the prototype showed to be hard: an agent parked 15 to 16 m from the centre of the
+10 m sphere that is then committed (ready after 140 s, from 17 m on after 58 s: risk 10); a crowd at
+a quickly turning owner; push and noise together.
 
 ---
 
@@ -551,16 +740,18 @@ only by agreement of all.
 - `step.cpp`: the calls listed at the head of `dock.h`. `AgentView::dock = npos` for all first. Skip
   every call when there are neither sockets nor docks in the previous Memory. After
   `dock_targets()`, a guided agent with a dock and no plan yet gets `rest_velocity` from its target.
-  Remove nothing else.
-- `giveway.cpp`: an agent does not give way to the owner of its own docking.
+  Remove nothing else. `ask_for_room()` after the last contingency and before the first decision;
+  `grant_releases()` after the last order.
+- `giveway.cpp`: an agent does not give way to the owner of its own docking. Where it has found
+  nothing, `make_room()` is asked.
 - `planning_limits.cpp`: in the two derating conditions an `Approach` plan is treated like a `Hold`:
   its achieved acceleration says nothing about authority.
 - `preferred.cpp`, `cruise_for`: for an agent with a dock the leg is `leg + riding` in place of the
   larger of the two; else it trails a turning staging point for ever at a speed equal to the point's
   own.
 - `orders.cpp`: `approach_order()` and `dock_order()` after the order is made.
-- `diagnostics.cpp`: `GroupReport::unmatched`; a member with a socket counts as arrived only while
-  `ReadyToLatch`; the debug fields.
+- `diagnostics.cpp`: `GroupReport::unmatched`, `required_missing` and `ready` as in section 10; the
+  debug fields.
 - `validate.cpp`: remove `refuse_docking` and its call. `Problem::NotImplemented` keeps its number.
 
 **Done when**: no `FLIGHTWEAVE_STUB` is left; the cases tagged `[stub]` are replaced; orders and
@@ -576,11 +767,11 @@ Errors in the three designs that the judges or the prototype showed, and what be
 | Error | Now |
 |---|---|
 | Gate at S + 1.25 m cannot be reached | staging_gap 4.0 m, `StagingTooClose` |
-| The spin limit was derived for one speed and does not hold at another | tested at entry, over every depth, at the speed to be flown |
+| The spin limit was derived for one speed and does not hold at another | tested at entry, at stated depths, at the speed to be flown |
 | Certificate of a nominal state; no `keep`; fixed curvature | realised state; `keep` is a candidate; bow from the actual path |
 | "Any other body is covered by the check" | not a body that turns later: assumption 5 |
 | Checker trusted the body origin | it judges the shoe, the tilt, the closing speed and the hull |
-| Proxy grows when the lock is acknowledged | the owner is grown before anyone goes near |
+| Proxy grows when the lock is acknowledged | it grows when an agent is let in, and only when nobody is in the way (below, 4) |
 | Crew undocking: no way to say so, and an agent left alone in a socket | `ReadyToRelease`; an agent in a funnel is taken as Inside whatever the command |
 | Optional seats outranked any flying time | `empty_price` |
 | Keep price per agent moved: a newcomer displaced a committed agent for nothing | per broken pair |
@@ -589,6 +780,35 @@ Errors in the three designs that the judges or the prototype showed, and what be
 | Release without naming the socket | `docking.socket` stays set |
 | `reference()` for both the shoe and the origin | the origin, always |
 
+**The second review**, of the first version of this page and its headers. "Flown" is the prototype.
+
+| # | Defect | Now | Flown |
+|---|---|---|---|
+| 1 | A crew was let go all at once, 0.40 m apart | granted one after the other; each way out counts for the next; a grant lapses with the snapshot | yes |
+| 2 | One with the turn that never arrives held it for ever | the turn is counted from when it is given; `SpinTooFast` before the turn | yes |
+| 3 | Who waits could stand where another socket's retreat ends | radius over every socket of the owner; `Stalled` in the corridor | yes |
+| 4 | The owner grew at the commitment | grows when let in, when nobody is in the way; `MakingRoom`, `OwnerCrowded` | yes |
+| 5 | An axis into the owner was flown | `AxisInward` | yes |
+| 6 | A shut required seat lost its agent to an optional one | `shut_price` | table only |
+| 7 | Two agents settled into one seat | per seat, in one stated order; `SeatLost` | no |
+| 8 | One without guidance held the corridor for ever | free once it is outside S and not coming back | yes |
+| 9 | A group was ready with a required seat empty | `required_missing` | no |
+| 10 | A second commitment moved S of the agent inside | only who is locked or let in counts | yes |
+| 11 | "Every depth" was eight | 0.1 m and 0.5 m steps, and called that | yes |
+| 12 | Socket pose compared bit for bit | tolerance, named fields | yes |
+| 13 | capture.angle and the funnel unbounded | ranges in `validate.cpp` | tested |
+| 14 | `brake` and `keep` not defined as orders | table at `approach_order` | as flown |
+| 15 | Certified path not the one ordered | the order's own; the late one certified as a second | yes |
+| 16 | Table claimed a check against docked neighbours | not checked, and said so | |
+| 17 | Lost orders counted as zero acceleration | the stages of the last order | yes |
+
+On 16: to check them as spheres is not honest work. Neighbours whose spheres overlap when docked are
+allowed, so the check would have to be switched off exactly where it matters; and where they do not
+overlap, the funnel already keeps the distance the host laid the sockets out with.
+
+Found while settling these: with a blocked way out an agent flew out into what blocked it (section
+4.2, scenes 3c and 3d). The review had not shown it.
+
 Found while writing the interface: a rule `speed_gain · dt < 1` in `validate()` refused release A
 hosts with a period of 0.5 s. The law limits the gain itself.
 
@@ -596,11 +816,13 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 ## 15. Known risks
 
-1. **Conflicts under noise.** In 270 random flights of the prototype 4 had tier 3 or 4 ticks (23 in
-   all): with noise on position and velocity a gap of 1.50 m is measured as 1.49. No sphere came
-   nearer than 1.93 m to another in truth. Same as release A; not solved.
-2. **Release at high spin.** w = 0.2 with two waiting: 5 conflict ticks after the release.
-   `release_margin` was chosen for it and is not enough there.
+1. **Conflicts under noise. Not solved.** In 660 random flights of the prototype 4 had tier 3 or 4
+   ticks, 33 in all (before: 8 and 160). All four had sensor noise, most a push as well: two
+   certified ways out that must stay 1.50 m apart are measured as 1.36 to 1.50 m. No sphere came
+   nearer than 1.62 m to another in truth. Same as release A.
+2. **Release at high spin.** With w = 0.2 and two waiting the first version had 5 conflict ticks
+   after the release. None since the grants are checked against each other and the waiters stand
+   further out, in the few cases flown. `release_margin` is a choice, not a proof.
 3. **A long way round.** With slow turning (0.05 rad/s) and the socket on the far side a drone can
    chase the staging point for a minute. It arrives.
 4. **The forecast is no proof** (assumption 5), and the time it looks ahead is a guess about the
@@ -610,16 +832,31 @@ hosts with a period of 0.5 s. The law limits the gain itself.
    a smaller capture.angle.
 6. **Compound owners** count as one sphere while in use. Long vessels lose the space beside them.
 7. **Uncertainty is quadratic in time.** A socket deep inside a large keep-out needs a long way out:
-   at 3.8 s 0.05 m/s² is 0.36 m of funnel, with the pilot's share 0.61 m. Twice the declared
+   at 4.05 s 0.05 m/s² is 0.41 m of funnel, with the pilot's share 0.69 m. Twice the declared
    uncertainty made 3.6 % leave the funnel, four times 27 % **(E)**.
-8. **Memory is 41 % larger** for every host, docking or not. Accepted: capacity is a compile-time
+8. **Memory is 42 % larger** for every host, docking or not. Accepted: capacity is a compile-time
    choice.
 9. **Many required seats, few agents**: the cause shown is one of several.
+10. **An agent beside the owner may take long.** Release A stalls an agent that is within the
+    comfort distance of a sphere and whose goal is round the corner: from 16 m to a point at 23 m on
+    the other side it does not arrive with release A alone **(P)**. A docking gets out of it only by
+    stepping back to a waiting place: ready after 140 s instead of 58 s. It was 62 s before, because
+    the owner grew over the agent and pushed it out. The same thing keeps an agent circling a
+    turning owner now and then (2 of 1,527). A larger `staging_gap` (5, 6 m) did not help.
+11. **A slow pilot against others.** The path the others see has no response time in it. The
+    tracking tolerance (0.25 m) has to cover the difference, as in release A.
+12. **An escort beside an owner in use** is kept off its slot for as long as anybody is docked where
+    the larger sphere reaches it.
+13. **Lost orders.** With three lost in a row, again and again, nobody docks: each time the pilot
+    has begun to leave. With one lost in seven, latency 2 or 4 and w = 0.2 it does not dock either.
+    Safe, and without end if the losses are.
+14. **Shut in.** An agent whose way out is blocked stays in the corridor, and holds it, for as long
+    as the body is there. The host sees `UnavoidableConflict` and who it is.
 
 **Choices that belong to the product owner**, with the default taken: the funnel and tolerances
 (B01's); 0.5 m/s approach speed; turn rate 0.3 rad/s and 0.5 rad/s² for the drone; latch_time 10 s
-and turn_time 20 s; keep_price 5 s and empty_price 600 s; a pinned pair beats eligibility; a lock is
-accepted when not ready; an occupied seat makes a required set infeasible.
+and turn_time 20 s; station_share 0.7; keep_price 5 s and empty_price 600 s; a pinned pair beats
+eligibility; a lock is accepted when not ready; an occupied seat makes a required set infeasible.
 
 ---
 
