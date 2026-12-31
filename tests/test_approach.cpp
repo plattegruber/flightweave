@@ -93,7 +93,8 @@ TEST_CASE("approach: the order is the path that was certified, second for second
         const Vec3 axis = rotate(o.orientation, h.socket_inputs[0].axis);
         const double far = h.owner().proxy.radius + random.in(4, 14);
         const double when = random.in(2, 12);
-        const Vec3 across = cross(axis, random.direction()) * random.in(0.5, 3) +
+        const double past = random.in(0.5, 3);
+        const Vec3 across = cross(axis, random.direction()) * past +
                             cross(o.angular_velocity, axis * far);
         h.add_contact(200, ContactKind::Traffic, o.position + axis * far - across * when,
                       o.velocity + across, 1.0, 0.05);

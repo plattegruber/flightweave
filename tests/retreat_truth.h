@@ -45,6 +45,12 @@ struct Random {
             }
         }
     }
+    // Any direction, and of a length between the two. The length is drawn first: in one expression
+    // every compiler would choose the order for itself, and fly other cases with the same seed.
+    Vec3 vector(double low, double high) {
+        const double size = in(low, high);
+        return direction() * size;
+    }
 };
 
 inline Quat rotation(Vec3 turn) {
@@ -222,22 +228,22 @@ inline Case draw(Random& random) {
     q.radius = random.in(0.8, 4);
     q.keep_out = owner_radius + q.radius + random.in(0.5, 1.5);
     q.dt = random.chance(0.6) ? 0.05 : random.in(0.02, 0.1);
-    q.owner.position = random.direction() * random.in(0, 1000);
-    q.owner.velocity = random.direction() * random.in(0, 20);
-    q.owner.orientation = rotation(random.direction() * random.in(0, 3));
+    q.owner.position = random.vector(0, 1000);
+    q.owner.velocity = random.vector(0, 20);
+    q.owner.orientation = rotation(random.vector(0, 3));
     q.owner.angular_velocity =
-            random.chance(0.15) ? Vec3{} : random.direction() * random.in(0, 0.28);
+            random.chance(0.15) ? Vec3{} : random.vector(0, 0.28);
 
     SocketShape& shape = q.shape;
     shape.axis = random.direction();
-    Vec3 out = shape.axis + random.direction() * random.in(0, 0.7);
+    Vec3 out = shape.axis + random.vector(0, 0.7);
     shape.position = out * (owner_radius * random.in(0.35, 1.0) / length(out));
-    shape.orientation = rotation(random.direction() * random.in(0, 3));
+    shape.orientation = rotation(random.vector(0, 3));
     shape.funnel_radius = random.in(0.05, 0.4);
     shape.funnel_slope = random.in(0, 0.5);
     shape.funnel_depth = random.in(0.3, 1.0) * shape.funnel_radius;
 
-    const Vec3 shoe = random.direction() * random.in(0.3, 3);
+    const Vec3 shoe = random.vector(0.3, 3);
     q.arm = rotate(q.owner.orientation * shape.orientation, shoe);
     q.tilt = random.chance(0.2) ? 0 : random.in(0, 0.4) * shape.funnel_depth / length(shoe);
     q.brake = random.in(0.6, 4);
@@ -257,8 +263,9 @@ inline Case draw(Random& random) {
     const Vec3 w = q.owner.angular_velocity;
     const Vec3 seat = seat_origin(shape, shoe);
     const double far = depth_at_distance(shape, seat, q.keep_out);
-    const double depth = random.chance(0.4) ? random.in(-0.3, 1) * shape.funnel_depth
-                                            : random.in(0, 1.1) * far * random.unit();
+    const bool seated = random.chance(0.4);
+    const double share = seated ? random.in(-0.3, 1) : random.in(0, 1.1);
+    const double depth = seated ? share * shape.funnel_depth : share * far * random.unit();
     const double width = shape.funnel_radius + shape.funnel_slope * std::max(depth, 0.0);
     Vec3 across = cross(shape.axis, random.direction());
     across = across * (random.in(0, 0.5) * width / std::max(length(across), 1e-3));
@@ -267,10 +274,11 @@ inline Case draw(Random& random) {
     const double closing = random.in(-0.5, 1) * std::min(0.8, 0.8 * std::max(depth, 0.0));
     q.position = q.owner.position + r;
     q.velocity = q.owner.velocity + cross(w, r) - axis * closing +
-                 random.direction() * (random.in(0, 0.05));
+                 random.vector(0, 0.05);
     const auto order = [&] {
-        return cross(w, cross(w, r)) + random.direction() * random.in(0, 0.3) +
-               axis * (random.in(-0.2, 0.5) * closing);
+        const double push = random.in(-0.2, 0.5) * closing;
+        const Vec3 stray = random.vector(0, 0.3);
+        return cross(w, cross(w, r)) + stray + axis * push;
     };
     q.commit = order();
     for (std::uint32_t k = 0; k < c.latency; ++k) {

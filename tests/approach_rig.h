@@ -429,12 +429,12 @@ struct Trial {
 inline Harbour random_harbour(Random& random, Bodies bodies = Bodies::Even) {
     Harbour h;
     const double radius = random.in(4, 15);
-    const Vec3 spin = random.chance(0.15) ? Vec3{} : random.direction() * random.in(0, 0.22);
+    const Vec3 spin = random.chance(0.15) ? Vec3{} : random.vector(0, 0.22);
     h.dt = random.chance(0.7) ? 0.05 : random.in(0.02, 0.1);
-    h.add_owner(radius, random.direction() * random.in(0, 10), spin);
-    h.owner().orientation = rotation(random.direction() * random.in(0, 3));
+    h.add_owner(radius, random.vector(0, 10), spin);
+    h.owner().orientation = rotation(random.vector(0, 3));
     const Vec3 out = random.direction();
-    const Vec3 lean = out + random.direction() * random.in(0, 0.5);
+    const Vec3 lean = out + random.vector(0, 0.5);
     Socket& s = h.add_socket(1, out * (radius * random.in(0.5, 1)), lean * (1 / length(lean)));
     s.funnel_radius = random.in(0.1, 0.3);
     s.funnel_slope = random.in(0.1, 0.4);
@@ -445,11 +445,11 @@ inline Harbour random_harbour(Random& random, Bodies bodies = Bodies::Even) {
     const std::uint32_t k = h.add_docker(1, 1, strength);
     Agent& a = h.agent_inputs[k];
     a.proxy.radius = random.in(1, 4);
-    a.control_point = random.direction() * random.in(0.2, 0.9) * a.proxy.radius;
+    a.control_point = random.vector(0.2, 0.9) * a.proxy.radius;
     a.ability.command_latency =
             random.chance(0.4) ? 0.0 : h.dt * std::floor(random.in(1, 4.99));
     a.ability.response_time = random.chance(0.4) ? 0.0 : random.in(0, 0.3);
-    h.tilts.push_back(rotation(random.direction() * random.in(0, 0.4) * s.capture.angle));
+    h.tilts.push_back(rotation(random.vector(0, 0.4) * s.capture.angle));
     if (bodies == Bodies::Uneven) {
         const bool weak = random.chance(0.1);
         a.ability.max_braking = strength * (weak ? random.in(0.5, 1) : random.in(1, 6));
@@ -468,7 +468,7 @@ inline Harbour random_harbour(Random& random, Bodies bodies = Bodies::Even) {
     h.memory[k].brake_tick = h.tick + 3;
     // On station, as well as one has to be.
     h.put_at_depth(k, h.view_of(k, h.dock_memory[0]).staging_depth, 0,
-                   random.direction() * random.in(0, 0.2));
+                   random.vector(0, 0.2));
     h.agent_inputs[k].velocity = h.agent_inputs[k].velocity + random.direction() * 0.05;
     return h;
 }
