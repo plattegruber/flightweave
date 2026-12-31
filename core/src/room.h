@@ -35,7 +35,8 @@ inline constexpr std::uint32_t way_nodes = 7;
 //   node 1   the staging point; for one that is not going in any more, where S is
 //   node 2, 3, 4   the way out from the seat (retreat.h): one acceleration of the size of
 //            Planning::retreat_push, constant in the reference axes, from the velocity of the
-//            turning axis there to where the axis has the depth of S by then (3; 2 is halfway in time), and the brake (4)
+//            turning axis there to where the axis has the depth of S by then (3; 2 is halfway in
+//            time), and the brake (4)
 //   node 5, 6   where the ways out from a third and from two thirds of xi end: they bend less, and
 //            somebody straight in front of the axis is in those and not in the one from the seat.
 struct RoomWay {

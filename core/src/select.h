@@ -162,7 +162,10 @@ bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint
 //      better result (Decision::kept_rest_velocity): a group that changed velocity keeps its
 //      old certified contingency until a brake-out to the new velocity is clear. `keep`, which
 //      always brakes to the remembered rest velocity, is judged in the pass for that velocity.
-//   5. Store the winner's paths in world.contingency / world.intent, mark the agent decided,
+//   5. Release B: if the best is tier 3 or 4 and a pair with a dock was among the bodies, repeat 2
+//      to 4 without late_by() and take the result if it is tier 0 to 2. Else an agent beside a
+//      corridor, whose every new plan lacks that allowance, keeps standing in front of what comes.
+//   6. Store the winner's paths in world.contingency / world.intent, mark the agent decided,
 //      and set world.agents[agent].rest_velocity to the rest velocity of the contingency just
 //      published, so that agents deciding later sort this one into check I or F by the plan
 //      they actually see.

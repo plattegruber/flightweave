@@ -1160,6 +1160,7 @@ Evaluation finish(const World& world, const Candidate& candidate, Running& run) 
 // The best candidate toward one rest velocity.
 struct Outcome {
     bool found = false;
+    bool allowed_for_delay = false;  // a pair with a dock was among the bodies
     Candidate chosen{};
     Evaluation evaluation{};
     Evaluation preferred{};
@@ -1173,10 +1174,10 @@ double hold_allowance_of(const World& world, const AgentView& me) {
     return world.config->safety.hold_allowance_factor * policy.position_tolerance;
 }
 
+// `prompt`: new plans are asked for the required gap alone, as if no pilot were late (late_by).
 void run_pass(const World& world, std::uint32_t agent, const Preference& preference,
               AgentMemory& memory, std::span<ActiveBody> scratch, bool cull, Vec3 rest,
-              const Path& kept_contingency, Decision& stats,
-              Outcome& out) {
+              const Path& kept_contingency, bool prompt, Decision& stats, Outcome& out) {
     const AgentView& me = world.agents[agent];
     const double dt = world.dt;
     const PassFrame frame = make_frame(world, agent, preference, rest);
@@ -1200,6 +1201,12 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
     const std::uint32_t body_count = list_bodies(world, agent, frame, memory, scratch, evictions);
     stats.side_evictions += evictions;
     const std::span<ActiveBody> bodies = scratch.first(body_count);
+    if (!world.docks.empty()) {
+        for (ActiveBody& body : bodies) {
+            out.allowed_for_delay = out.allowed_for_delay || body.has_dock;
+            body.has_dock = body.has_dock && !prompt;
+        }
+    }
     bool culled = false;
 
     const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
@@ -1528,7 +1535,7 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
     const Vec3 remembered = me.rest_velocity;
 
     Outcome outcome;
-    run_pass(world, agent, preference, memory, scratch, cull, wanted, kept_contingency,
+    run_pass(world, agent, preference, memory, scratch, cull, wanted, kept_contingency, false,
              decision, outcome);
 
     // Rest-velocity transition: the old certified contingency stays until a brake-out to the
@@ -1541,11 +1548,33 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
     if (!brake_out_clear && !(remembered == wanted)) {
         Outcome old;
         run_pass(world, agent, preference, memory, scratch, cull, remembered, kept_contingency,
-                 decision, old);
+                 false, decision, old);
         if (old.found &&
             better(old.evaluation, old.chosen.index, outcome.evaluation, outcome.chosen.index)) {
             outcome = old;
             decision.kept_rest_velocity = true;
+        }
+    }
+
+    // Beside a corridor new plans are asked for more than the required gap, so that `keep` can take
+    // the place of one that a late pilot spoils. When the best there is leads into somebody all the
+    // same, that room is not worth it: a body that comes would find the agent standing there,
+    // because of what a pilot may do. Only a plan that is no conflict is taken for it.
+    if (outcome.evaluation.tier >= tier::conflict && outcome.allowed_for_delay) {
+        for (const bool kept : {false, true}) {
+            if (kept && remembered == wanted) {
+                break;
+            }
+            Outcome prompt;
+            run_pass(world, agent, preference, memory, scratch, cull, kept ? remembered : wanted,
+                     kept_contingency, true, decision, prompt);
+            if (prompt.found && prompt.evaluation.tier < tier::conflict &&
+                better(prompt.evaluation, prompt.chosen.index, outcome.evaluation,
+                       outcome.chosen.index)) {
+                prompt.preferred = outcome.preferred;
+                outcome = prompt;
+                decision.kept_rest_velocity = kept;
+            }
         }
     }
 
