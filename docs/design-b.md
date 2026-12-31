@@ -836,6 +836,12 @@ each in turn: −0.3 % and +0.2 % with 30 agents (sparse, crowded), +0.2 % and +
 program against itself gave up to 0.6 %. With sockets a step got dearer: B02 38.8 µs on average for
 35.3 (+10 %), 40 flights of the wide crowd 31.1 µs for 29.7 (+5 %).
 
+After the review of the repaired code, 30 flights of each in turn against commit 63e90c6: the median
+of the pairs is +0.04 % and −0.12 % with 30 agents (sparse, crowded), +0.51 % and −0.07 % with 84, and half
+of the pairs lie within 1.5 % of nothing; 0.16 % more instructions (sparse, 84). With sockets a
+step of B02 takes 39.6 µs for 38.9 (+2 %), and one of the wide crowd 37.9 for 31.2 (+21 %): whoever
+is in a corridor with a body about that nobody guides now looks at more ways out.
+
 With sockets **(C)**, median of whole `step()` calls, fastest of 5 flights: B01 11.5 µs with the
 drone in the corridor and 3.3 µs outside; B02 21 µs with nobody in a corridor and 55 µs with three; four
 drones in four corridors 109 µs. The slowest ticks took 0.14 ms in B01 and 0.6 ms in B02.
@@ -1122,7 +1128,8 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 ---
 
-**The third review**, of the built and repaired code, by two sceptics with programs of their own. All
+**The review of the built and repaired code**, by two sceptics with programs of their own (the second
+review in [limitations.md](limitations.md#docking), which counts those of the code). All
 flights on the reference host **(C)**; what is left is in [limitations.md](limitations.md#docking).
 
 | # | Defect | Cause | Now |
@@ -1160,7 +1167,7 @@ with numbers, is in [limitations.md](limitations.md#docking), and so are the fli
 that still break a rule. Where the figures below say less, that list is right.
 
 **Two sceptics attacked the repaired code** on the same day and found more, repaired since then as far
-as [limitations.md](limitations.md#docking) says: section 14, third review.
+as [limitations.md](limitations.md#docking) says: end of section 14.
 
 **Known failures.** Two flights of section 12 do not do what is asked of them. They are flown in the suite with their demands unchanged;
 `known_failures` in `tests/test_docking_flight.cpp` lists them, and a listed scene that fails in

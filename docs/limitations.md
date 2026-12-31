@@ -400,15 +400,15 @@ reference host and its checker. They were repaired the same day, and a third rev
 
   **It is much rarer, not impossible, and it can meet other flights than before:** 155 of the 166
   are gone, but the six and five others were clean with the old code. The drone sets out because it
-  could not leave later, and half way out no way is clear. In the four sets of the
-  same size that were used on the way 12 flights are known that still come too near, the worst with
-  an overlap of 0.08 m. Of the 16, eight are of a drone that is called back just outside the clearance of its owner
-  while a body comes, and goes on into its corridor until the body has passed; it keeps clear of the
-  body, but `docking.h` and the checker let it only brake there. Four are up to 0.02 m/s over the
-  top speed, and four are out of the funnel, three of them in the first half second, where the
-  flight begins. A certified way out says that the drone can always leave, not that the space
-  outside is free. **Keep traffic away from corridors and seats in use, and latch or clear them
-  early:** a drone that is latched at once stands in there for seconds, not for a minute.
+  could not leave later, and half way out no way is clear. In two sets of the same size that were
+  looked at during the repair 8 flights still come too near, the worst with an overlap of 1.28 m. Of
+  the 16, eight are of a drone that is called back just outside the clearance of its owner while a
+  body comes, and goes on into its corridor until the body has passed; it keeps clear of the body,
+  but `docking.h` and the checker let it only brake there. Four are up to 0.02 m/s over the top
+  speed, and four are out of the funnel, three of them in the first half second, where the flight
+  begins. A certified way out says that the drone can always leave, not that the space outside is
+  free. **Keep traffic away from corridors and seats in use, and latch or clear them early:** a
+  drone that is latched at once stands in there for seconds, not for a minute.
 - **The warning of it is short, and mostly a false alarm.** All flights that ended too near reported
   `UnavoidableConflict` before. But about 4 of 100 flights with a body aimed at the corridor report
   it, and only 1 in 200 of those come too near. `time_to_violation` does not tell them apart: it ran
@@ -502,11 +502,12 @@ To fly one of them: `flightweave_school --crowd-docking 403715 1`.
   the two are still 12 m apart they come as near. (Taken away from the start, they do not meet.) A
   repair would change what flights without sockets do, so it is left for a decision.
 - **A body that crosses still finds somebody now and then.** In 3,000 flights made to be hard, by a
-  program that is not in this repository (everything at once, turning vessels, 50 to 100 ms between
-  two snapshots), a drone came to 0.55 m and one to 0.92 m of such a body, and two drones to 0.93 m of
-  each other. All report the conflict. Over the same flights, before and after: 847 and 152 steps with
-  somebody too near, 115 and 1 with `ReadyToLatch` that was not true (56 mm/s where 50 are allowed),
-  133,142 and 13,604 ticks of conflict, 579 and 352 of 6,994 drones not docked.
+  program that is not in this repository (everything at once, turning vessels, 50 to 100 ms
+  between two snapshots), one drone came to 0.93 m of such a body. It reports the conflict. After
+  the first repairs there were three such flights, the nearest 0.55 m. Over the same flights,
+  before any repair, after the first and now: 847, 152 and 75 steps with somebody too near, 115, 1
+  and 1 with `ReadyToLatch` that was not true (56 mm/s where 50 are allowed), 133,142, 13,604 and
+  13,415 ticks of conflict, 579, 352 and 350 of 6,994 drones not docked.
 - **A drone that can hardly push away from its vessel** (0.96 m/s² in that one direction, 4.8 in the
   others) and is called back just outside the clearance dips to 0.729 m, 2 cm deeper than the checker
   allows (seed 100566). `docking.h` says at `approach_speed` how such a side counts.
