@@ -119,6 +119,11 @@ struct AgentMemory {
     std::array<float, 3> last_to_target{std::numeric_limits<float>::infinity(),
                                         std::numeric_limits<float>::infinity(),
                                         std::numeric_limits<float>::infinity()};
+    // Release B: led out of the way of a docking (Reason::MakingRoom), to a place that far from its
+    // station. Kept, so that it does not change with every bit of noise.
+    Id room_owner = no_id;    // the owner of the docking; no_id: it is not led anywhere
+    bool room_turns = false;  // its station turns with that owner
+    Vec3 room_offset{};       // m; in the owner's axes if it turns, else reference axes
 
     // --- Arrival.
     bool holding = false;  // on station under a Hold order

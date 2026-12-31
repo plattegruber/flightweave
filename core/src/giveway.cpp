@@ -6,6 +6,7 @@
 
 #include "arrival.h"
 #include "hashing.h"
+#include "room.h"
 #include "select.h"
 
 namespace flightweave::detail {
@@ -51,6 +52,10 @@ void give_way_consider(const World& world, std::uint32_t agent, const GiveWayMov
 
     if (me.dock != npos && mover.ref == BodyRef{Entity::Contact, world.docks[me.dock].contact}) {
         return;  // the owner of the socket it is bound for: its station rides with that one
+    }
+    if (mover.ref.kind == Entity::Contact && has_sockets(world, mover.ref.index) &&
+        turns_with(world, mover.ref.index, me.target.position - me.arm, me.target.velocity)) {
+        return;  // so does this one's, and what room it has to make there is make_room()'s to say
     }
 
     // The body origin when the guided point is on station (as hold_path has it).
@@ -239,6 +244,10 @@ void apply_give_way(AgentView& agent, AgentMemory& memory) {
         return;
     }
     agent.target.position = agent.give_way.station + agent.give_way.offset;
+    if (agent.give_way.room) {
+        agent.target.velocity = agent.target.velocity + agent.give_way.velocity;
+        agent.target.acceleration = agent.target.acceleration + agent.give_way.acceleration;
+    }
     memory.holding = false;
 }
 

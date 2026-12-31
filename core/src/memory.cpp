@@ -114,6 +114,9 @@ void add_agent(detail::Hasher& h, const AgentMemory& a) {
     for (const float part : a.last_to_target) h.add(static_cast<double>(part));
     add_word(h, a.limiter_kind);
     add_word(h, a.limiter_id);
+    add_word(h, a.room_owner);
+    add_word(h, a.room_turns);
+    h.add(a.room_offset);
 
     add_word(h, a.holding);
     add_word(h, a.inside);

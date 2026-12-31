@@ -353,26 +353,6 @@ bool shut_in(const World& world, const DockView& dock, const Evaluation& best) {
             corridor_forecast(world, dock, -world.config->docking.withdraw_speed) < infinity);
 }
 
-// The full radius of owner `contact` for agent `k`, which is locked in `socket` of it.
-double full_radius_for_locked(const World& world, std::uint32_t contact, std::uint32_t socket,
-                              std::uint32_t k) {
-    double radius = world.contacts[contact].in->proxy.radius;
-    const auto cover = [&](double reach) { radius = reach > radius ? reach : radius; };
-    for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
-        const std::uint32_t taken =
-                j == k ? npos : counted_socket(world, world.docks, world.dock_memory, j);
-        if (taken != npos && world.sockets[taken].owner == contact) {
-            cover(socket_reach(world, taken, j));
-        }
-    }
-    for (std::uint32_t s = 0; s < world.sockets.size(); ++s) {
-        if (s != socket && world.sockets[s].owner == contact) {
-            cover(socket_reach(world, s, k));
-        }
-    }
-    return radius;
-}
-
 // The way out of agent `k`, locked in socket `socket`, if the host lets go now. Changes the
 // agent's view to that of one that has just been let go; the caller puts it back.
 Retreat way_out_of_lock(const World& world, std::uint32_t k, std::uint32_t socket,
@@ -395,7 +375,7 @@ Retreat way_out_of_lock(const World& world, std::uint32_t k, std::uint32_t socke
     const double age =
             world.snapshot != nullptr ? world.snapshot->clock.snapshot_age : 0.0;
     me.planning = planning_limits(*me.in, AgentMemory{}, config, world.dt, age, {});
-    dock.full_radius = full_radius_for_locked(world, view.owner, socket, k);
+    dock.full_radius = size_of_others(world, view.owner, k);
     dock.keep_out = dock.full_radius + me.radius + config.safety.min_surface_gap +
                     config.safety.tracking_tolerance + owner.margin;
     dock.uncertainty = view.in->motion_uncertainty +

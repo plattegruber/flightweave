@@ -140,8 +140,11 @@ struct GiveWay {
     BodyRef body{};   // what it gives way to
     Vec3 station{};   // m, the target position it gave up
     Vec3 offset{};    // m, reference axes: stand-off = station + offset
-    // Release B: `body` is an owner that is about to grow (dock.h, make_room). Reason MakingRoom.
+    // Release B: out of the room a docking needs (room.h, make_room). `body` is the one that docks,
+    // or the owner. Reason MakingRoom.
     bool room = false;
+    Vec3 velocity{};      // m/s, m/s^2: by how much the stand-off moves otherwise than the
+    Vec3 acceleration{};  // station, because it turns with an owner too
 };
 
 struct AgentView {

@@ -40,8 +40,9 @@ double cruise_for(const World& world, const AgentView& agent, const Traits& trai
         // itself moves at w x r relative to the rest velocity, and a leg of zero length would
         // otherwise cap the member below the speed of its own station.
         const double riding = length(agent.target.velocity - agent.target.rest_velocity);
-        if (agent.dock != npos) {
-            // The staging point rides with the owner: to get to it takes more than its own speed.
+        if (agent.dock != npos || agent.give_way.room) {
+            // The staging point rides with the owner, and so may the place an agent is led to
+            // beside it (room.h): to get there takes more than its own speed.
             leg = leg + riding;
         } else if (leg < riding) {
             leg = riding;

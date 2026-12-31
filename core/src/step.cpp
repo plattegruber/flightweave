@@ -67,6 +67,7 @@
 #include "preferred.h"
 #include "progress.h"
 #include "resolve.h"
+#include "room.h"
 #include "select.h"
 
 namespace flightweave {
@@ -273,13 +274,15 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
     // (The decision order is not needed before phase 7: its array holds the movers here.)
     const std::span<const std::uint32_t> movers =
             detail::list_movers(model, arena.decision_order.first(agent_count));
+    // Out of the room a docking needs, though, one after the other: two are not sent to one place.
+    const detail::Rooms rooms = docking ? detail::collect_rooms(model) : detail::Rooms{};
     for (std::size_t k = 0; k < agent_count; ++k) {
         const std::uint32_t index = static_cast<std::uint32_t>(k);
         look(k);
         agents[k].give_way = detail::give_way(model, index, movers);
         look_away(k);
         if (docking && !agents[k].give_way.active) {
-            agents[k].give_way = detail::make_room(model, index);
+            agents[k].give_way = detail::make_room(model, rooms, index);
         }
     }
     for (std::size_t k = 0; k < agent_count; ++k) {
