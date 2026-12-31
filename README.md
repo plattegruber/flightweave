@@ -33,9 +33,9 @@ both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.00
 ## Status
 
 Release A (free flight and formation) is implemented. Release B (rendezvous, assignment) is
-implemented and passes its two acceptance cases, but it is **not safe to rely on yet**: a review found
-four serious faults, they were repaired on 31 December 2026, and a second review of the repairs is under way
-([what was wrong and what remains](docs/limitations.md#docking)). Its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 9: rebuild
+implemented and passes its two acceptance cases, but it is **not safe to rely on yet**: a second
+review on 31 December 2026 found that **a drone in its corridor can be hit by a crossing body**, and that a drone can wait
+for ever; repairs are being made ([what is wrong, and what a host can do](docs/limitations.md#docking)). Its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 9: rebuild
 everything that uses the library; states saved by an earlier build do not load, and `Memory` has grown
 from 261 kB to 384 kB, sockets or not.
 
@@ -61,7 +61,7 @@ What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, second review under way.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 3 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **In repair:** a crossing body can hit a drone in its corridor, a formation member can block a docking for ever, and `assign()` can keep changing its mind. Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 3 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
