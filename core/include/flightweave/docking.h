@@ -16,7 +16,8 @@
 //      of the agent ends. From then on it is part of its owner: see THE OWNER'S SIZE.
 //   5. To cancel, the host sets command = Withdraw with the same socket. The agent leaves along
 //      the axis and is an ordinary agent, with its own group and slot, as soon as it is outside.
-//      One without a group then stays with the owner's velocity for as long as the command stands.
+//      One without a group and without a destination then stays beside the owner, at the distance
+//      at which others wait or where it is if that is further, for as long as the command stands.
 //   6. To undock, the host first sets command = Withdraw on the agent that is still locked. Its
 //      Guidance then reports Phase::ReadyToRelease on every tick on which the way out is clear.
 //      On the next tick the host lets go: FlightState::Active, command and socket as they were.
@@ -82,10 +83,11 @@ enum class SocketState : std::uint8_t {
 
 // When an agent is ready to be latched: all four at once, for hold_time without a break,
 // measured on the real shoe against the real socket. The defaults are those of B01. An agent is
-// only called ready while it is 5% inside each of the four: the library sees it once a tick, and
-// neither what happens in between nor rounding is to break the hold. What the host measures wrong
-// is not in that: where the error of position, velocity, attitude or rate can be more than 5% of
-// its tolerance, a judge that knows the truth may see the hold interrupted.
+// only called ready while it is within 95% of `position` and 80% of `speed`, `angle` and `rate`:
+// the library sees it once a tick, and neither what happens in between nor rounding is to break the
+// hold. What the host measures wrong is not in that: where the error can be more than 5% of
+// `position` or 20% of one of the others, a judge that knows the truth may see the hold
+// interrupted.
 struct CaptureTolerance {
     // m (0, funnel_radius]. The end of the funnel lies this far past the socket, and the way out
     // is certified with the shoe swung by `angle` about the body origin: with a control point

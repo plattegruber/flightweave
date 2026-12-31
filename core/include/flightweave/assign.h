@@ -49,6 +49,13 @@ namespace flightweave {
 
 // Something the host knows about one pair. At most one entry per pair is used: the first of the
 // largest `seconds` if there are more.
+//
+// It is also the way to say that step() has refused a pair. assign() knows sockets, spin and
+// abilities by their numbers and does not plan a way out: an agent that step() leaves waiting at
+// its station with Reason::NoWayOut is still the best match for that socket and stays matched to
+// it. If the reason stands for longer than the host will wait, `seconds` = infinity for that agent
+// and socket sends it to another one (and leaves this one to an agent with other abilities); take
+// it back when the owner turns more slowly.
 struct PairCost {
     Id agent = no_id;
     Id socket = no_id;
