@@ -55,7 +55,7 @@ struct RetreatQuery {
     double brake = 0;                 // m/s^2, the contingency brake b, against the motion only
     double push = 0;                  // m/s^2, the most that coast and retreat may ask for: what
                                       // the body has in every direction (Planning::retreat_push)
-    double speed_cap = 0;             // m/s, relative to V, that the retreat stays below; > 0
+    double speed_cap = 0;             // m/s, relative to V, that the retreat stays below if it can; > 0
     double uncertainty = 0;           // m/s^2
     double brake_uncertainty = 0;     // m/s^2, on top of it from the beginning of the brake on: a
                                       // pilot errs by a share of what it does, and the brake may
@@ -134,7 +134,11 @@ Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, doubl
 //      give A = ff + a d. T is then lengthened in steps of 0.25 s, at most 24, from where the
 //      path is outside for good (0.05 s at least), until the brake after it keeps outside too, for
 //      both beginnings of the retreat (query.response) and those in between.
-//   The lead with the largest margin wins, the earlier one on a tie. If no lead has a push at all:
+//      What the turning gives and the lengthening come on top of the speed L was chosen for. If the
+//      retreat ends faster than speed_cap, it is planned again with L (0.98 speed_cap / speed)^2,
+//      at most three times.
+//   Of the certified ones, one that stays below speed_cap goes before one that does not; of these
+//   the largest margin wins, the earlier one on a tie. If no lead has a push at all:
 //   the coast, and 0.05 s of no acceleration in place of the retreat.
 // Not certified: `margin` is the best that was found and `path` belongs to it, so that the
 // callers can still take the least bad.

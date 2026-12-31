@@ -23,6 +23,8 @@ constexpr double step_slack = 1e-9;   // s: an interval this short is joined to 
 constexpr int max_intervals = 400;    // of one path
 constexpr double longer_by = 0.25;    // s, by which a retreat that is too short is lengthened
 constexpr int max_longer = 24;
+constexpr int max_slower = 3;
+constexpr double aim_below = 0.98;  // of the speed cap, so that the second try is not just above it
 constexpr double least_push = 1e-3;   // m/s^2, a retreat weaker than this is none
 // m. More than rounding can add between two ways of reaching the same instant of one path.
 constexpr double rounding_room = 1e-9;
@@ -405,42 +407,63 @@ Retreat plan_retreat(const RetreatQuery& query) {
 
     constexpr double leads[] = {0.5, 0.25, 0.75, 0.0, 1.0};
     bool found = false;
+    bool best_too_fast = false;
     for (const double lead : leads) {
-        double push = strength;
-        double time = 0;
-        Vec3 direction = axis;
-        for (int round = 0; round < 3 && push > least_push; ++round) {
-            time = (inward + std::sqrt(inward * inward + 2.0 * push * room)) / push;
-            direction = axis + cross(w, axis) * (2.0 / 3.0 * lead * time);
-            // |ff + push * direction| = strength.
-            const double a = length_squared(direction);
-            const double b = dot(direction, ff);
-            const double c = length_squared(ff) - strength * strength;
-            const double radicand = b * b - a * c;
-            push = radicand > 0 ? (std::sqrt(radicand) - b) / a : 0.0;
-        }
-        if (!(push > least_push)) {
-            continue;
-        }
-        const Vec3 retreat = ff + direction * push;
-
-        const double longest = 3.0 * time + 1.0 + 3.0 * length(v2) / strength;
-        double retreat_time = time_to_leave(query, prompt, retreat, longest);
-        if (!(retreat_time > fine_step)) {
-            retreat_time = fine_step;
-        }
-        for (int k = 0; k < max_longer; ++k) {
-            if (leaves_for_good(query, prompt, late, coast, retreat, retreat_time)) {
+        // What the turning gives, and what the way takes longer to be outside for good, come on
+        // top of the speed `strength` was chosen for: too fast, and it is looked for again with
+        // less. The last one is judged as it is: too fast is better than no way out.
+        double most = strength;
+        for (int slower = 0; slower <= max_slower; ++slower) {
+            double push = most;
+            double time = 0;
+            Vec3 direction = axis;
+            for (int round = 0; round < 3 && push > least_push; ++round) {
+                time = (inward + std::sqrt(inward * inward + 2.0 * push * room)) / push;
+                direction = axis + cross(w, axis) * (2.0 / 3.0 * lead * time);
+                // |ff + push * direction| = most.
+                const double a = length_squared(direction);
+                const double b = dot(direction, ff);
+                const double c = length_squared(ff) - most * most;
+                const double radicand = b * b - a * c;
+                push = radicand > 0 ? (std::sqrt(radicand) - b) / a : 0.0;
+            }
+            if (!(push > least_push)) {
                 break;
             }
-            retreat_time += longer_by;
-        }
-        // A plan that does no better than the one there is need not be measured to its end.
-        const Retreat plan = check_above(query, frame, coast, retreat, retreat_time, rest,
-                                         query.brake, found ? best.margin : -infinity);
-        if (!found || plan.margin > best.margin) {
-            best = plan;
-            found = true;
+            const Vec3 retreat = ff + direction * push;
+
+            const double longest = 3.0 * time + 1.0 + 3.0 * length(v2) / most;
+            double retreat_time = time_to_leave(query, prompt, retreat, longest);
+            if (!(retreat_time > fine_step)) {
+                retreat_time = fine_step;
+            }
+            for (int k = 0; k < max_longer; ++k) {
+                if (leaves_for_good(query, prompt, late, coast, retreat, retreat_time)) {
+                    break;
+                }
+                retreat_time += longer_by;
+            }
+            const double fastest = length(prompt.seen.velocity + retreat * retreat_time);
+            const bool too_fast = fastest > query.speed_cap;
+            // A plan that does no better than the one there is need not be measured to its end.
+            const Retreat plan = check_above(query, frame, coast, retreat, retreat_time, rest,
+                                             query.brake,
+                                             found && !best_too_fast ? best.margin : -infinity);
+            const bool better = !found || (plan.certified && !best.certified) ||
+                                (plan.certified == best.certified &&
+                                 (best_too_fast != too_fast && plan.certified
+                                          ? best_too_fast
+                                          : plan.margin > best.margin));
+            if (better) {
+                best = plan;
+                best_too_fast = too_fast;
+                found = true;
+            }
+            if (!too_fast) {
+                break;
+            }
+            const double share = aim_below * query.speed_cap / fastest;
+            most = most * share * share;
         }
     }
     if (!found) {
