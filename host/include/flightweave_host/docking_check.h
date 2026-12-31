@@ -164,8 +164,8 @@ struct DockingCheckOptions {
     double speed_slack = 1e-6;              // m/s
     double acceleration_slack = 1e-6;       // m/s^2
     // What counts as braking depends on the motion, and a pilot goes by the one it set out to have:
-    // jets leave the body this far off it.
-    double motion_slack = 0.02;             // m/s
+    // jets leave the body off it, by 2 mm/s at most in the flights of the example.
+    double motion_slack = 0.005;            // m/s
     double turn_rate_slack = 1e-9;          // rad/s
     double turn_acceleration_slack = 1e-6;  // rad/s^2
     // A latch draws the body into the seat no faster than this.

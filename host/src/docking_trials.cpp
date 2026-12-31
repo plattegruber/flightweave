@@ -946,10 +946,10 @@ DockingScene scene_wide_crowd(std::uint64_t seed) {
         const bool shared = dice.chance(0.3);
         std::vector<Socket> sockets;
         if (box) {
-            const Vec3 places[4] = {{5, 5.55, 0}, {-5, 5.55, 0}, {5, -5.55, 0}, {-5, -5.55, 0}};
+            const Vec3 below[4] = {{5, 5.55, 0}, {-5, 5.55, 0}, {5, -5.55, 0}, {-5, -5.55, 0}};
             const int from = dice.below(4);
             for (std::size_t k = 0; k < wanted; ++k) {
-                const Vec3 at = places[(static_cast<std::size_t>(from) + k) % 4];
+                const Vec3 at = below[(static_cast<std::size_t>(from) + k) % 4];
                 sockets.push_back(seat_below(no_id, at.x, at.y));
             }
         } else {
