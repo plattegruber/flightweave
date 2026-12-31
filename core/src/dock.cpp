@@ -17,6 +17,9 @@ namespace {
 
 constexpr double bias_share = 0.1;         // of what the last period showed, per tick
 constexpr double progress_share = 0.1;     // of approach_speed * turn_time: the least progress
+// Of each capture tolerance: ready is only claimed inside it. The shoe is seen once a tick; at the
+// edge itself, between two ticks or by rounding, it may be out.
+constexpr double ready_share = 0.95;
 constexpr double return_depth = 1.0;       // m: one that is leaving turns round no nearer than this
 constexpr double same_station = 0.01;      // m: less than that is the same station
 constexpr double centre_distance = 1.0;    // m: nearer to the centre there is no direction to take
@@ -846,8 +849,13 @@ void finish_docks(const World& world) {
         mine.owner_orientation = dock.owner.orientation;
         mine.owner_angular_velocity = dock.owner.angular_velocity;
 
+        CaptureTolerance within = dock.capture;
+        within.position *= ready_share;
+        within.speed *= ready_share;
+        within.angle *= ready_share;
+        within.rate *= ready_share;
         const bool capturing = mine.stage == DockStage::Inside && dock.wanted &&
-                               in_tolerance(dock.shoe, dock.capture);
+                               in_tolerance(dock.shoe, within);
         if (capturing && (!mine.capturing || gap)) {
             mine.capture_since = world.tick;
         }
@@ -901,6 +909,18 @@ void dock_order(const World& world, const DockView& dock, const DockMemory& memo
     }
 }
 
+void start_over(const World& world, const Agent& agent, DockMemory& memory) {
+    // One that fled (select_dock) has nothing to rest from: the way in is looked at again anyway.
+    const Reason why = memory.stepped_back == Reason::CorridorSwept ? Reason::None
+                                                                    : memory.stepped_back;
+    memory = DockMemory{};
+    memory.agent = agent.id;
+    memory.socket = agent.docking.socket;
+    memory.stepped_back = why;
+    memory.waiting_since = world.tick;
+    memory.front_since = world.tick;
+}
+
 std::uint32_t keep_docks(const World& world, std::span<DockMemory> memory) {
     std::uint32_t kept = 0;
     for (std::uint32_t i = 0; i < world.docks.size(); ++i) {
@@ -922,17 +942,10 @@ std::uint32_t keep_docks(const World& world, std::span<DockMemory> memory) {
             out = length(d) >= dock.keep_out && length(nearest) >= dock.keep_out;
         }
         if (out) {
-            const Docking& say = me.in->docking;
-            if (say.command != DockingCommand::Approach) {
+            if (me.in->docking.command != DockingCommand::Approach) {
                 continue;
             }
-            const Reason why = mine.stepped_back;
-            mine = DockMemory{};
-            mine.agent = me.in->id;
-            mine.socket = say.socket;
-            mine.stepped_back = why;
-            mine.waiting_since = world.tick;
-            mine.front_since = world.tick;
+            start_over(world, *me.in, mine);
         }
         memory[kept] = mine;
         ++kept;

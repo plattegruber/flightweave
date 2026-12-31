@@ -2,6 +2,7 @@
 // docs/design-b.md, section 6, has a test here, named after what happens. The pilot is exact: a body
 // is where reference() of its order says. What a pilot with limits makes of it is judged by the
 // flights of test_docking_flight.cpp.
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -704,7 +705,20 @@ TEST_CASE("dock: a blocked way out is named, and it does not go there", "[dockin
         CHECK(port.order(1).limiting_id == 50);
         CHECK(port.until([&] { return port.dock(1)->ready; }));
     }
+    SECTION("called back it leaves as far as there is room, and goes round") {
+        port.agent(1).docking.command = DockingCommand::Withdraw;
+        double least = 1e9;
+        CHECK(port.until(
+                [&] {
+                    least = std::min(least, length(port.agent(1).position - c.position));
+                    return port.dock(1) == nullptr;
+                },
+                30));
+        CHECK(least > 1 + 3.3 + 1);
+    }
     SECTION("called back it stays until the way is free") {
+        c.position = {18.5, 0, 0};
+        port.contacts.back() = c;
         port.agent(1).docking.command = DockingCommand::Withdraw;
         port.seconds(20);
         CHECK(port.has(1, Leaving));

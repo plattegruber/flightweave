@@ -29,6 +29,7 @@
 #endif
 
 #include "bounds.h"
+#include "dock.h"
 #include "path.h"
 #include "sides.h"
 
@@ -575,6 +576,44 @@ double pair_anticipation(const Selection& selection, const PairStrength& pair,
     return smaller(tau, selection.anticipation_max);
 }
 
+// The acceleration that acted during the period that has just ended, as far as it was scheduled.
+Vec3 acting(const AgentMemory& memory, Tick tick) {
+    if (!memory.has_plan || tick <= memory.plan_tick ||
+        tick - 1 - memory.plan_tick >= memory.schedule_count) {
+        return {};
+    }
+    return memory.schedule[static_cast<std::size_t>(tick - 1 - memory.plan_tick)];
+}
+
+// m, on top of the required gap, that a new contingency of this agent is asked for with `body`.
+// Never of `keep`: what was certified with it may use it up.
+double asked_for_delay(const World& world, std::uint32_t agent, const Candidate& candidate,
+                       const ActiveBody& body, const Path& contingency) {
+    if (!body.has_dock || candidate.index == candidate::keep) {
+        return 0.0;
+    }
+    const std::uint32_t other = body.body.index;
+    return late_by(world, agent, contingency) +
+           (body.body.kind == Entity::Agent ? late_by(world, other, world.contingency[other])
+                                            : 0.0);
+}
+
+// Marks the pairs with a dock in them (ActiveBody::has_dock).
+void mark_docks(const World& world, std::uint32_t agent, std::span<ActiveBody> bodies) {
+    // Without a plan to keep, one that has just been let go say, nothing is gained by turning down
+    // what keeps the required gap.
+    if (!world.memory[agent].has_plan) {
+        return;
+    }
+    const std::uint32_t mine = world.agents[agent].dock;
+    const bool inside = mine != npos && in_corridor(world.dock_memory[mine]);
+    for (ActiveBody& body : bodies) {
+        body.has_dock = body.body.kind == Entity::Agent
+                                ? mine != npos || world.agents[body.body.index].dock != npos
+                                : inside;
+    }
+}
+
 // Lists the bodies; no culls. See collect_bodies.
 std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFrame& frame,
                           AgentMemory& memory, std::span<ActiveBody> out,
@@ -675,6 +714,9 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
     for (std::uint32_t c = 0; c < world.contacts.size(); ++c) {
         add(BodyRef{Entity::Contact, c});
     }
+    if (!world.docks.empty()) {
+        mark_docks(world, agent, out.first(count));
+    }
     return count;
 }
 
@@ -702,7 +744,7 @@ void apply_culls(const World& world, std::uint32_t agent, const PassFrame& frame
     for (ActiveBody& body : bodies) {
         const Path& plan = contingency_of(world, body.body, storage);
         const double asked = body.invariant ? body.required_gap : body.stop_gap;
-        body.check_contingency = !surely_clear_of(
+        body.check_contingency = body.has_dock || !surely_clear_of(
                 world, {reference, &reference_bounds}, body.body, plan, world.contingency_bounds,
                 contingency_end(body, reference, plan), asked + frame.stray + slack);
         // The velocities differ by U at most, so the positions by U t after t seconds.
@@ -850,10 +892,11 @@ void note_failure(const World& world, Running& run, const ActiveBody& body,
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
 // returns false as soon as it cannot (the evaluation is then incomplete and must be dropped;
 // only `failed`, the check it was turned down by, is still read of it).
-bool run_contingency(const World& world, const Shape& mine, const Candidate& candidate,
-                     const Motion& motion, std::span<const ActiveBody> bodies, bool covered,
-                     bool shortcut, const Evaluation* best, Running& run,
-                     std::uint32_t& pair_checks, Limiters* limiters) {
+bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
+                     const Candidate& candidate, const Motion& motion,
+                     std::span<const ActiveBody> bodies, bool covered, bool shortcut,
+                     const Evaluation* best, Running& run, std::uint32_t& pair_checks,
+                     Limiters* limiters) {
     const Path& contingency = motion.path;
     const double tolerance = world.config->safety.sweep_tolerance;
     const double certify = candidate.index == candidate::keep
@@ -869,7 +912,8 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
         }
         const Path& other = contingency_of(world, body.body, storage);
         const double end = contingency_end(body, contingency, other);
-        const double asked = body.required_gap + certify;
+        const double asked = body.required_gap + certify +
+                             asked_for_delay(world, agent, candidate, body, contingency);
         if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
                             asked)) {
             continue;
@@ -905,19 +949,21 @@ bool run_contingency(const World& world, const Shape& mine, const Candidate& can
         }
         const Path& other = contingency_of(world, body.body, storage);
         const double end = contingency_end(body, contingency, other);
+        const double asked = body.stop_gap +
+                             asked_for_delay(world, agent, candidate, body, contingency);
         if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
-                            body.stop_gap)) {
+                            asked)) {
             continue;
         }
         const Shape theirs = shape_of(world, body.body);
-        const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end,
-                                       body.stop_gap, shortcut, pair_checks);
+        const Clearance c = pair_sweep(world, mine, contingency, theirs, other, end, asked,
+                                       shortcut, pair_checks);
         if (c.clear) {
             continue;
         }
         run.clean_stop_failed = true;
         note_failure(world, run, body, c, Check::CleanStop,
-                     Checked{mine, contingency, theirs, other, end, body.stop_gap});
+                     Checked{mine, contingency, theirs, other, end, asked});
         if (limiters != nullptr) {
             limiters->add(k, c.violation_time);
         }
@@ -1187,7 +1233,7 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         Running run;
         run.squeeze = preference.squeeze;
         ++stats.evaluated;
-        bool complete = run_contingency(world, mine, c, motion(contingency), bodies,
+        bool complete = run_contingency(world, agent, mine, c, motion(contingency), bodies,
                                         cover_contingency, cull, best, run, stats.pair_checks,
                                         limiters);
         if (complete) {
@@ -1338,6 +1384,23 @@ std::uint64_t release_ticks(double seconds, double dt) {
 
 }  // namespace
 
+double late_by(const World& world, std::uint32_t agent, const Path& path) {
+    const AgentView& me = world.agents[agent];
+    const double astray = me.dock != npos ? world.docks[me.dock].astray : 0.0;
+    const double delay = me.guided ? me.planning.response_delay : 0.0;
+    if (!(delay > 0)) {
+        return astray;
+    }
+    const Vec3 now = acting(world.memory[agent], world.tick);
+    double most = 0;
+    Vec3 lag{};
+    for (std::uint32_t k = 0; k < path.count; ++k) {
+        lag = lag + (now - path.segments[k].acceleration) * path.segments[k].duration;
+        most = larger(most, length(lag));
+    }
+    return astray + most * delay;
+}
+
 double required_gap(const World& world, std::uint32_t agent, BodyRef other) {
     const Safety& safety = world.config->safety;
     double gap = safety.min_surface_gap;
@@ -1411,8 +1474,8 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
                                              ordinary_hold_time(world, me));
     const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Running run;
-    run_contingency(world, mine, candidate, Motion{contingency}, bodies, covered, true, nullptr,
-                    run, pair_checks, nullptr);
+    run_contingency(world, agent, mine, candidate, Motion{contingency}, bodies, covered, true,
+                    nullptr, run, pair_checks, nullptr);
     if (!run.invariant_failed) {
         run_intent(world, mine, candidate, Motion{intent}, bodies, false, infinity, true, nullptr,
                    run, pair_checks, nullptr);

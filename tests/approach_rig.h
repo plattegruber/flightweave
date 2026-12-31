@@ -17,6 +17,7 @@
 #include "approach.h"
 #include "flightweave/pilot.h"
 #include "orders.h"
+#include "planning_limits.h"
 #include "retreat_truth.h"
 #include "socket.h"
 #include "test_selection_scene.h"
@@ -34,7 +35,10 @@ struct Pilot {
     Guidance order{};
     double since = 0;  // s, since the order took effect
     std::deque<Guidance> coming;
+    Vec3 owed{};       // m/s, of the change of velocity it was asked for and could not give yet
     Vec3 push{};       // m/s^2, that nobody ordered
+    double share = 0;  // and this share more of whatever it does beyond `even`, the same way
+    double even = 0;   // m/s^2
     double late = 0;   // s, by which the end of the coast of order `late_tick` slips
     Tick late_tick = 0;
 };
@@ -48,6 +52,11 @@ struct Harbour : selection_test::Scene {
     std::vector<Quat> tilts;              // attitude error of each agent, body axes
 
     static constexpr Id owner_id = 100;
+
+    // What step() plans with: boxes, authority and a brake that is not the thrust included.
+    Planning planning_of(const Agent& a) const {
+        return planning_limits(a, AgentMemory{}, config, dt, 0, {});
+    }
 
     Contact& owner() { return contact_inputs[0]; }
     const Contact& owner() const { return contact_inputs[0]; }
@@ -185,8 +194,7 @@ struct Harbour : selection_test::Scene {
         for (std::uint32_t k = 0; k < agents.size(); ++k) {
             const Agent& a = agent_inputs[k];
             agents[k].dock = npos;
-            agents[k].planning.latency_ticks =
-                    static_cast<std::uint32_t>(std::lround(a.ability.command_latency / dt));
+            agents[k].planning = planning_of(a);
             if (d >= dock_memory.size() || dock_memory[d].agent != a.id) {
                 continue;
             }
@@ -289,17 +297,58 @@ struct Harbour : selection_test::Scene {
     // (A microsecond on: an order that ends just at the end of a period has ended then.)
     bool at_rest(std::uint32_t k) const { return asked(k, pilots[k].since + 1e-6).at_rest; }
 
+    // m/s^2, what the body of agent k has along unit `way`: its brake against the motion, else its
+    // thrust, an ellipsoid between the two; and no more than the box in its own axes.
+    double strength(std::uint32_t k, Vec3 way) const {
+        const Agent& a = agent_inputs[k];
+        const Ability& has = a.ability;
+        const Vec3 motion = a.velocity - owner().velocity;
+        const double speed = length(motion);
+        double most = has.max_acceleration;
+        const double c = speed > 1e-9 ? dot(way, motion) / speed : 0.0;
+        if (c < 0) {
+            const double along = c / has.max_braking;
+            const double across = (1 - std::min(c * c, 1.0)) / (most * most);
+            most = 1 / std::sqrt(along * along + across);
+        }
+        if (has.has_axis_limits) {
+            const Vec3 b = rotate(conjugate(a.orientation), way);
+            const Vec3& up = has.axis_positive;
+            const Vec3& down = has.axis_negative;
+            const double part[] = {b.x, -b.x, b.y, -b.y, b.z, -b.z};
+            const double face[] = {up.x, down.x, up.y, down.y, up.z, down.z};
+            for (int j = 0; j < 6; ++j) {
+                most = part[j] * most > face[j] ? face[j] / part[j] : most;
+            }
+        }
+        return most * has.authority;
+    }
+
     // `h` seconds of flight of agent k.
     void fly(std::uint32_t k, double h) {
         Agent& a = agent_inputs[k];
         Pilot& p = pilots[k];
         Vec3 change{};
         if (p.order.kind != OrderKind::None) {
-            change = asked(k, p.since + h).velocity - asked(k, p.since).velocity;
+            change = asked(k, p.since + h).velocity - asked(k, p.since).velocity + p.owed;
+        }
+        // It gives what it has, and the rest as soon as it can.
+        const double size = length(change);
+        p.owed = {};
+        if (size > 0) {
+            const double most = strength(k, change * (1 / size)) * h;
+            if (size > most) {
+                p.owed = change * (1 - most / size);
+                change = change * (most / size);
+            }
         }
         p.since += h;
+        const double beyond = length(change) / h - p.even;
+        const double more = length(p.push) > 0 && beyond > 0
+                                    ? 1 + p.share * beyond / length(p.push)
+                                    : 1.0;
         const Vec3 before = a.velocity;
-        a.velocity = a.velocity + change + p.push * h;
+        a.velocity = a.velocity + change + p.push * (more * h);
         a.position = a.position + (before + a.velocity) * (0.5 * h);
     }
 
@@ -361,6 +410,12 @@ struct Flight {
     std::array<int, candidate::count> chosen{};
 };
 
+// Which bodies the harbour has.
+enum class Bodies {
+    Even,    // as strong forward as when braking
+    Uneven,  // up to six times as strong when braking, some with a box in body axes, or worn
+};
+
 struct Trial {
     std::uint64_t seed = 0;
     double cut_share = 0.05;       // of the ticks in the corridor
@@ -368,17 +423,18 @@ struct Trial {
     double exaggerate = 1;         // the pushes, against what is declared
     bool prompt_only = false;      // the pilot is as quick as it says, never slower
     double undeclared_delay = 0;   // s, on top of response_time
+    Bodies bodies = Bodies::Even;
 };
 
-inline Harbour random_harbour(Random& random) {
+inline Harbour random_harbour(Random& random, Bodies bodies = Bodies::Even) {
     Harbour h;
     const double radius = random.in(4, 15);
-    const Vec3 spin = random.chance(0.15) ? Vec3{} : random.direction() * random.in(0, 0.22);
+    const Vec3 spin = random.chance(0.15) ? Vec3{} : random.vector(0, 0.22);
     h.dt = random.chance(0.7) ? 0.05 : random.in(0.02, 0.1);
-    h.add_owner(radius, random.direction() * random.in(0, 10), spin);
-    h.owner().orientation = rotation(random.direction() * random.in(0, 3));
+    h.add_owner(radius, random.vector(0, 10), spin);
+    h.owner().orientation = rotation(random.vector(0, 3));
     const Vec3 out = random.direction();
-    const Vec3 lean = out + random.direction() * random.in(0, 0.5);
+    const Vec3 lean = out + random.vector(0, 0.5);
     Socket& s = h.add_socket(1, out * (radius * random.in(0.5, 1)), lean * (1 / length(lean)));
     s.funnel_radius = random.in(0.1, 0.3);
     s.funnel_slope = random.in(0.1, 0.4);
@@ -389,16 +445,30 @@ inline Harbour random_harbour(Random& random) {
     const std::uint32_t k = h.add_docker(1, 1, strength);
     Agent& a = h.agent_inputs[k];
     a.proxy.radius = random.in(1, 4);
-    a.control_point = random.direction() * random.in(0.2, 0.9) * a.proxy.radius;
+    a.control_point = random.vector(0.2, 0.9) * a.proxy.radius;
     a.ability.command_latency =
             random.chance(0.4) ? 0.0 : h.dt * std::floor(random.in(1, 4.99));
     a.ability.response_time = random.chance(0.4) ? 0.0 : random.in(0, 0.3);
-    h.tilts.push_back(rotation(random.direction() * random.in(0, 0.4) * s.capture.angle));
+    h.tilts.push_back(rotation(random.vector(0, 0.4) * s.capture.angle));
+    if (bodies == Bodies::Uneven) {
+        const bool weak = random.chance(0.1);
+        a.ability.max_braking = strength * (weak ? random.in(0.5, 1) : random.in(1, 6));
+        if (random.chance(0.3)) {
+            const auto face = [&] { return strength * random.in(0.6, 1.5); };
+            const double x = face();
+            const double y = face();
+            const double z = face();
+            a.ability.has_axis_limits = true;
+            a.ability.axis_positive = {x, y, z};
+            a.ability.axis_negative = {y, z, x};
+        }
+        a.ability.authority = random.chance(0.3) ? random.in(0.6, 1) : 1.0;
+    }
     h.memory[k].fallback_brake = h.planning_of(a).contingency_brake;
     h.memory[k].brake_tick = h.tick + 3;
     // On station, as well as one has to be.
     h.put_at_depth(k, h.view_of(k, h.dock_memory[0]).staging_depth, 0,
-                   random.direction() * random.in(0, 0.2));
+                   random.vector(0, 0.2));
     h.agent_inputs[k].velocity = h.agent_inputs[k].velocity + random.direction() * 0.05;
     return h;
 }
@@ -425,7 +495,7 @@ inline void cut(const Harbour& from, double keep_out, Vec3 push, double late, Fl
 
 inline Flight fly_trial(const Trial& trial) {
     Random random(trial.seed);
-    Harbour h = random_harbour(random);
+    Harbour h = random_harbour(random, trial.bodies);
     Flight flight;
     const Vec3 way = random.direction();
     int still = 0;
@@ -439,7 +509,17 @@ inline Flight fly_trial(const Trial& trial) {
         }
         h.look();
         keep_out = h.docks[0].keep_out;
-        const double allowed = h.docks[0].uncertainty * trial.exaggerate;
+        // The pilot's share is that of what it does: of what the body has in every direction, and
+        // of its brake while it brakes harder than that.
+        const double share = h.config.docking.pilot_uncertainty;
+        const double brake = h.agents[0].planning.contingency_brake;
+        const Ability& ability = h.agent_inputs[0].ability;
+        const double thrust = h.config.safety.contingency_brake_fraction *
+                              ability.max_acceleration * ability.authority;
+        h.pilots[0].even = std::min(brake, thrust);
+        h.pilots[0].share = share * trial.exaggerate;
+        const double allowed = (h.docks[0].uncertainty - share * (brake - h.pilots[0].even)) *
+                               trial.exaggerate;
         const Harbour::Choice choice = h.decide(0);
         if (!choice.taken) {
             if (!flight.entered) {

@@ -59,7 +59,8 @@ ApproachHead approach_head(const World& world, const DockView& dock);
 //   a = G (-u N - k e_side - x) + uff N                              control
 //       + 2 w x x + w x (w x r) - w x (w x arm)                      what turning costs
 //       - DockMemory::bias                                          what nobody ordered
-// limited by clamp_acceleration() with the heading v - V.
+// limited by sustained_acceleration() with the velocity v - V: what brakes the way in at first may
+// be a push outward before the period is over.
 Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& memory,
                   const AgentView& agent, const ApproachHead& head, double speed);
 
@@ -86,7 +87,8 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 
 // Decides for an agent with a dock, at its turn in decision order, in place of select().
 // False: it is an ordinary agent this tick; the caller calls select(), and nothing but stage,
-// turn_best, approach_speed and DockView's reason and flags has been changed. True: `decision`
+// turn_best, approach_speed and DockView's reason and flags has been changed (but see SOMEBODY IS
+// IN THE WAY). True: `decision`
 // is filled, world.contingency, intent, their bounds and `decided` are written, the agent's
 // rest_velocity is V, and the coast, retreat and retreat_time in the DockMemory belong to the
 // plan.
@@ -124,15 +126,38 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   are at best tier 2: it leaves if it can. If it is outside S then, |b - o| >= S, it becomes
 //   Leaving with CorridorSwept before the candidates are tried: with a plain plan keep_docks()
 //   makes it an ordinary agent, which can also go round what comes. Inside it could not.
-//   THE WAY OUT IS BLOCKED. If the best is tier 3 or 4 (traffic is only predicted, so it never
-//   makes a tier 4), or, when Leaving, of any tier but 0 with corridor_forecast(-withdraw_speed)
-//   finite, and its limiter is a body that is not guided (a contact other than the owner, an agent
-//   out of control), better() would drive it out, into that body, although the corridor may be the
-//   one safe place. So: with v = approach_speed when Inside, 0 when Leaving, if
-//   corridor_forecast(v) is infinity, `preferred` (Inside) or approach_law(0) as `coast` (Leaving)
-//   is taken, provided its way out is certified against the OWNER. It goes in, or stays, and leaves
-//   when it can. The evaluation is that of what is taken: with tier 3 or 4 UnavoidableConflict with
-//   that body, because if orders stopped now it would go out.
+//   IT HAS FLED. One that is Inside and has just come out of S, on its way further out, because its
+//   plan was to leave: if it turned round it might not be in time. It would come to rest, go in at
+//   approach_speed, and be called back anywhere on that way: then it may go on in as far as the
+//   clearance everybody keeps from the owner's proxy, and has to wait there, or where it is, until
+//   the way out is free. If a body that nobody guides comes too near then, it becomes Leaving with
+//   stepped_back = CorridorSwept: it does not turn round, and enters again as everybody does.
+//   SOMEBODY IS IN THE WAY. The certificate says what happens if the orders stop. When the best is
+//   tier 3 or 4 because of somebody else than the owner, or tier 1 because of an agent (at rest with
+//   the owner it is carried there later), or when what it leads to comes too near to somebody though
+//   the plan does not (Leaving; Inside, of any tier but 0), it is chosen by what each way really
+//   gives, from where the body is, on the axis or beside it, for as long as leaving takes, its brake
+//   and traffic_dwell included:
+//     Leaving   out at withdraw_speed (`preferred`), `brake`, stay (`coast`), and, if the socket is
+//               still there and free, in at approach_speed (`nudge`)
+//     Inside    in at approach_speed (`preferred`), stay (`coast`), `brake`
+//   For each: the least gap beyond required_gap to every body but the owner that nobody guides, and
+//   to the guided ones on their plans too if the invariant is lost (tier 4) or an agent is what the
+//   best plan meets (tier 1 or 3). First those that keep
+//   the gap (and, going in, are not in the way of what comes through the corridor); of them those
+//   whose own way out is certified and not in conflict; of those the first; if there is none, the
+//   one with the largest Retreat::margin. If none keeps the gap, the one that keeps the most of it.
+//   Leaving, two things come before that. If the last plan was a plain one, outside S from
+//   beginning to end, it is an ordinary agent now and not one tick later: start_over(), and false,
+//   with stage and memory changed. And if `brake`, or the way on out it begins, never comes nearer
+//   than S again and is clear until it ends, that is flown: then it can go round what comes.
+//   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
+//   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
+//   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on
+//   in (Inside) or staying is taken in its place, if it is certified, below tier 3, and clear of
+//   the bodies nobody guides for all of max_forecast_steps.
+//   The evaluation is that of what is taken: with tier 3 or 4 it is UnavoidableConflict with that
+//   body, because if orders stopped now that is where it would go.
 //   The intent of every candidate is approach_intent().
 bool select_dock(const World& world, std::uint32_t dock, AgentMemory& memory,
                  std::span<ActiveBody> scratch, Decision& decision);

@@ -104,6 +104,8 @@ struct Planning {
     double speed_cap = 0;          // m/s relative to the rest velocity
     double acceleration = 0;       // m/s^2, largest ordered acceleration (isotropic part)
     double contingency_brake = 0;  // m/s^2, Guidance::fallback_brake
+    // m/s^2, release B: what a way out may push with in any direction, whatever the motion.
+    double retreat_push = 0;
     double arrival_brake = 0;      // m/s^2, arrival curve
     std::uint32_t latency_ticks = 0;  // whole ticks, snapshot age included
     double response_delay = 0;     // s, Ability::response_time
@@ -270,6 +272,9 @@ struct DockView {
     BodyRef blocker{};
     Quat orientation{};           // the attitude to have at the decision instant
     double retreat_margin = infinity;  // of the plan chosen this tick (AgentDebug)
+    // m. How far it may be from the end of its published way out (Retreat::astray); 0 outside a
+    // corridor. The others keep clear of it on top of what they keep (select.h, late_by).
+    double astray = 0;
 };
 
 // --- Preference ------------------------------------------------------------------------
@@ -394,6 +399,9 @@ struct ActiveBody {
     // it (same rest velocity, or not on station itself; select.cpp, list_bodies).
     bool intent_exempt = false;
     bool has_side = false;
+    // Release B, a pair with a dock in it: its new contingencies keep more, what late_by() says of
+    // both (select.h). Such a pair is never culled.
+    bool has_dock = false;
     Vec3 side{};               // unit: pass with this agent displaced along +side
 };
 

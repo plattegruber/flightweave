@@ -53,6 +53,10 @@ bool update_authority(const AgentView& agent, AgentMemory& memory, const Config&
 //                       distance (> 0) for the present speed v relative to the rest velocity;
 //                       that reduction stops at Authority::floor of the nominal value, so the
 //                       brake stays positive when v is near zero and the ratio is noise
+//   retreat_push      = the smaller of contingency_brake and Safety::contingency_brake_fraction *
+//                       max_acceleration * s: a brake is only had against the motion, and a way
+//                       out of a corridor (retreat.h) begins against it and ends with it. Equal
+//                       to contingency_brake for a body that accelerates as it brakes, or harder
 //   arrival_brake     = Safety::arrival_brake_fraction * (contingency_brake /
 //                       contingency_brake_fraction)
 //   latency_ticks     = ceil((command_latency + snapshot_age) / dt - 1e-9), at most
@@ -69,6 +73,10 @@ Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Co
 // remainder that the others plan against, the keep candidate and the order keep issues all
 // brake as the body can. Returns true if the plan was weakened.
 bool limit_plan_brake(const Planning& planning, AgentMemory& memory);
+
+// The same for the way out of a corridor that was certified with it: coast and retreat are
+// shortened, never turned, to planning.retreat_push. Returns true if one was.
+bool limit_plan_retreat(const Planning& planning, DockMemory& memory);
 
 // Largest attainable acceleration along unit `direction`, before the Config fraction.
 // With h = unit(velocity relative to rest), c = direction . h, A = max_acceleration and
