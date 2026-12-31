@@ -61,7 +61,7 @@ What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired twice, third review to come.** A body that crosses a corridor can still come too near now and then (1 of 4,000 flights made for it). Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 2 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired twice, third review to come.** A body that crosses a corridor can still come too near now and then (2 of 8,000 flights made for it). Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 2 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
@@ -76,7 +76,7 @@ What does not work, or is not there:
 | A hard corridor, a global route | Not implemented |
 | The assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `b0853c9` (31 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `2c8f7f0` (31 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).

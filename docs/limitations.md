@@ -385,11 +385,13 @@ reference host and its checker. They were repaired the same day, and a third rev
 - **A drone in its corridor or at its seat could be hit by a body that crosses,** on a constant course
   that the snapshot gives truthfully. It began to leave, turned back because the way out was not clear
   to its end, and stayed in the body's path. Now it counts on getting out of the way once it is
-  outside, and leaves while it can. 4,000 flights with bodies aimed at the corridor, never flown before:
-  2 broke a rule and none ended in contact (before: 24, and 5 with the hulls touching). One of the two begins outside
-  the rules; in the other a drone with 0.21 s of thrust lag came to 0.77 m of the body. The price: ready
-  about 4 s later in the median. **It is much rarer, not impossible: keep traffic away from corridors in
-  use where you can.**
+  outside, and leaves while it can. 8,000 flights with bodies aimed at the corridor, never flown before:
+  8 broke a rule and in none did hulls touch (before: 46, and 10 with the hulls touching). In two of the 8 a drone came
+  too near to a body, 0.77 m and 0.92 m, both with about 0.2 s of thrust lag. Two begin outside the
+  rules. In the other four the drone is called back just outside the clearance of its owner while a body comes, and **goes on
+  into its corridor** until the body has passed; it keeps clear of the body, but `docking.h` and the
+  checker let it only brake there. The price: ready about 4 s later in the median. **It is much rarer,
+  not impossible: keep traffic away from corridors in use where you can.**
 - **One formation member could still block a docking, or a release, for ever.** Two slots that blocked
   the way in and one that blocked a release were flown again and are clear now; the wider grid was not.
 - **`assign()`, asked every few seconds, could send a drone to and fro between two free sockets for
