@@ -892,15 +892,15 @@ void note_failure(const World& world, Running& run, const ActiveBody& body,
 
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
 // returns false as soon as it cannot (the evaluation is then incomplete and must be dropped;
-// only `failed`, the check it was turned down by, is still read of it). `docks`: there are pairs
-// with a dock (ActiveBody::has_dock). This is the innermost loop of a step, so a host without
-// sockets gets one that does not ask.
+// only `failed`, the check it was turned down by, is still read of it). `docks`: there may be
+// pairs with a dock (ActiveBody::has_dock). This is the innermost loop of a step, so without any
+// dock run_pass() takes the one that does not ask.
 template <bool docks>
-bool sweep_contingency(const World& world, [[maybe_unused]] std::uint32_t agent,
-                       const Shape& mine, const Candidate& candidate, const Motion& motion,
-                       std::span<const ActiveBody> bodies, bool covered, bool shortcut,
-                       const Evaluation* best, Running& run, std::uint32_t& pair_checks,
-                       Limiters* limiters) {
+bool run_contingency(const World& world, [[maybe_unused]] std::uint32_t agent, const Shape& mine,
+                     const Candidate& candidate, const Motion& motion,
+                     std::span<const ActiveBody> bodies, bool covered, bool shortcut,
+                     const Evaluation* best, Running& run, std::uint32_t& pair_checks,
+                     Limiters* limiters) {
     const Path& contingency = motion.path;
     const double tolerance = world.config->safety.sweep_tolerance;
     const double certify = candidate.index == candidate::keep
@@ -980,18 +980,6 @@ bool sweep_contingency(const World& world, [[maybe_unused]] std::uint32_t agent,
         }
     }
     return true;
-}
-
-bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
-                     const Candidate& candidate, const Motion& motion,
-                     std::span<const ActiveBody> bodies, bool covered, bool shortcut,
-                     const Evaluation* best, Running& run, std::uint32_t& pair_checks,
-                     Limiters* limiters) {
-    return world.docks.empty()
-                   ? sweep_contingency<false>(world, agent, mine, candidate, motion, bodies,
-                                              covered, shortcut, best, run, pair_checks, limiters)
-                   : sweep_contingency<true>(world, agent, mine, candidate, motion, bodies,
-                                             covered, shortcut, best, run, pair_checks, limiters);
 }
 
 // The stop that is the closer call. Check F prefers a manoeuvre whose brake-out stays clear
@@ -1260,9 +1248,14 @@ void run_pass(const World& world, std::uint32_t agent, const Preference& prefere
         Running run;
         run.squeeze = preference.squeeze;
         ++stats.evaluated;
-        bool complete = run_contingency(world, agent, mine, c, motion(contingency), bodies,
-                                        cover_contingency, cull, best, run, stats.pair_checks,
-                                        limiters);
+        bool complete =
+                world.docks.empty()
+                        ? run_contingency<false>(world, agent, mine, c, motion(contingency), bodies,
+                                                 cover_contingency, cull, best, run,
+                                                 stats.pair_checks, limiters)
+                        : run_contingency<true>(world, agent, mine, c, motion(contingency), bodies,
+                                                cover_contingency, cull, best, run,
+                                                stats.pair_checks, limiters);
         if (complete) {
             // The intent is only built for a candidate that is still in the running. It is
             // needed even after a lost invariant: a tier 4 choice publishes it too.
@@ -1501,8 +1494,9 @@ Evaluation evaluate(const World& world, std::uint32_t agent, const Candidate& ca
                                              ordinary_hold_time(world, me));
     const Shape mine = shape_of(world, BodyRef{Entity::Agent, agent});
     Running run;
-    run_contingency(world, agent, mine, candidate, Motion{contingency}, bodies, covered, true,
-                    nullptr, run, pair_checks, nullptr);
+    // With the allowance: a release is asked for it where nobody has a dock yet.
+    run_contingency<true>(world, agent, mine, candidate, Motion{contingency}, bodies, covered, true,
+                          nullptr, run, pair_checks, nullptr);
     if (!run.invariant_failed) {
         run_intent(world, mine, candidate, Motion{intent}, bodies, false, infinity, true, nullptr,
                    run, pair_checks, nullptr);
