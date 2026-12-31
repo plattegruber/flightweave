@@ -56,6 +56,8 @@ ApproachHead approach_head(const World& world, const DockView& dock);
 //   B / k: in    u = min(speed, sqrt(2 B xi + g^2) - g)      (k xi for xi < 0)
 //         uff = u B / (u + g) if u < speed and xi > 0, else 0
 //   else  u = speed, uff = 0
+//         on its way out still, x . N > 0: u less x . N, but not below 0. A late pilot swings past
+//         what it is asked for by a share of the whole change, so it is stopped first.
 //   a = G (-u N - k e_side - x) + uff N                              control
 //       + 2 w x x + w x (w x r) - w x (w x arm)                      what turning costs
 //       - DockMemory::bias                                          what nobody ordered
@@ -159,6 +161,9 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   FLOWN AWAY. A late pilot can fly the body off its last plan, so that `keep` is not certified
 //   any more. New plans are asked for more than the required gap (select.h, late_by) so that the
 //   last one can be kept in their place; when it cannot, they are looked at again without that.
+//   WHO SLOWS DOWN IS STILL THERE. If something else than `preferred` has won, Inside, and somebody
+//   nobody guides comes through while it stays where it is, but not if it goes on in, both looked at
+//   for all of max_forecast_steps: then it goes on in, if that is certified and below tier 3.
 //   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
 //   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
 //   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on

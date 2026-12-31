@@ -956,6 +956,35 @@ void stay_if_clear(DockSearch& search, const DockMemory& mine) {
     }
 }
 
+// It was let in because nobody comes through before it is latched, and now the way out after going
+// on would be a close call with somebody who does come, and slowing down would not. But who slows
+// down is still there when he comes. If that is so, and going on in is clear of whatever nobody
+// guides for as long as it is foreseen, it goes on in.
+void go_on_in(DockSearch& search, const DockMemory& mine) {
+    const World& world = search.world;
+    const DockView& dock = search.dock;
+    if (mine.stage != DockStage::Inside || dock.swept || !(dock.approach_speed > 0)) {
+        return;
+    }
+    Trail trail;
+    trail.count = max_forecast_steps + 1;
+    follow_axis(world, dock, 0, trail);
+    if (!(room_along(world, dock, trail, false) < 0)) {
+        return;
+    }
+    follow_axis(world, dock, dock.approach_speed, trail);
+    if (room_along(world, dock, trail, false) < 0) {
+        return;
+    }
+    const Vec3 acceleration = approach_law(world, dock, mine, world.agents[dock.agent],
+                                           search.head, dock.approach_speed);
+    const Retreat way = search.after(acceleration);
+    const Evaluation seen = search.judge(candidate::preferred, acceleration, way, 0, false);
+    if (way.certified && seen.tier < tier::conflict) {
+        search.take(candidate::preferred, acceleration, way, 0, seen);
+    }
+}
+
 }  // namespace
 
 ApproachHead approach_head(const World& world, const DockView& dock) {
@@ -1062,6 +1091,12 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
                 feedforward = arrival_deceleration(curve, gains.brake, gains.settle);
             }
         }
+    }
+    // Turned round on its way out, a late pilot swings past what it is asked for by a share of the
+    // whole change, and that is several times the approach speed. So it is stopped first.
+    const double outward = dot(x, out);
+    if (closing > 0 && outward > 0) {
+        closing = closing > outward ? closing - outward : 0.0;
     }
     const Vec3 control =
             (out * -closing - side * gains.position - x) * gains.speed + out * feedforward;
@@ -1375,6 +1410,10 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                     take_clearest(search, mine);
                 }
             }
+        }
+        if (search.done() && decision.chosen.index != candidate::preferred) {
+            relist();
+            go_on_in(search, mine);
         }
         if (search.done() && decision.chosen.index == candidate::keep &&
             me.planning.response_delay > 0) {
