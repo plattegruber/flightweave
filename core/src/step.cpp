@@ -294,12 +294,17 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         }
         detail::apply_give_way(agent, mine);
         if (inside(k) && agent.guided) {
-            const detail::DockView& dock = model.docks[agent.dock];
+            detail::DockView& dock = model.docks[agent.dock];
             const DockMemory& corridor = model.dock_memory[agent.dock];
             const bool approaches = mine.has_plan && mine.order == OrderKind::Approach;
-            model.contingency[k] =
-                    approaches ? detail::approach_remainder(model, dock, corridor, mine).path
-                               : detail::first_way_out(model, dock);
+            if (approaches) {
+                const detail::Retreat left =
+                        detail::approach_remainder(model, dock, corridor, mine);
+                model.contingency[k] = left.path;
+                dock.astray = left.astray;
+            } else {
+                model.contingency[k] = detail::first_way_out(model, dock);
+            }
             model.intent[k] = detail::approach_intent(model, dock);
         } else {
             model.contingency[k] = detail::remainder_path(agent, mine, tick, dt, config);

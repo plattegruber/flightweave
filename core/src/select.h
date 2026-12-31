@@ -33,6 +33,22 @@ namespace flightweave::detail {
 // Hold allowances and uncertainty growth are in the paths' radii, not here.
 double required_gap(const World& world, std::uint32_t agent, BodyRef other);
 
+// Release B. The induction above holds as far as the paths are flown, and next to a corridor they
+// are long: a way out lasts ten seconds, and what a pilot does otherwise at its beginning has
+// become metres at its end. Two bodies there came within what they had certified of each other,
+// metres too late. So where one of a pair has a dock, a NEW contingency keeps more than the
+// required gap, for each of the two late_by(), and `keep` the required gap: what was certified
+// with it may use it up. Other pairs are asked for what release A asks.
+//
+// m. How far a body whose thrust follows its orders `response_delay` D late (a first-order lag, or
+// a delay) is from `path` at most. Its velocity lags by D times what its acceleration has changed
+// since now, so with a0 the acceleration it has now it is off by
+//     D |a0 t - (v(t) - v(0))|,
+// which is largest where two pieces of the path meet. That is so up to the end of the path; after
+// it the brake of the expired order ends at the rest velocity whatever the error was. To this
+// comes what lost ticks leave open of a way out (Retreat::astray). Noise is not in it.
+double late_by(const World& world, std::uint32_t agent, const Path& path);
+
 // This agent's share of the comfort gap against `other`, 0..1:
 //   contact, unguided agent, holding agent:  1
 //   guided agent:  w_i / (w_i + w_j),  w = planning acceleration * priority_ratio^(-priority),

@@ -207,6 +207,7 @@ struct DockSearch {
                      bool swept) {
         const Candidate candidate = candidate_of(index, acceleration, way, cost);
         look_as_far_as(world, way.path, bodies);
+        world.docks[world.agents[dock.agent].dock].astray = way.astray;
         Evaluation seen = evaluate(world, dock.agent, candidate, way.path, intent, bodies,
                                    decision.pair_checks);
         ++decision.generated;
@@ -456,9 +457,10 @@ Retreat way_out_of_lock(const World& world, std::uint32_t k, std::uint32_t socke
 
 // Does `way` keep required_gap + release_margin from everybody's published plan? Tier 0 to 2 of
 // evaluate() without its check N, which is not asked here.
-bool clear_of_everybody(const World& world, const DockView& dock, const Path& way,
+bool clear_of_everybody(const World& world, const DockView& dock, const Retreat& plan,
                         std::span<const Guidance> orders, std::span<ActiveBody> scratch) {
     const std::uint32_t k = dock.agent;
+    const Path& way = plan.path;
     AgentMemory blank;
     std::uint32_t evictions = 0;
     std::uint32_t count = static_cast<std::uint32_t>(
@@ -483,6 +485,12 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Path& wa
     }
     const std::span<ActiveBody> bodies = scratch.first(count);
     for (ActiveBody& body : bodies) {
+        // What its first plan will be asked for (select.h, late_by).
+        body.has_dock = true;
+        body.late_other = plan.astray;
+        if (body.body.kind == Entity::Agent) {
+            body.late_other += late_by(world, body.body.index, world.contingency[body.body.index]);
+        }
         body.required_gap += world.config->docking.release_margin;
         body.stop_gap = body.required_gap;
         body.comfort_gap = body.required_gap;
@@ -873,6 +881,7 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
     mine.retreat_acceleration = search.plan.retreat;
     mine.retreat_time = search.plan.retreat_time;
     dock.retreat_margin = search.plan.margin;
+    dock.astray = search.plan.astray;
     world.contingency[dock.agent] = search.plan.path;
     world.intent[dock.agent] = search.intent;
     if (!world.contingency_bounds.empty()) {
@@ -1032,7 +1041,7 @@ void grant_releases(const World& world, std::span<ActiveBody> scratch,
         DockView dock;
         const Retreat way = way_out_of_lock(world, k, socket, dock);
         const bool granted =
-                way.certified && clear_of_everybody(world, dock, way.path, orders, scratch);
+                way.certified && clear_of_everybody(world, dock, way, orders, scratch);
         me = as_found;
         if (!granted) {
             continue;
