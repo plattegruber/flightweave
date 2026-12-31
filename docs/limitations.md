@@ -27,8 +27,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
 7. **Low ids do more of the dodging.** Deterministic, stable, and visibly asymmetric.
 8. **The Unreal example's engine-facing half has never been compiled here.**
 9. **Docking is not safe to rely on yet.** B01 and B02 pass, but a review found four serious faults.
-   Two are repaired. Two are not, although this page said so for some hours, and a second review found
-   more: a drone in its corridor can be **hit by a crossing body**. See [Docking](#docking). Release C, the assembly adapter, does not exist.
+   A second review found more. All of them are repaired as far as is known, and the last repairs have not
+   been reviewed yet: see [Docking](#docking). Release C, the assembly adapter, does not exist.
 
 ## What the safety claim is, and what it assumes
 
@@ -379,35 +379,28 @@ Release B, flown on the reference host and, for B01 and one seat of the cassette
 Never on another host and never on hardware. The full list is in
 [design-b.md](design-b.md#15-known-risks).
 
-**A second review, on 31 December 2026, found that docking still has serious faults.** Each was
-reproduced with the reference host and its checker; repairs are being made. None shows in B01 or B02:
+**A second review, on 31 December 2026, found more serious faults.** Each was reproduced with the
+reference host and its checker. They were repaired the same day, and a third review is still to come:
 
-- **A drone in its corridor or at its seat can be hit by a body that crosses,** on a constant course
-  that the snapshot gives truthfully, with an exact pilot and no order lost. It begins to leave, turns
-  back because the way out is not clear to its end, and stays in the body's path. It happens after a
-  call-back and without one. In B01 with a spin of 0.10 rad/s, a ball of radius 5 m that comes from (-308, 36, 55)
-  at (6, -1, -1) m/s relative to the vessel, and `Withdraw` at 41 s, the spheres overlap by 1.73 m and
-  the hulls touch; the code before the repairs flew that scene clean. With bodies aimed at the
-  corridor it is about 4 flights in 1,000 nearer than 1 m and 1 in 1,000 with the hulls touching; the
-  worst seen overlaps by 3.3 m. **Until it is repaired: keep other bodies away from corridors in
-  use, and do not begin a docking, or call a drone back, when one will pass.** The drone reports
-  `UnavoidableConflict` some seconds before.
-- **One formation member can still block a docking, or a release, for ever.** 79 of 3,549 slots tried on the
-  trailing side of a turning owner block the way in (`CorridorTaken`, naming the member), and 6 of
-  1,737 random members near the axis a release (`CorridorSwept`). The member is not asked to move, or
-  not far enough. **Until it is repaired:** if a drone waits for more than a minute and names a member, move
-  that member's slot.
-- **`assign()`, asked every few seconds, can send a drone to and fro between two free sockets for ever.**
-  Its estimate for the socket the drone is committed to can be 10 to 60 s longer than for another
-  one just like it, which is more than the default `keep_price` of 5 s. It takes a turning owner, and is worst with
-  weak drones. **Until it is repaired:** set `MatchPolicy::keep_price` to 100, or ask only when something changed.
-- **A drone without a group that is undocked or called back does not stay near its owner,** as
-  `docking.h` says it does. It coasts on at about 1 m/s and is 600 m away after ten minutes. Give it a
-  destination or a group.
-- **`assign()` does not know of `NoWayOut`.** It can keep a drone at a socket that `step()` refuses for
-  good while another one would take it. Exclude the pair with a `PairCost` of infinity.
+- **A drone in its corridor or at its seat could be hit by a body that crosses,** on a constant course
+  that the snapshot gives truthfully. It began to leave, turned back because the way out was not clear
+  to its end, and stayed in the body's path. Now it counts on getting out of the way once it is
+  outside, and leaves while it can. 4,000 flights with bodies aimed at the corridor, never flown before:
+  2 broke a rule and none ended in contact (before: 24, and 5 with the hulls touching). One of the two begins outside
+  the rules; in the other a drone with 0.21 s of thrust lag came to 0.77 m of the body. The price: ready
+  about 4 s later in the median. **It is much rarer, not impossible: keep traffic away from corridors in
+  use where you can.**
+- **One formation member could still block a docking, or a release, for ever.** Two slots that blocked
+  the way in and one that blocked a release were flown again and are clear now; the wider grid was not.
+- **`assign()`, asked every few seconds, could send a drone to and fro between two free sockets for
+  ever.** Of 60 scenes where some socket works 9 never docked; now all do, with the default
+  `keep_price`.
+- **A drone without a group that is undocked or called back drifted away** at about 1 m/s. It stops beside its
+  owner now, some 30 m from the centre of one with a radius of 10 m.
+- **Open: `assign()` does not know of `NoWayOut`.** It can keep a drone at a socket that `step()` refuses
+  for good while another one would take it. Exclude the pair with a `PairCost` of infinity.
 
-**Four serious faults, found by a review on 30 December 2026.** Two are gone, two only in part:
+**Four serious faults, found by a review on 30 December 2026.** Two went at once, two with the repairs above:
 
 - **Repaired: a drone that brakes harder than it accelerates left its corridor when orders stopped.**
   The way out counts only on what the drone can accelerate with in every direction, axis limits and
@@ -418,15 +411,15 @@ reproduced with the reference host and its checker; repairs are being made. None
   new plans leave room for the declared thrust lag of both. In 13,000 random flights the nearest was
   1.46 m where 1 m is required (before: 0.39 m). **Declare `response_time`**: a lag that is not
   declared is not allowed for. One case is left, and it is not of the docking (below).
-- **Not repaired: a drone called back while a body crosses its corridor backed out into it.** It stays, or
+- **Repaired in the second round: a drone called back while a body crosses its corridor backed out into it.** It stays, or
   goes on in, until the way out is clear to its end. None of 2,000 flights made for this came nearer
-  than 1 m (before: 62), but in others staying is what gets it hit: see the first point above. With bodies on random courses at 1 to 8 m/s 1 of 12,000
+  than 1 m (before: 62), but in others staying is what got it hit: see above. The figures that follow are from before the second round. With bodies on random courses at 1 to 8 m/s 1 of 12,000
   flights came nearer than 1 m, 0.988 m, and reported the conflict (before: 7 of the same). Pilots with a
   lag are worse: in 4,129 flights with random lag and latency 7, the nearest 0.55 m, before the last
   of the repairs. If the orders stop as well while a body crosses the way out, nobody is there to
   avoid it: that is not covered, and about 1 cut-off in 15 then ends too near (before: 1 in 20).
-- **Repaired in part: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
-  cases tried. It is led out of the way now and all 84 get ready, but other slots still block it: see above.
+- **Repaired in the second round: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
+  cases tried. It is led out of the way now and all 84 get ready, but other slots still blocked it: see above.
 
 **What the wide random crowd shows now.** One or two vessels, escorts, bystanders, passers-by, bodies
 that cross, noise, pushes, lag, up to 20 % of the orders lost. The seeds 600000 to 604999 were flown
@@ -445,6 +438,9 @@ The three are small: a hold called ready after 0.483 s instead of 0.5 (600888, n
 deeper than allowed with 16 % of the orders lost (601957), 2.4 mm/s over the top speed (602612). The
 first and the last were there before. 15,000 more wide flights (300000, 400000 and 500000 on), in
 which faults had been found and repaired, have 1 broken flight now and had 37.
+
+After the second round the same 5,000 wide flights have 2 that break a rule, 212 with a conflict
+(4,594 ticks) and 13,123 dockings; the nearest two drones came is 1.16 m.
 
 To fly one of them: `flightweave_school --crowd-docking 403715 1`.
 
