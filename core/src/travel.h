@@ -46,8 +46,10 @@ double natural_log(double x);
 //               below the speed it has already. (Where the station will be on arrival, found by
 //               iteration, was tried: on turning owners it was farther from the time flown.)
 //   align       max(0, angle_error / turn_rate - transit)
-//   corridor    from the staging depth on the braking curve of approach_law, at approach_speed (a
-//               lower one found by entry_test counts), and 1 / speed_gain for the start
+//   corridor    from the staging depth on the braking curve of approach_law, at approach_speed,
+//               and 1 / speed_gain for the start. A lower speed found by entry_test counts only in
+//               the corridor: outside it is known for the socket the agent is committed to and for
+//               no other, and a drone that was weighed with it went to and fro between two.
 //   hold_time
 // For an agent already in the corridor only what is left of the last two, from the depth it has.
 // `full_radius` is that of the owner (dock.h) as assign() knows it. `memory` is its DockMemory or

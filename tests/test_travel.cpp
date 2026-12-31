@@ -218,6 +218,27 @@ TEST_CASE("travel: an agent in the corridor has the rest of the corridor left", 
     CHECK(arrival(agent, socket, owner, &memory) == arrival(agent, socket, owner));
 }
 
+TEST_CASE("travel: on the way it takes as long to the socket it is sent to as to any other",
+          "[travel]") {
+    // The slower way in that the entry test found is known for one socket only. Weighed with it,
+    // the agent was better off at another one, always.
+    const Socket socket = rim();
+    const Contact owner = ball();
+    Agent agent = drone();
+    agent.position = {40, 20, 0};
+    const double before = arrival(agent, socket, owner);
+    DockMemory memory;
+    memory.agent = 1;
+    memory.socket = 1;
+    for (const DockStage stage : {DockStage::Transit, DockStage::Staged}) {
+        for (const double speed : {0.0, 0.1, 0.25, 0.5}) {
+            memory.stage = stage;
+            memory.approach_speed = speed;
+            CHECK(arrival(agent, socket, owner, &memory) == before);
+        }
+    }
+}
+
 TEST_CASE("travel: what step() would refuse takes for ever", "[travel]") {
     Agent agent = drone();
     agent.position = {60, 20, 0};

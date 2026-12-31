@@ -193,7 +193,9 @@ double arrival_alone(const Agent& agent, const Socket& socket, const Contact& ow
                                  memory->stage == DockStage::Leaving);
     const double speed_gain = least_of(policy.speed_gain, 0.5 / dt);
     const double settle = 1.0 / least_of(policy.position_gain, 0.5 * speed_gain);
-    const double closing = same && memory->approach_speed > 0.0
+    // The lower speed entry_test() found counts only for one that is in: known for the one socket
+    // it is sent to and for no other, it made every other look better, for ever.
+    const double closing = inside && memory->approach_speed > 0.0
                                    ? least_of(memory->approach_speed, socket.approach_speed)
                                    : socket.approach_speed;
     const double closing_brake = policy.approach_brake_fraction * planning.acceleration;
