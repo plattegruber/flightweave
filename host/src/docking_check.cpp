@@ -109,6 +109,7 @@ const char* describe(DockingRule rule) {
         case DockingRule::Limits: return "limits";
         case DockingRule::Continuity: return "continuity";
         case DockingRule::Release: return "release";
+        case DockingRule::Latch: return "latch";
     }
     return "?";
 }
@@ -181,6 +182,7 @@ DockingChecker::DockingChecker(std::vector<CheckedAgent> agents,
     : agents_(std::move(agents)),
       vessels_(std::move(vessels)),
       options_(options),
+      caught_(agents_.size()),
       within_since_(agents_.size(), -1.0),
       within_socket_(agents_.size(), no_id) {}
 
@@ -345,7 +347,8 @@ void DockingChecker::check_motion(const DockingFrame& now, std::size_t i) {
             speed = std::min(speed, length(b.velocity - now.vessels[v].body.velocity));
         }
     }
-    const double acceleration = length((b.velocity - a.velocity) * (1.0 / h) - was.push);
+    const Vec3 thrust = (b.velocity - a.velocity) * (1.0 / h) - was.push;
+    const double acceleration = length(thrust);
     const double rate = length(b.angular_velocity);
     const double turn_acceleration = length(b.angular_velocity - a.angular_velocity) / h;
     report_.max_speed = std::max(report_.max_speed, speed);
@@ -358,10 +361,49 @@ void DockingChecker::check_motion(const DockingFrame& now, std::size_t i) {
         }
     };
     limit(speed, spec.max_speed, options_.speed_slack, "speed, m/s");
-    limit(acceleration, spec.max_acceleration, options_.acceleration_slack, "acceleration, m/s^2");
+    limit(acceleration,
+          acceleration > 0 ? acceleration_limit(was, i, thrust * (1.0 / acceleration))
+                           : spec.max_acceleration,
+          options_.acceleration_slack, "acceleration, m/s^2");
     limit(rate, spec.max_turn_rate, options_.turn_rate_slack, "turn rate, rad/s");
     limit(turn_acceleration, spec.max_turn_acceleration, options_.turn_acceleration_slack,
           "turn acceleration, rad/s^2");
+}
+
+// Of the bases its motion may be measured against, rest and the vessels, the one that allows most.
+double DockingChecker::acceleration_limit(const AgentTruth& was, std::size_t i,
+                                          Vec3 direction) const {
+    const CheckedAgent& spec = agents_[i];
+    const double most = spec.max_acceleration;
+    if (!(most > 0)) return 0;  // not checked
+    double limit = 0;
+    const auto against = [&](Vec3 base) {
+        const Vec3 motion = was.body.velocity - base;
+        const double speed = length(motion);
+        // Cosine, 1: straight against the motion.
+        const double along = speed > 1e-12 ? -dot(direction, motion) / speed : 0.0;
+        if (along <= 0 || !(spec.max_braking > 0)) {
+            limit = std::max(limit, most);
+            return;
+        }
+        const double across = std::sqrt(std::max(0.0, 1.0 - along * along));
+        limit = std::max(limit, 1.0 / std::hypot(along / spec.max_braking, across / most));
+    };
+    against({});
+    for (const VesselTruth& v : last_.vessels) {
+        if (v.present) against(v.body.velocity);
+    }
+    if (spec.has_axis_limits) {
+        const Vec3 d = axes_of(was.body.orientation).in(direction);
+        const double part[3] = {d.x, d.y, d.z};
+        const double plus[3] = {spec.axis_positive.x, spec.axis_positive.y, spec.axis_positive.z};
+        const double minus[3] = {spec.axis_negative.x, spec.axis_negative.y, spec.axis_negative.z};
+        for (int k = 0; k < 3; ++k) {
+            if (part[k] > 0) limit = std::min(limit, plus[k] / part[k]);
+            if (part[k] < 0) limit = std::min(limit, minus[k] / -part[k]);
+        }
+    }
+    return limit;
 }
 
 void DockingChecker::check_vessel(const DockingFrame& now, std::size_t i, std::size_t v,
@@ -533,6 +575,55 @@ void DockingChecker::check_release(const DockingFrame& now, std::size_t i) {
     }
 }
 
+void DockingChecker::check_latch(const DockingFrame& frame, std::size_t i) {
+    const Id in = frame.agents[i].latched_in;
+    Caught& c = caught_[i];
+    if (in == no_id) {
+        c.in = no_id;
+        return;
+    }
+    const bool closes = c.in != in;
+    if (closes) {
+        const Socket* socket = find(frame.sockets, in);
+        if (socket == nullptr || vessel_index(socket->owner) == vessels_.size()) {
+            violate(DockingRule::Latch, frame, i, in, 0, 1, "no such socket is there");
+            return;
+        }
+        c.in = in;
+        c.socket = *socket;
+        c.since = frame.time;
+    }
+    const VesselTruth& owner = frame.vessels[vessel_index(c.socket.owner)];
+    const ShoeError e = shoe_error(frame.agents[i].body, agents_[i].shoe, owner.body, c.socket);
+    if (closes) {
+        c.position = e.position;
+        c.angle = e.angle;
+        if (!(e.position <= options_.latch_reach)) {
+            violate(DockingRule::Latch, frame, i, in, e.position, options_.latch_reach,
+                    "caught from too far off, m");
+        }
+    }
+    const double held = frame.time - c.since;
+    const double off = std::max(c.position - options_.latch_least_speed * held, 0.0);
+    const double turned = std::max(c.angle - options_.latch_least_rate * held, 0.0);
+    const auto keep = [&](double value, double most, const char* what) {
+        if (!(value <= most + options_.seated)) {
+            violate(DockingRule::Latch, frame, i, in, value, most, what);
+        }
+    };
+    keep(e.position, off, "from its seat, m");
+    keep(e.angle, turned, "turned from its seat, rad");
+    // While it is drawn in it may move as fast as a latch draws; what is off the seat also moves
+    // with the turning of the owner.
+    const double drawing = off > 0 ? options_.latch_speed : 0.0;
+    const double turning = turned > 0 ? options_.latch_rate : 0.0;
+    const double arm = length(agents_[i].shoe);
+    if (closes) return;  // the velocity it had when it was caught is its own
+    keep(e.speed, drawing + turning * arm + length(owner.body.angular_velocity) * off,
+         "against its seat, m/s");
+    keep(e.rate, turning, "turning against its seat, rad/s");
+}
+
 void DockingChecker::check_step(const DockingFrame& now) {
     ++report_.steps;
     std::vector<Entry> inside;
@@ -580,6 +671,7 @@ void DockingChecker::add(const DockingFrame& frame) {
     }
     allow(frame);
     check_ready(frame);
+    for (std::size_t i = 0; i < agents_.size(); ++i) check_latch(frame, i);
     last_ = frame;
     started_ = true;
 }
