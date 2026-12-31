@@ -214,9 +214,9 @@ void grant_corridors(const World& world);
 // destination and a socket whose owner is there: no goal, rest_velocity V.
 void dock_targets(const World& world, std::span<AgentView> agents);
 
-// After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance;
-// capture_since = the first tick of it; ready = capturing for capture.hold_time from the second
-// tick of it on (1e-9 s allowed; with hold_time 0 at once). On the first one the shoe is on the
+// After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance
+// with 95% of each capture tolerance; capture_since = the first tick of it; ready = capturing for
+// capture.hold_time from the second tick of it on (1e-9 s allowed; with hold_time 0 at once). On the first one the shoe is on the
 // edge of the tolerances, and with a host that measures millimetres not surely inside.
 // After a gap in the ticks longer than an order is good for the time starts anew: nobody looked.
 void finish_docks(const World& world);
@@ -232,16 +232,20 @@ void finish_docks(const World& world);
 void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
                 Guidance& order);
 
+// The memory of an agent that has left a corridor and is an ordinary one with command Approach
+// again: a blank entry in Transit for docking.socket, that keeps stepped_back unless that is
+// CorridorSwept, with which it left because something came (approach.h); front_since =
+// waiting_since = tick.
+void start_over(const World& world, const Agent& agent, DockMemory& memory);
+
 // Which entries of `memory` go into the next tick; closes the gaps and returns how many. One that
 // is Leaving with a plan that is outside from beginning to end (retreat_time 0 and an infinite
 // margin, retreat.h; a `keep` whose retreat has just run out has retreat_time 0 too and may still be
-// inside) is outside for good: dropped, or with command Approach a blank one in Transit for
-// docking.socket that keeps stepped_back, with front_since = waiting_since = tick. So is one in a
-// corridor whose agent is NOT GUIDED, once it
-// is outside S and not on its way back: |d| >= S and, with u its velocity relative to V, d . u >=
-// 0 or the nearest point of the line d + u t at least S from the centre. An unguided body that
-// stays inside S keeps the corridor, and whoever waits names it (DockView::blocker): to tow it out
-// or to lock it is up to the host.
+// inside) is outside for good: dropped, or with command Approach start_over(). So is one in a
+// corridor whose agent is NOT GUIDED, once it is outside S and not on its way back: |d| >= S and,
+// with u its velocity relative to V, d . u >= 0 or the nearest point of the line d + u t at least S
+// from the centre. An unguided body that stays inside S keeps the corridor, and whoever waits names
+// it (DockView::blocker): to tow it out or to lock it is up to the host.
 std::uint32_t keep_docks(const World& world, std::span<DockMemory> memory);
 
 }  // namespace flightweave::detail

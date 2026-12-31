@@ -78,7 +78,11 @@ enum class SocketState : std::uint8_t {
 };
 
 // When an agent is ready to be latched: all four at once, for hold_time without a break,
-// measured on the real shoe against the real socket. The defaults are those of B01.
+// measured on the real shoe against the real socket. The defaults are those of B01. An agent is
+// only called ready while it is 5% inside each of the four: the library sees it once a tick, and
+// neither what happens in between nor rounding is to break the hold. What the host measures wrong
+// is not in that: where the error of position, velocity, attitude or rate can be more than 5% of
+// its tolerance, a judge that knows the truth may see the hold interrupted.
 struct CaptureTolerance {
     // m (0, funnel_radius]. The end of the funnel lies this far past the socket, and the way out
     // is certified with the shoe swung by `angle` about the body origin: with a control point
@@ -127,7 +131,16 @@ struct Socket {
     // library places it (Config::docking.staging_gap). One too close for an agent to be held
     // there is not used: Reason::StagingTooClose.
     double staging = 0;
-    double approach_speed = 0.5;  // m/s, > 0. Fastest closing speed inside the corridor.
+    // m/s, > 0. Fastest closing speed inside the corridor. An agent that is called back while it is
+    // still outside the clearance everybody keeps (Safety::min_surface_gap), and no longer has any
+    // business inside it, cannot stop on the spot. It may come nearer than that by up to
+    //     v (L dt + t) + v^2 / (2 a)
+    // with v the speed it closes at then, this one at most; L the ticks its orders are late
+    // (command_latency and snapshot_age, rounded up); t its response_time; and a the smaller of
+    // acceleration_fraction times its max_braking and speed_gain times withdraw_speed. With the
+    // defaults and 2 m/s^2: 0.07 m; 0.14 m with 3 ticks of 0.05 s, but 0.58 m at 1.2 m/s. It is in
+    // its funnel all the while, so the hulls stay apart.
+    double approach_speed = 0.5;
     double funnel_radius = 0.10;  // m (0, 1]
     double funnel_slope = 0.25;   // [0, 1]
     // m/s^2, >= 0. How far the owner's motion may depart from constant velocity and constant
