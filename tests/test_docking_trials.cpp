@@ -133,8 +133,14 @@ TEST_CASE("docking trials: a wide crowd", "[docking][trial][slow]") {
 TEST_CASE("docking trials: flights of the wide crowd that went badly once", "[docking][trial]") {
     // Of seeds 0 to 2999 those in which two bodies came nearest, or a drone was where it had no
     // business to be: 532 and 1509 with a body that crosses, 886 and 2702 after a change of socket,
-    // the others with a second drone on its way past.
-    for (const int seed : {235, 532, 886, 979, 1509, 2337, 2652, 2702}) {
+    // the others with a second drone on its way past. The later ones went badly while the repairs
+    // of the corridor were put together: 139 came in too fast after it had turned round, 602 let a
+    // body come within 0.19 m because it slowed down in front of it, 1335 and 204922 left faster
+    // than they can fly, 3220 and 101329 were called ready a little too early, 101049 turned round
+    // for a body that crosses and met it because of that; 5799, 101532 and 102776 came too near to
+    // somebody.
+    for (const int seed : {235, 532, 886, 979, 1509, 2337, 2652, 2702, 139, 602, 1335, 3220, 5799,
+                           101049, 101329, 101532, 102776, 204922}) {
         const CrowdFlight flight = fly_wide_crowd(static_cast<std::uint64_t>(seed));
         INFO(flight.line());
         CHECK(flight.clean());
