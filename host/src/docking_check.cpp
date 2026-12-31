@@ -410,26 +410,55 @@ double DockingChecker::acceleration_limit(const AgentTruth& was, std::size_t i,
     return limit;
 }
 
+double DockingChecker::turning_gap(const DockingFrame& now, const Entry& entry) const {
+    const AgentTruth& a = now.agents[entry.agent];
+    const BodyState& o = now.vessels[entry.vessel].body;
+    const Vec3 apart = a.body.position - o.position;
+    const double distance = length(apart);
+    const double closing =
+        distance > 0 ? -dot(apart, a.body.velocity - o.velocity) / distance : 0.0;
+    // A legal approach is no faster than this in here.
+    const double speed =
+        std::clamp(closing, 0.0, entry.socket.approach_speed + options_.closing_margin);
+    const double most = agents_[entry.agent].max_acceleration;
+    const double brake = most > 0 ? most : options_.closing_brake;
+    const double gap = distance - agents_[entry.agent].radius - vessels_[entry.vessel].radius;
+    return gap - speed * options_.call_back_reaction - speed * speed / (2.0 * brake);
+}
+
+bool DockingChecker::somebody_comes_by(const DockingFrame& now, std::size_t owner) const {
+    const BodyState& o = now.vessels[owner].body;
+    for (std::size_t k = 0; k < vessels_.size(); ++k) {
+        if (k == owner || !now.vessels[k].present) continue;
+        const Vec3 apart = now.vessels[k].body.position - o.position;
+        const Vec3 motion = now.vessels[k].body.velocity - o.velocity;
+        const double square = dot(motion, motion);
+        if (square < options_.shelter_speed * options_.shelter_speed) continue;  // it stands there
+        // When it is nearest, on the course it has.
+        const double when =
+            std::clamp(-dot(apart, motion) / square, 0.0, options_.shelter_time);
+        if (length(apart + motion * when) <
+            vessels_[owner].radius + vessels_[k].radius + options_.shelter_range) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool DockingChecker::still_coming_in(const DockingFrame& now, Entry& entry) const {
     const AgentTruth& a = now.agents[entry.agent];
     if (a.latched_in != no_id) return false;
     // The host still sends it there: allow() writes the entry afresh.
     if (a.committed == entry.socket.id && find(now.sockets, a.committed) != nullptr) return false;
     const BodyState& o = now.vessels[entry.vessel].body;
-    const Vec3 apart = a.body.position - o.position;
-    const double distance = length(apart);
-    const double closing =
-        distance > 0 ? -dot(apart, a.body.velocity - o.velocity) / distance : 0.0;
-    if (!(closing > 0)) return false;  // it has turned
-    if (entry.called_back) return true;
-    // Called back in this step. A legal approach is no faster than this in here.
-    const double speed = std::min(closing, entry.socket.approach_speed + options_.closing_margin);
-    const double most = agents_[entry.agent].max_acceleration;
-    const double brake = most > 0 ? most : options_.closing_brake;
-    const double gap = distance - agents_[entry.agent].radius - vessels_[entry.vessel].radius;
-    entry.nearest =
-        gap - speed * options_.call_back_reaction - speed * speed / (2.0 * brake);
-    entry.called_back = entry.nearest < options_.min_surface_gap;  // else it can stop outside
+    if (!(dot(a.body.position - o.position, a.body.velocity - o.velocity) < 0)) {
+        return false;  // it has turned
+    }
+    const bool shelters = somebody_comes_by(now, entry.vessel);
+    if (entry.called_back && !shelters) return entry.nearest < options_.min_surface_gap;
+    // Called back in this step, or it would be free to go in until this one.
+    entry.nearest = turning_gap(now, entry);
+    entry.called_back = shelters || entry.nearest < options_.min_surface_gap;  // else it can stop
     return entry.called_back;
 }
 
@@ -479,6 +508,13 @@ void DockingChecker::check_vessel(const DockingFrame& now, std::size_t i, std::s
                 agent ? agents_[nearest].id : vessels_[v].id, gap, options_.min_surface_gap,
                 "surface gap, m, and no business there");
         return;
+    }
+
+    // One that was called back may go on in for as long as somebody comes by.
+    for (Entry& e : entries_) {
+        if (e.agent == i && e.vessel == v && e.called_back && somebody_comes_by(now, v)) {
+            e.nearest = std::min(e.nearest, turning_gap(now, e));
+        }
     }
 
     // Nearer than the full gap: is it on the approach of ONE of its sockets, all along the step?

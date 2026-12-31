@@ -54,14 +54,14 @@ What works:
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
 | B01, docking with a turning, moving socket | **Passes**: ready to latch at 31.95 s, at most 2.4 cm and 2.3 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 385 ticks broke no rule |
 | B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.50 s; through JetSelect as well |
-| Tests | 700 of 700 pass with every option on, with g++ 13.3 (Release). 670 with the default options. Two of them hold two docking flights that are **known failures**, listed with what fails in them ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
+| Tests | 702 of 702 pass with every option on, with g++ 13.3 (Release). 672 with the default options. One of them holds a docking flight that is a **known failure** (conflicts reported in a crowd, no rule broken), listed with what fails in it ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired twice, third review to come.** A body that crosses a corridor can still come too near now and then (2 of 8,000 flights made for it). Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 2 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired twice, third review to come.** A body that crosses a corridor can still come too near now and then: in 6 of 33,244 flights made for it, once with the hulls touching (128 and 18 before). Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In 5,000 flights of the hardest crowd 2 broke a rule by a little (17 before the repairs), 4 % reported a conflict, and in 4 % a drone did not dock. Some flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
@@ -76,7 +76,7 @@ What does not work, or is not there:
 | A hard corridor, a global route | Not implemented |
 | The assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `2c8f7f0` (31 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `eded7ac` (31 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
@@ -141,7 +141,7 @@ lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 passed, 
 before the 38 tests that came with the route round taken berths, the stand-off and the faster `step()`; not run
 again since.
 
-670 tests with the default options, eight of them the acceptance flights (`ctest -L acceptance`;
+672 tests with the default options, eight of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out) and eight of them flights of the benchmark scenes at 120
 to 256 agents, under a minute each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
 use Catch2: an installed copy,
@@ -155,7 +155,7 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
-and are part of the 670; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+and are part of the 672; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
 does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene

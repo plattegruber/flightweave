@@ -32,6 +32,11 @@
 //               is out (the product owner's decision, docs/design-b.md section 15). It may come no
 //               nearer than it needs to stop: from where it was called back, call_back_reaction at
 //               its closing speed and the brake after that. Everything below still holds for it.
+//               While another vessel or body comes by, one that is called back may also go on in, and
+//               wait in its corridor until that has passed (likewise). A body comes by when the
+//               course it has takes it within shelter_range of the owner in the next shelter_time.
+//               Once it has passed, the agent stops as if it were called back then, and leaves.
+//               One that is out and has turned has lost the right to go in again.
 //   Hull        the hull of a flying agent (a box) never touches a vessel's hull (a box, or its
 //               sphere) nor another agent's: separating axes at both ends of the step, less the
 //               way the two can have moved against each other in half of it.
@@ -166,6 +171,9 @@ struct DockingCheckOptions {
     // s, from the host's word to a brake that acts: a decision tick, the longest latency and thrust
     // lag that the scenes fly.
     double call_back_reaction = 0.5;
+    double shelter_time = 60;    // s
+    double shelter_speed = 0.1;  // m/s, relative to the owner: slower than this it stands there
+    double shelter_range = 15;   // m, between the bounding spheres of the owner and the body
     double sweep_tolerance = 1e-4;  // m, see clearance.h
     // What the realised motion may miss a limit by: rounding for the reference host; a body whose
     // jets follow a setpoint needs a little more for the last two.
@@ -262,6 +270,10 @@ private:
     };
     // True while the entry outlives the full gap: its agent was called back and has not turned yet.
     bool still_coming_in(const DockingFrame& now, Entry& entry) const;
+    // A vessel or body other than the owner comes near the owner soon.
+    bool somebody_comes_by(const DockingFrame& now, std::size_t owner) const;
+    // The gap an agent of that entry needs to turn in, called back in this frame.
+    double turning_gap(const DockingFrame& now, const Entry& entry) const;
     // Sets down what the host allows from `frame` on: entries_ as described at WHAT IS LEGAL.
     void allow(const DockingFrame& frame);
     void check_ready(const DockingFrame& frame);

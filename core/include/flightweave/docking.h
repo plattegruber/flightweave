@@ -146,6 +146,8 @@ struct Socket {
     // defaults and 2 m/s^2: 0.07 m; 0.14 m with 3 ticks of 0.05 s, but 0.58 m at 1.2 m/s. One that
     // cannot accelerate as hard as a out along the axis (Ability::has_axis_limits, authority) comes
     // as much nearer as it takes longer. It is in its funnel all the while, so the hulls stay apart.
+    // While a body comes by, one that is called back may also go on in, further than that, and wait
+    // in its corridor until the body has passed.
     double approach_speed = 0.5;
     double funnel_radius = 0.10;  // m (0, 1]
     double funnel_slope = 0.25;   // [0, 1]
