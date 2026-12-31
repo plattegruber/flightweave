@@ -57,7 +57,25 @@ Gains approach_gains(const World& world, const Planning& planning) {
     return gains;
 }
 
-// What every way out of this agent has in common; the commit is the caller's.
+// The pilot errs by a share of what it does. DockView::uncertainty has the share of the contingency
+// brake; but the way out pushes with no more than retreat_push, and only its brake, and perhaps what
+// is committed or in flight, is more than that. The same for a body that accelerates as it brakes.
+void allow_for_pilot(const World& world, const Planning& planning, double declared,
+                     RetreatQuery& query) {
+    double most = query.commit_time > 0 ? length(query.commit) : 0.0;
+    for (const Vec3& earlier : query.in_flight) {
+        const double size = length(earlier);
+        most = size > most ? size : most;
+    }
+    most = most > query.push ? most : query.push;
+    most = most < query.brake ? most : query.brake;
+    const double spared =
+            world.config->docking.pilot_uncertainty * (planning.contingency_brake - most);
+    query.uncertainty = declared - spared;
+    query.brake_uncertainty = spared;
+}
+
+// What every way out of this agent has in common; the commit is the caller's, by commit_to().
 RetreatQuery retreat_query(const World& world, const DockView& dock,
                            std::span<const Vec3> in_flight) {
     const AgentView& me = world.agents[dock.agent];
@@ -74,11 +92,19 @@ RetreatQuery retreat_query(const World& world, const DockView& dock,
     query.tilt = dock.shoe.angle_error;
     query.keep_out = dock.keep_out;
     query.brake = me.planning.contingency_brake;
+    query.push = me.planning.retreat_push;
     query.speed_cap = me.planning.speed_cap;
-    query.uncertainty = dock.uncertainty;
+    allow_for_pilot(world, me.planning, dock.uncertainty, query);
     query.dwell = world.config->safety.traffic_dwell;
     query.radius = me.radius;
     return query;
+}
+
+void commit_to(const World& world, const DockView& dock, Vec3 acceleration, double seconds,
+               RetreatQuery& query) {
+    query.commit = acceleration;
+    query.commit_time = seconds;
+    allow_for_pilot(world, world.agents[dock.agent].planning, dock.uncertainty, query);
 }
 
 std::span<const Vec3> flying(const ApproachHead& head) {
@@ -237,11 +263,22 @@ struct DockSearch {
         return candidate;
     }
 
+    // What the retreat begins with if it begins now.
+    Vec3 flight() const {
+        const AgentView& me = world.agents[dock.agent];
+        RetreatQuery query = retreat_query(world, dock, head);
+        query.coast_time = 0;
+        const Retreat out = plan_retreat(query);
+        return out.retreat_time > 0
+                       ? out.retreat
+                       : approach_acceleration(head.velocity, dock.owner.velocity,
+                                               me.planning.contingency_brake, world.dt);
+    }
+
     // The way out after committing `acceleration` for a period.
     Retreat after(Vec3 acceleration) const {
         RetreatQuery query = retreat_query(world, dock, head);
-        query.commit = acceleration;
-        query.commit_time = world.dt;
+        commit_to(world, dock, acceleration, world.dt, query);
         return plan_retreat(query);
     }
 };
@@ -413,8 +450,7 @@ Retreat way_out_of_lock(const World& world, std::uint32_t k, std::uint32_t socke
     const std::array<Vec3, max_latency_ticks> none{};
     RetreatQuery query =
             retreat_query(world, dock, {none.data(), me.planning.latency_ticks});
-    query.commit = centripetal(dock.owner, me.position);
-    query.commit_time = world.dt;
+    commit_to(world, dock, centripetal(dock.owner, me.position), world.dt, query);
     return plan_retreat(query);
 }
 
@@ -572,9 +608,9 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
     const Vec3 control =
             (out * -closing - side * gains.position - x) * gains.speed + out * feedforward;
     const Vec3 turning = 2.0 * cross(w, x) + cross(w, cross(w, r)) - cross(w, cross(w, head.arm));
-    return clamp_acceleration(*agent.in, agent.planning, *world.config,
-                              control + turning - memory.bias,
-                              head.velocity - head.owner.velocity);
+    return sustained_acceleration(*agent.in, agent.planning, *world.config,
+                                  control + turning - memory.bias,
+                                  head.velocity - head.owner.velocity, world.dt);
 }
 
 double corridor_forecast(const World& world, const DockView& dock, double speed) {
@@ -677,7 +713,7 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory) {
     RetreatQuery query = retreat_query(world, dock, std::span<const Vec3>{});
     head.arm = query.arm;
     query.tilt = dock.capture.angle;
-    query.commit_time = world.dt * static_cast<double>(1 + me.planning.latency_ticks);
+    const double commit_time = world.dt * static_cast<double>(1 + me.planning.latency_ticks);
 
     double speed = world.sockets[dock.socket].in->approach_speed;
     for (int attempt = 0; attempt < max_speeds; ++attempt, speed *= 0.5) {
@@ -698,7 +734,8 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory) {
                     dock.owner.velocity + cross(w, r) - out * (curve < speed ? curve : speed);
             query.position = head.position;
             query.velocity = head.velocity;
-            query.commit = approach_law(world, dock, unbiased, me, head, speed);
+            commit_to(world, dock, approach_law(world, dock, unbiased, me, head, speed),
+                      commit_time, query);
             all = plan_retreat(query).certified;
         }
         if (all && reached) {
@@ -938,8 +975,7 @@ Path first_way_out(const World& world, const DockView& dock) {
     const AgentView& me = world.agents[dock.agent];
     const std::array<Vec3, max_latency_ticks> none{};
     RetreatQuery query = retreat_query(world, dock, {none.data(), me.planning.latency_ticks});
-    query.commit = centripetal(dock.owner, me.position);
-    query.commit_time = world.dt;
+    commit_to(world, dock, centripetal(dock.owner, me.position), world.dt, query);
     return plan_retreat(query).path;
 }
 

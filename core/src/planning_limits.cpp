@@ -210,6 +210,12 @@ Planning planning_limits(const Agent& agent, const AgentMemory& memory, const Co
         }
     }
 
+    // (The box is in it already: contingency_brake fits inside its smallest face.)
+    planning.retreat_push = safety.contingency_brake_fraction * ability.max_acceleration * scale;
+    if (planning.contingency_brake < planning.retreat_push) {
+        planning.retreat_push = planning.contingency_brake;
+    }
+
     // The arrival curve uses the same (possibly reduced) braking, at its own fraction.
     planning.arrival_brake =
             safety.contingency_brake_fraction > 0
@@ -376,6 +382,19 @@ bool limit_plan_brake(const Planning& planning, AgentMemory& memory) {
     }
     memory.fallback_brake = planning.contingency_brake;
     return true;
+}
+
+bool limit_plan_retreat(const Planning& planning, DockMemory& memory) {
+    bool shortened = false;
+    for (Vec3* acceleration : {&memory.coast_acceleration, &memory.retreat_acceleration}) {
+        const double size = length(*acceleration);
+        // A plan is as strong as this to rounding.
+        if (size > planning.retreat_push * (1.0 + 1e-9)) {
+            *acceleration = *acceleration * (planning.retreat_push / size);
+            shortened = true;
+        }
+    }
+    return shortened;
 }
 
 }  // namespace flightweave::detail

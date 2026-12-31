@@ -66,6 +66,7 @@ struct Mischief {
     Vec3 owner_push{};     // m/s^2
     Vec3 owner_twist{};    // rad/s^2
     Vec3 pilot_push{};     // m/s^2
+    Vec3 brake_push{};     // m/s^2, on top of it from the beginning of the brake on
     Vec3 slip{};           // m, and drift, m/s: it is not where the orders in flight should take it
     Vec3 drift{};
     double delay = 0;      // s, by which the retreat begins late
@@ -100,11 +101,18 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
         stages.push_back({q.dt, a});
     }
     stages.push_back({q.commit_time, q.commit});
-    stages.push_back({q.coast_time + how.delay, plan.coast});
-    stages.push_back({plan.retreat_time, plan.retreat});
+    // The body gives what it has, whatever it was told.
+    const auto given = [&](Vec3 asked) {
+        const double size = length(asked);
+        return size > q.push ? asked * (q.push / size) : asked;
+    };
+    stages.push_back({q.coast_time + how.delay, given(plan.coast)});
+    stages.push_back({plan.retreat_time, given(plan.retreat)});
     Vec3 v = q.velocity;
+    double braked = 0;
     for (const Stage& s : stages) {
         v = v + s.acceleration * s.duration;
+        braked += s.duration;
     }
     const double speed = length(v - rest);
     if (speed > 0) {
@@ -134,7 +142,9 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
         const Vec3 a = k < stages.size() ? stages[k].acceleration : Vec3{};
         const double s = t - begun;
         const Vec3 body = p0 + v0 * s + a * (0.5 * s * s) + how.slip + how.drift * t +
-                          how.pilot_push * (0.5 * t * t);
+                          how.pilot_push * (0.5 * t * t) +
+                          how.brake_push * (0.5 * std::max(t - braked, 0.0) *
+                                            std::max(t - braked, 0.0));
         const Vec3 owner = q.owner.position + q.owner.velocity * t + how.owner_push * (0.5 * t * t);
 
         // The pilot turns at the rate it was told; its error stays, dies away, or goes round.
@@ -163,7 +173,9 @@ inline Seen fly(const RetreatQuery& q, const Retreat& plan, Vec3 rest, double br
             seen.worst = best;
             seen.when = t;
         }
+        const double since = std::max(t - braked, 0.0);
         const double spare = best - q.slip - q.drift * t - 0.5 * q.uncertainty * t * t -
+                             0.5 * q.brake_uncertainty * since * since -
                              q.tilt * length(arm);
         if (t > 0 && spare < seen.tightest) {
             seen.tightest = spare;
@@ -264,6 +276,13 @@ inline Case draw(Random& random) {
     for (std::uint32_t k = 0; k < c.latency; ++k) {
         c.flying[k] = order();
     }
+    // Most bodies brake harder than they accelerate, up to six times, a few the other way round
+    // (they push with their brake then: Planning::retreat_push).
+    const double ratio = random.chance(0.2) ? 1.0 : random.in(1, 6);
+    q.push = q.brake / ratio;
+    if (random.chance(0.5)) {
+        q.brake_uncertainty = random.in(0, 0.1);
+    }
     return c;
 }
 
@@ -288,6 +307,7 @@ inline std::vector<Mischief> draw_mischief(const RetreatQuery& q, Random& random
         const double owner = random.unit() * (1 - pilot);
         const double twist = 1 - pilot - owner;
         m.pilot_push = way * (pilot * q.uncertainty);
+        m.brake_push = way * q.brake_uncertainty;
         m.slip = way * q.slip;
         m.drift = way * q.drift;
         m.owner_push = way * (-owner * q.uncertainty);
@@ -313,6 +333,7 @@ inline void aim_mischief(const RetreatQuery& q, const Retreat& plan, Vec3 rest, 
     for (const Vec3& way : {calm.out_of_funnel, calm.at_owner,
                             both * (1 / std::max(length(both), 1e-9))}) {
         m.pilot_push = way * q.uncertainty;
+        m.brake_push = way * q.brake_uncertainty;
         m.slip = way * q.slip;
         m.drift = way * q.drift;
         // An error about `axis` moves the shoe along `way`, as far as the arm lets it.
@@ -334,6 +355,8 @@ enum class Belief {
     NoSpin,            // the owner does not turn
     WiderFunnel,       // by a fifth, and as much deeper
     StrongerBrake,     // by a tenth
+    BrakeAsPush,       // the body accelerates as hard as it brakes
+    SteadyBrake,       // a pilot that brakes errs no more than one that pushes
 };
 
 inline RetreatQuery believing(RetreatQuery q, Belief belief) {
@@ -348,6 +371,8 @@ inline RetreatQuery believing(RetreatQuery q, Belief belief) {
             q.shape.funnel_depth *= 1.2;
             break;
         case Belief::StrongerBrake: q.brake *= 1.1; break;
+        case Belief::BrakeAsPush: q.push = q.brake; break;
+        case Belief::SteadyBrake: q.brake_uncertainty = 0; break;
     }
     return q;
 }
@@ -432,6 +457,7 @@ inline void judge_calm_case(std::uint64_t seed, Tally& tally) {
         return;
     }
     c.query.uncertainty = 0;
+    c.query.brake_uncertainty = 0;
     c.query.slip = 0;
     c.query.drift = 0;
     c.query.tilt = 0;

@@ -159,12 +159,17 @@ if(NOT MSVC)
 endif()
 add_test(NAME retreat_property.honest COMMAND flightweave_retreat_property --cases 5000)
 add_test(NAME retreat_property.calm COMMAND flightweave_retreat_property --cases 5000 --calm)
-foreach(belief less-uncertainty no-tilt prompt-pilot no-spin wider-funnel stronger-brake)
+foreach(belief less-uncertainty no-tilt prompt-pilot no-spin wider-funnel stronger-brake
+    brake-as-push steady-brake)
   add_test(NAME retreat_property.finds_${belief}
     COMMAND flightweave_retreat_property --cases 4000 --belief ${belief})
 endforeach()
 # The same of whole approaches, orders cut at random moments.
 add_test(NAME retreat_property.flights COMMAND flightweave_retreat_property --flights 400)
+add_test(NAME retreat_property.flights_uneven
+  COMMAND flightweave_retreat_property --flights 400 --uneven)
+add_test(NAME retreat_property.flights_uneven_with_gaps
+  COMMAND flightweave_retreat_property --flights 400 --from 10000 --uneven --lost 0.15)
 add_test(NAME retreat_property.flights_with_gaps
   COMMAND flightweave_retreat_property --flights 400 --lost 0.15)
 add_test(NAME retreat_property.flights_mostly_gaps

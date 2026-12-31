@@ -21,7 +21,8 @@
 // and from the last instant in the funnel on it is outside, through the brake and for `dwell`
 // after it. The owner is taken at constant velocity and constant angular velocity; what that and
 // the pilot may be wrong by is
-//   growth(t) = slip + drift * t + uncertainty * t^2 / 2
+//   growth(t) = slip + drift * t + uncertainty * t^2 / 2 + brake_uncertainty * s^2 / 2
+// (s the time since the brake began)
 // and the shoe is taken to turn with the owner from its present attitude error on.
 // It is a proof for the whole path and not for samples of it: see check_retreat().
 #pragma once
@@ -51,9 +52,14 @@ struct RetreatQuery {
                                       // by at most tilt * |arm|, a chord being no longer than its
                                       // arc
     double keep_out = 0;              // m, S
-    double brake = 0;                 // m/s^2, the contingency brake b; the retreat is as strong
+    double brake = 0;                 // m/s^2, the contingency brake b, against the motion only
+    double push = 0;                  // m/s^2, the most that coast and retreat may ask for: what
+                                      // the body has in every direction (Planning::retreat_push)
     double speed_cap = 0;             // m/s, relative to V, that the retreat stays below; > 0
     double uncertainty = 0;           // m/s^2
+    double brake_uncertainty = 0;     // m/s^2, on top of it from the beginning of the brake on: a
+                                      // pilot errs by a share of what it does, and the brake may
+                                      // be stronger than the push
     // m and m/s: how far off the place and the velocity may be to which the orders in flight take
     // the body. 0 unless ticks were lost (ApproachHead, approach.h).
     double slip = 0;
@@ -72,6 +78,9 @@ struct Retreat {
     Vec3 retreat{};           // m/s^2, A
     double retreat_time = 0;  // s, T; of plan_retreat() 0 for the plain plan and for no other
     Path path{};
+    // m, slip + drift t of the query at the end of the path: after lost ticks it is that much less
+    // sure where the way out leads, for the others too (DockView::astray, late_by() in select.h).
+    double astray = 0;
 };
 
 // Checks one given plan: `query.commit` and in-flight pieces, then these. `rest` and `brake` are
@@ -100,7 +109,9 @@ struct Retreat {
 // rest_time + dwell). At most 400 intervals: a path that has not been walked to its end
 // by then is not certified.
 // With query.response > 0 all of this holds for two paths, the plan and the plan with coast_time
-// + response; margin is the smaller of the two, `path` and the times are those of the first.
+// + response; margin is the smaller of the two, `path` and the times are those of the first. The
+// chord between the places where the two end has to be outside too, less what the ends of the plans
+// in between may be off it: the two ends may be outside and the way from one to the other not.
 Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, double retreat_time,
                       Vec3 rest, double brake);
 
@@ -110,11 +121,11 @@ Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, doubl
 //      ordinary again.
 //   2. Else, with r1, r2 the positions relative to the centre at the beginning and end of the
 //      coast, and v2 the velocity at its end relative to V + w x r2:
-//        ac = w x (w x r1)                      it turns with the owner
+//        ac = w x (w x r1), |ac| <= push        it turns with the owner
 //        ff = w x (w x r2) + 2 w x v2
 //        N  = the axis at that time
 //        room = way along N from r2 to |r| = S
-//        L  = brake, or speed_cap^2 / (2 room) if that is less
+//        L  = push, or speed_cap^2 / (2 room) if that is less
 //      For each lead q of 1/2, 1/4, 3/4, 0, 1 (how much of the axis's turning is followed), three
 //      rounds of
 //        T = (u + sqrt(u^2 + 2 a room)) / a,  u = max(0, -v2 . N)        (first a = L)
@@ -122,7 +133,7 @@ Retreat check_retreat(const RetreatQuery& query, Vec3 coast, Vec3 retreat, doubl
 //        a = the larger root of |ff + a d| = L;  none, or below 1e-3: next lead
 //      give A = ff + a d. T is then lengthened in steps of 0.25 s, at most 24, from where the
 //      path is outside for good (0.05 s at least), until the brake after it keeps outside too, for
-//      both beginnings of the retreat (query.response).
+//      both beginnings of the retreat (query.response) and those in between.
 //   The lead with the largest margin wins, the earlier one on a tie. If no lead has a push at all:
 //   the coast, and 0.05 s of no acceleration in place of the retreat.
 // Not certified: `margin` is the best that was found and `path` belongs to it, so that the

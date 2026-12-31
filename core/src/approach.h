@@ -59,7 +59,8 @@ ApproachHead approach_head(const World& world, const DockView& dock);
 //   a = G (-u N - k e_side - x) + uff N                              control
 //       + 2 w x x + w x (w x r) - w x (w x arm)                      what turning costs
 //       - DockMemory::bias                                          what nobody ordered
-// limited by clamp_acceleration() with the heading v - V.
+// limited by sustained_acceleration() with the velocity v - V: what brakes the way in at first may
+// be a push outward before the period is over.
 Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& memory,
                   const AgentView& agent, const ApproachHead& head, double speed);
 

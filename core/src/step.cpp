@@ -244,6 +244,10 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         detail::dock_targets(model, agents);
         for (const detail::DockView& dock : model.docks) {
             AgentView& agent = agents[dock.agent];
+            if (agent.guided) {
+                // As limit_plan_brake above.
+                detail::limit_plan_retreat(agent.planning, model.dock_memory[agent.dock]);
+            }
             if (agent.guided && !memory[dock.agent].has_plan &&
                 agent.target.status == Status::Valid) {
                 agent.rest_velocity = agent.target.rest_velocity;

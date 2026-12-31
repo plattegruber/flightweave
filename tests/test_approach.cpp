@@ -350,6 +350,7 @@ TEST_CASE("approach: what is let in slower than the socket allows", "[approach]"
             q.arm = rotate(here.orientation, h.agent_inputs[0].control_point);
             q.keep_out = here.keep_out;
             q.brake = h.agents[0].planning.contingency_brake;
+            q.push = h.agents[0].planning.retreat_push;
             q.speed_cap = h.agents[0].planning.speed_cap;
             q.uncertainty = here.uncertainty;
             q.dwell = h.config.safety.traffic_dwell;

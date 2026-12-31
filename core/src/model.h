@@ -104,6 +104,8 @@ struct Planning {
     double speed_cap = 0;          // m/s relative to the rest velocity
     double acceleration = 0;       // m/s^2, largest ordered acceleration (isotropic part)
     double contingency_brake = 0;  // m/s^2, Guidance::fallback_brake
+    // m/s^2, release B: what a way out may push with in any direction, whatever the motion.
+    double retreat_push = 0;
     double arrival_brake = 0;      // m/s^2, arrival curve
     std::uint32_t latency_ticks = 0;  // whole ticks, snapshot age included
     double response_delay = 0;     // s, Ability::response_time

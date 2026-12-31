@@ -32,6 +32,7 @@ RetreatQuery still_life() {
     q.arm = {-3.3, 0, 0};
     q.position = {13.3, 0, 0};  // docked
     q.brake = 2;
+    q.push = 2;
     q.speed_cap = 8;
     q.radius = 3.3;
     return q;
@@ -54,7 +55,7 @@ bool same(const Retreat& a, const Retreat& b) {
 
 TEST_CASE("retreat: what is certified holds, whatever was allowed for is done", "[retreat]") {
     Tally tally;
-    for (std::uint64_t seed = 0; seed < 400; ++seed) {
+    for (std::uint64_t seed = 0; seed < 600; ++seed) {
         retreat_truth::judge_case(seed, Belief::Honest, 8, tally);
     }
     CHECK(tally.left == 0);
@@ -66,7 +67,7 @@ TEST_CASE("retreat: what is certified holds, whatever was allowed for is done", 
 
 TEST_CASE("retreat: nothing happens between the instants looked at", "[retreat]") {
     Tally tally;
-    for (std::uint64_t seed = 0; seed < 400; ++seed) {
+    for (std::uint64_t seed = 0; seed < 600; ++seed) {
         retreat_truth::judge_calm_case(seed, tally);
     }
     CHECK(tally.left == 0);
@@ -184,6 +185,7 @@ TEST_CASE("retreat: a plan is what checking it says", "[retreat]") {
         Case c = retreat_truth::draw(random);
         if (seed % 3 == 0) {
             c.query.brake *= 0.2;  // often too weak
+            c.query.push *= 0.2;
         }
         if (seed % 5 == 0) {  // a good way out already
             c.query.position =
@@ -200,7 +202,8 @@ TEST_CASE("retreat: a plan is what checking it says", "[retreat]") {
         // (dock.h, keep_docks). A plan with a retreat may be outside throughout as well.
         CHECK((plan.retreat_time > 0 || plan.margin == infinity));
         CHECK(plan.path.count <= max_path_segments);
-        CHECK(length(plan.retreat) <= q.brake * (1 + 1e-9));
+        CHECK(length(plan.coast) <= q.push * (1 + 1e-9));
+        CHECK(length(plan.retreat) <= q.push * (1 + 1e-9));
         certified += plan.certified;
         plain += plan.retreat_time == 0;
         refused += !plan.certified;

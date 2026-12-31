@@ -43,16 +43,19 @@ double interval_length(double t, double left) {
     return step < left - step_slack ? step : left;
 }
 
-double growth_at(const RetreatQuery& query, double t) {
-    return query.slip + query.drift * t + 0.5 * query.uncertainty * t * t;
+// `braked` is when the brake begins.
+double growth_at(const RetreatQuery& query, double t, double braked) {
+    const double since = t > braked ? t - braked : 0.0;
+    return query.slip + query.drift * t + 0.5 * query.uncertainty * t * t +
+           0.5 * query.brake_uncertainty * since * since;
 }
 
 // m, by how much the whole interval of length `h` that ends at `t_end` is outside S + growth;
 // negative: it is not shown to be.
 double outside_by(const RetreatQuery& query, Vec3 d0, Vec3 d1, double acceleration, double h,
-                  double t_end) {
+                  double t_end, double braked) {
     return chord_closest(d0, d1).distance - acceleration * h * h / 8.0 - query.keep_out -
-           growth_at(query, t_end);
+           growth_at(query, t_end, braked);
 }
 
 // The shoe in the socket's axes.
@@ -97,7 +100,7 @@ struct Walk {
 
 // The certificate of one path, interval by interval (check_retreat in retreat.h). Gives up as
 // soon as the margin is no more than `floor`: the caller has something as good.
-Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
+Walk walk(const ShoeFrame& frame, const Path& path, double braked, double floor) {
     const RetreatQuery& query = frame.query;
     Walk result;
     Seen now{path.position - query.owner.position, path.velocity - query.owner.velocity};
@@ -127,7 +130,7 @@ Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
             done = h < piece.duration - done ? done + h : piece.duration;
             const Seen next = moved_on(start, piece.acceleration, done);
             const double t_end = begun + done;
-            short_by = outside_by(query, now.d, next.d, size, h, t_end);
+            short_by = outside_by(query, now.d, next.d, size, h, t_end, braked);
             if (short_by >= 0) {
                 shoe_known = false;
             } else {
@@ -148,7 +151,7 @@ Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
                 // The funnel is convex on either side of depth 0 only: an interval that comes
                 // from behind the socket has the width it has there throughout.
                 const bool behind = shoe.depth < 0 || then.depth < 0;
-                const double lost = growth_at(query, t_end) + curve;
+                const double lost = growth_at(query, t_end, braked) + curve;
                 const double here = frame.room(shoe, behind ? 0.0 : shoe.depth,
                                                lost + (t > 0 ? frame.swing : 0.0));
                 const double there =
@@ -169,7 +172,8 @@ Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
     }
     // At rest relative to the owner, or nearly: a plan made for an older velocity of it drifts.
     const double end = path.rest_time + query.dwell;
-    const double rests = outside_by(query, now.d, now.d + now.velocity * query.dwell, 0, 0, end);
+    const double rests =
+            outside_by(query, now.d, now.d + now.velocity * query.dwell, 0, 0, end, braked);
     if (rests < short_by || path.count == 0) {
         short_by = rests;
     }
@@ -183,9 +187,10 @@ Walk walk(const ShoeFrame& frame, const Path& path, double floor) {
     return result;
 }
 
-// The path of a plan whose retreat begins `late` seconds after the order says.
+// The path of a plan whose retreat begins `late` seconds after the order says. `braked`, if asked
+// for, is when its brake begins.
 Path lay_out(const RetreatQuery& query, double late, Vec3 coast, Vec3 retreat,
-             double retreat_time, Vec3 rest, double brake) {
+             double retreat_time, Vec3 rest, double brake, double* braked = nullptr) {
     Path path;
     path.position = query.position;
     path.velocity = query.velocity;
@@ -196,12 +201,39 @@ Path lay_out(const RetreatQuery& query, double late, Vec3 coast, Vec3 retreat,
     append(path, query.commit_time, query.commit);
     append(path, query.coast_time + late, coast);
     append(path, retreat_time, retreat);
+    if (braked != nullptr) {
+        *braked = path.rest_time;
+    }
     const Vec3 excess = state_at(path, path.rest_time).velocity - rest;
     const double speed = length(excess);
     if (speed > 0 && brake > 0) {
         append(path, speed / brake, excess * (-brake / speed));
     }
     return path;
+}
+
+// The two paths of a plan end in two places, and one that begins its retreat some time in between
+// ends near the chord between them, which passes nearer to the owner than either end. m, how much
+// is missing there, < 0; 0 if nothing is. `a` and `b` are the ends from the centre at `t`, when the
+// later of the two brakes has begun at `braked`.
+//
+// How near: with x the delay and c the coast, the retreat begins at a place with the second
+// derivative c in x and at a velocity with the derivative c; the brake then takes v |v| / (2 brake),
+// whose second derivative along c is no more than 2 |c|^2 / brake. A curve is off its chord over
+// `response` by no more than its second derivative times response^2 / 8.
+double missing_between(const RetreatQuery& query, Vec3 a, Vec3 b, Vec3 coast, double brake,
+                       double t, double braked) {
+    const double pull = length(coast);
+    const double bow = brake > 0 ? (pull + 2.0 * pull * pull / brake) * query.response *
+                                           query.response / 8.0
+                                 : 0.0;
+    const double spare = chord_closest(a, b).distance - bow - query.keep_out -
+                         growth_at(query, t, braked);
+    return spare < 0 ? spare : 0.0;
+}
+
+Vec3 end_of(const RetreatQuery& query, const Path& path, double t) {
+    return state_at(path, t).position - query.owner.position - query.owner.velocity * t;
 }
 
 // check_retreat() that gives up on a margin of `floor` or less.
@@ -211,18 +243,32 @@ Retreat check_above(const RetreatQuery& query, const ShoeFrame& frame, Vec3 coas
     plan.coast = coast;
     plan.retreat = retreat;
     plan.retreat_time = retreat_time;
-    plan.path = lay_out(query, 0, coast, retreat, retreat_time, rest, brake);
-    const Walk prompt = walk(frame, plan.path, floor);
+    double braked = 0;
+    plan.path = lay_out(query, 0, coast, retreat, retreat_time, rest, brake, &braked);
+    plan.astray = query.slip + query.drift * plan.path.rest_time;
+    const Walk prompt = walk(frame, plan.path, braked, floor);
     plan.margin = prompt.margin;
     plan.certified = prompt.out && prompt.margin >= 0;
     if (query.response > 0 && plan.margin > floor) {
-        const Walk late = walk(
-                frame,
-                lay_out(query, query.response, coast, retreat, retreat_time, rest, brake), floor);
+        const Path delayed = lay_out(query, query.response, coast, retreat, retreat_time, rest,
+                                     brake, &braked);
+        const Walk late = walk(frame, delayed, braked, floor);
         if (late.margin < plan.margin) {
             plan.margin = late.margin;
         }
         plan.certified = plan.certified && late.out && late.margin >= 0;
+        // (A path that never comes in passes no nearer than release A lets it: the plain plan has
+        // no retreat to begin late, only a brake.)
+        if (plan.certified && plan.retreat_time > 0) {
+            const double end = delayed.rest_time + query.dwell;
+            const double missing =
+                    missing_between(query, end_of(query, plan.path, end),
+                                    end_of(query, delayed, end), coast, brake, end, braked);
+            if (missing < 0) {
+                plan.margin = missing;
+                plan.certified = false;
+            }
+        }
     }
     return plan;
 }
@@ -253,7 +299,7 @@ double time_to_leave(const RetreatQuery& query, const Start& start, Vec3 retreat
         const double h = interval_length(start.t + done, longest - done);
         const Seen next = moved_on(start.seen, retreat, done + h);
         if (dot(now.d, now.velocity) >= 0 &&
-            outside_by(query, now.d, next.d, size, h, start.t + done + h) >= 0) {
+            outside_by(query, now.d, next.d, size, h, start.t + done + h, infinity) >= 0) {
             return done;
         }
         done += h;
@@ -279,13 +325,36 @@ bool brakes_outside(const RetreatQuery& query, const Start& start, Vec3 retreat,
         const double h = interval_length(begun + done, duration - done);
         done = h < duration - done ? done + h : duration;
         const Seen next = moved_on(from, brake, done);
-        if (!(outside_by(query, now.d, next.d, query.brake, h, begun + done) >= rounding_room)) {
+        if (!(outside_by(query, now.d, next.d, query.brake, h, begun + done, begun) >=
+              rounding_room)) {
             return false;
         }
         now = next;
     }
-    return length(now.d) - query.keep_out - growth_at(query, begun + duration + query.dwell) >=
+    return length(now.d) - query.keep_out - growth_at(query, begun + duration + query.dwell, begun) >=
            rounding_room;
+}
+
+// Do both beginnings of the retreat, and every one in between, stay outside with the brake?
+bool leaves_for_good(const RetreatQuery& query, const Start& prompt, const Start& late,
+                     Vec3 coast, Vec3 retreat, double retreat_time) {
+    if (!brakes_outside(query, prompt, retreat, retreat_time)) {
+        return false;
+    }
+    if (!(query.response > 0)) {
+        return true;
+    }
+    if (!brakes_outside(query, late, retreat, retreat_time) || !(query.brake > 0)) {
+        return false;
+    }
+    const auto end = [&](const Start& start) {
+        const Seen from = moved_on(start.seen, retreat, retreat_time);
+        return from.d + from.velocity * (0.5 * length(from.velocity) / query.brake);
+    };
+    const double braked = late.t + retreat_time;
+    const double t = braked + length(late.seen.velocity + retreat * retreat_time) / query.brake +
+                     query.dwell;
+    return missing_between(query, end(prompt), end(late), coast, query.brake, t, braked) >= 0;
 }
 
 }  // namespace
@@ -314,7 +383,11 @@ Retreat plan_retreat(const RetreatQuery& query) {
     const Path commit = lay_out(query, -query.coast_time, {}, {}, 0, {}, 0);
     const Vec3 r1 = state_at(commit, commit.rest_time).position - query.owner.position -
                     rest * commit.rest_time;
-    const Vec3 coast = cross(w, cross(w, r1));
+    Vec3 coast = cross(w, cross(w, r1));
+    const double turning = length(coast);
+    if (turning > query.push) {
+        coast = coast * (query.push / turning);
+    }
     const Start prompt = retreat_start(query, 0, coast);
     const Start late = query.response > 0 ? retreat_start(query, query.response, coast) : prompt;
 
@@ -325,7 +398,7 @@ Retreat plan_retreat(const RetreatQuery& query) {
     const double along = dot(r2, axis);
     const double inside = query.keep_out * query.keep_out - length_squared(r2);
     const double room = inside > 0 ? std::sqrt(along * along + inside) - along : 0.0;
-    double strength = query.brake;
+    double strength = query.push;
     if (2.0 * strength * room > query.speed_cap * query.speed_cap) {
         strength = query.speed_cap * query.speed_cap / (2.0 * room);
     }
@@ -358,8 +431,7 @@ Retreat plan_retreat(const RetreatQuery& query) {
             retreat_time = fine_step;
         }
         for (int k = 0; k < max_longer; ++k) {
-            if (brakes_outside(query, prompt, retreat, retreat_time) &&
-                (!(query.response > 0) || brakes_outside(query, late, retreat, retreat_time))) {
+            if (leaves_for_good(query, prompt, late, coast, retreat, retreat_time)) {
                 break;
             }
             retreat_time += longer_by;

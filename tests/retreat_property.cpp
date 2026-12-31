@@ -7,9 +7,11 @@
 //       narrow as the certificate lets it be. --belief: the certificate is told something better
 //       than the truth.
 //   flightweave_retreat_property --flights N [--from SEED] [--lost SHARE] [--push FACTOR]
-//                                [--delay SECONDS]
+//                                [--delay SECONDS] [--uneven]
 //       whole approaches (approach_rig.h), out again, and orders cut at random moments. --lost:
-//       that share of the ticks never happens. --push, --delay: more than was declared.
+//       that share of the ticks never happens. --push, --delay: more than was declared. --uneven:
+//       bodies that brake up to six times as hard as they accelerate, some with a box of limits in
+//       their own axes, some with less authority than one.
 //
 // A flight that leaves both regions is a failure, exit code 1. With --belief, --push or --delay it
 // is a failure if nobody notices.
@@ -34,6 +36,7 @@ constexpr Named beliefs[] = {
         {"less-uncertainty", Belief::LessUncertainty}, {"no-tilt", Belief::NoTilt},
         {"prompt-pilot", Belief::PromptPilot},         {"no-spin", Belief::NoSpin},
         {"wider-funnel", Belief::WiderFunnel},         {"stronger-brake", Belief::StrongerBrake},
+        {"brake-as-push", Belief::BrakeAsPush},        {"steady-brake", Belief::SteadyBrake},
 };
 
 struct Asked {
@@ -46,6 +49,7 @@ struct Asked {
     double lost = 0;
     double push = 1;
     double delay = 0;
+    bool uneven = false;
 };
 
 bool parse(int argc, char** argv, Asked& asked) {
@@ -54,6 +58,10 @@ bool parse(int argc, char** argv, Asked& asked) {
         if (is("--calm")) {
             asked.calm = true;
             asked.name = "calm";
+            continue;
+        }
+        if (is("--uneven")) {
+            asked.uneven = true;
             continue;
         }
         if (k + 1 >= argc) {
@@ -125,6 +133,7 @@ int judge_flights(const Asked& asked) {
         trial.lost_share = asked.lost;
         trial.exaggerate = asked.push;
         trial.undeclared_delay = asked.delay;
+        trial.bodies = asked.uneven ? approach_rig::Bodies::Uneven : approach_rig::Bodies::Even;
         const approach_rig::Flight flight = approach_rig::fly_trial(trial);
         entered += flight.entered;
         arrived += flight.arrived;
