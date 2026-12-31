@@ -23,6 +23,9 @@ constexpr double progress_share = 0.1;     // of approach_speed * turn_time: the
 // where it is but where it was measured: at the edge itself it may be out. A fifth of the usual
 // 0.05 m and 0.05 m/s is one standard deviation of a sensor good to 0.01 m and 0.01 m/s.
 constexpr double ready_share = 0.8;
+// The position keeps less: what pushes a drone holds it off by centimetres for as long as it lasts,
+// and one that is kept at 0.04 m of 0.05 m would never be ready.
+constexpr double ready_position_share = 0.95;
 constexpr double return_depth = 1.0;       // m: one that is leaving turns round no nearer than this
 constexpr double same_station = 0.01;      // m: less than that is the same station
 constexpr double centre_distance = 1.0;    // m: nearer to the centre there is no direction to take
@@ -868,7 +871,7 @@ void finish_docks(const World& world) {
         mine.owner_angular_velocity = dock.owner.angular_velocity;
 
         CaptureTolerance within = dock.capture;
-        within.position *= ready_share;
+        within.position *= ready_position_share;
         within.speed *= ready_share;
         within.angle *= ready_share;
         within.rate *= ready_share;

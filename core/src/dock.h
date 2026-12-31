@@ -214,10 +214,10 @@ void grant_corridors(const World& world);
 void dock_targets(const World& world, std::span<AgentView> agents);
 
 // After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance
-// with 80% of each capture tolerance; capture_since = the first tick of it; ready = capturing for
+// with 95% of the capture tolerance for the position and 80% of the others; capture_since = the first tick of it; ready = capturing for
 // capture.hold_time from the second tick of it on (1e-9 s allowed; with hold_time 0 at once). On
 // the first one the shoe is on the edge of the tolerances, and with a host that measures
-// millimetres not surely inside; with one that measures to a centimetre not at 95% of them either.
+// millimetres not surely inside; with one that measures to a centimetre a second not at 95% of the speed either.
 // After a gap in the ticks longer than an order is good for the time starts anew: nobody looked.
 void finish_docks(const World& world);
 
