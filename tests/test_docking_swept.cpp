@@ -96,6 +96,7 @@ struct Tumbling {
     double radius;
     Vec3 from, velocity;
     double call_back, commit_again;  // s
+    double lag;                      // s, of the thrust, and declared
 };
 
 Quat unit_quat(Quat q) {
@@ -118,7 +119,6 @@ DockingScene scene_of(const Tumbling& t) {
     d.agent.ability.max_acceleration = t.acceleration;
     d.agent.ability.max_braking = t.braking;
     d.agent.docking = {1, DockingCommand::Approach};
-    s.drones = {d};
     if (t.call_back < never) {
         s.scripts = {{call_back(t.call_back)}};
     }
@@ -128,6 +128,9 @@ DockingScene scene_of(const Tumbling& t) {
                                 [at](DockingSim& sim) { return sim.time() >= at; },
                                 [](DockingSim& sim) { sim.commit(1, 1); }});
     }
+    d.agent.ability.response_time = t.lag;
+    s.drones = {d};
+    s.pilot.thrust_lag = t.lag;
     s.latch_after = never;
     s.duration = 110;
     return s;
@@ -141,21 +144,29 @@ const std::vector<Tumbling>& tumblings() {
              {0.229, 0.681, -0.696}, {0.856, 0.39, 0.02, -0.338}, 0.71, {-0.155, -0.837, 0.524},
              {-32.36, 13.58, -6.11}, 2.49, 4.81,
              2.97, {-210.56, 90.19, 222.37}, {3.1, -3.615, -4.649},
-             never, never},
+             never, never, 0},
+            // It closed the way out, slowly, long before it was at the socket.
+            {"never called back, slowly overtaken, 0.47 m deep",
+             6.81, {-0.67, -1.98, -0.9}, {-0.0161, 0.0406, 0.0279},
+             {0.949, -0.044, -0.015, -0.313},
+             {0.344, -0.77, 0.537}, {0.279, -0.174, -0.859, -0.391}, 0.5, {-0.462, 0.541, -0.702},
+             {-8.83, -12.13, 12.57}, 1.46, 4.23,
+             3.07, {61.97, -2.42, -46.21}, {-1.603, -1.806, -0.338},
+             never, never, 0.183},
             {"called back for two and a half seconds, 3.49 m deep",
              8.79, {-0.19, 0.23, 0.75}, {-0.1054, 0.0106, -0.0353},
              {0.347, 0.056, -0.559, -0.751},
              {-0.6, 0.242, -0.762}, {0.369, -0.243, 0.244, -0.863}, 0.5, {0.681, -0.571, 0.458},
              {20.57, -6.2, -11.04}, 2.68, 10.2,
              3.5, {283.83, 142.96, 115.62}, {-5.382, -2.533, -1.607},
-             41.5, 44.1},
+             41.5, 44.1, 0},
             {"called back, 0.64 m deep",
              6.12, {0.48, -0.44, -1.48}, {-0.0387, -0.0124, 0.0787},
              {0.728, -0.166, 0.665, 0.02},
              {-0.945, -0.297, -0.135}, {0.299, 0.498, 0.43, 0.692}, 0.5, {0.794, 0.552, -0.252},
              {0.9, -1.36, 26.04}, 2, 2,
              4.78, {144.4, -67.25, -139.62}, {-2.538, 0.738, 1.57},
-             37.4, never},
+             37.4, never, 0},
     };
     return all;
 }

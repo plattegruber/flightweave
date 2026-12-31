@@ -8,6 +8,7 @@
 #include "canonical.h"
 #include "dock.h"
 #include "dodge.h"
+#include "flightweave/pilot.h"
 #include "path.h"
 #include "planning_limits.h"
 #include "select.h"
@@ -30,6 +31,8 @@ constexpr double step_out = 0.1;         // m: how closely depth_to_part_at look
 constexpr int max_steps_out = 20;
 // m. A dodge is flown by release A's selection, not by the plain manoeuvre it is judged by.
 constexpr double dodge_margin = 1.0;
+// In steps of forecast_step: how much later than now one that stays may still leave.
+constexpr std::array<int, 12> later_steps{4, 8, 12, 16, 24, 32, 44, 60, 80, 120, 180, 240};
 constexpr int finer_speeds = 2;          // then twice the middle to the next larger one
 
 const DockMemory& memory_of(const World& world, const DockView& dock) {
@@ -521,8 +524,9 @@ const Path& foreseen(const World& world, std::uint32_t k) {
 // m, the least there is on the way beyond what has to be kept from everybody but the owner: from
 // the bodies nobody guides, and with `guided` from the others too, who are where they are
 // foreseen(). What is nearer than that already has to come no nearer, as in corridor_forecast().
+// Without `loose` from the guided ones alone.
 double room_along(const World& world, const DockView& dock, const Trail& trail, bool guided,
-                  int stops = max_forecast_steps) {
+                  int stops = max_forecast_steps, bool loose = true) {
     const AgentView& me = world.agents[dock.agent];
     double least = infinity;
     const double grown = world.config->safety.max_horizon;  // s, as far as uncertainty grows here
@@ -549,7 +553,7 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
     };
     for (std::uint32_t k = 0; k < world.contacts.size(); ++k) {
         const ContactView& contact = world.contacts[k];
-        if (k != dock.contact) {
+        if (loose && k != dock.contact) {
             meet(BodyRef{Entity::Contact, k}, trail.count,
                  [&](double t) { return contact.position + contact.velocity * t; },
                  [&](double t) { return contact_radius_at(contact, t); });
@@ -557,7 +561,7 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
     }
     for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
         const AgentView& other = world.agents[k];
-        if (k == dock.agent || !other.body || (other.guided && !guided)) {
+        if (k == dock.agent || !other.body || (other.guided ? !guided : !loose)) {
             continue;
         }
         const Path& path = foreseen(world, k);
@@ -570,7 +574,8 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
 }
 
 // room_along() of a way out. At its end it is an ordinary agent, and can get out of the way
-// (dodge.h): what the trail does after that counts only if it is better than any dodge.
+// (dodge.h): what the trail does after that counts only if it is better than any dodge. That is
+// about bodies nobody guides; the others count as they are met all the way.
 struct RoomOut {
     double room = 0;    // m
     bool sure = false;  // it keeps the gap by itself, or by dodge_margin
@@ -601,7 +606,10 @@ RoomOut room_out(const World& world, const DockView& dock, const Trail& trail, b
     Trail first = trail;
     first.count = left + 1;
     first.near = first.near < first.count ? first.near : first.count;
-    const double until_then = room_along(world, dock, first, guided);
+    const double by_guided =
+            guided ? room_along(world, dock, trail, true, max_forecast_steps, false) : infinity;
+    const double by_loose = room_along(world, dock, first, false);
+    const double until_then = by_loose < by_guided ? by_loose : by_guided;
     if (!(until_then > as_it_is)) {
         return {as_it_is, false};
     }
@@ -1092,6 +1100,80 @@ void go_on_in(DockSearch& search, const DockMemory& mine) {
     }
 }
 
+// Inside, and somebody nobody guides will come over the socket, sooner or later. Until then it may
+// stay as long as it can still leave, and no longer: he may close the way out long before he is
+// there. So whether it leaves now is decided by whether it could leave later. If a later way out is
+// clear, and the one it is about to take is not, it stays; if none is and the one now is, it leaves.
+void leave_in_time(DockSearch& search, const DockMemory& mine) {
+    const World& world = search.world;
+    const DockView& dock = search.dock;
+    const std::uint8_t chosen = search.decision.chosen.index;
+    const bool called = mine.stage == DockStage::Leaving;
+    if (called && !(length(world.agents[dock.agent].position - dock.owner.position) <
+                    dock.keep_out)) {
+        return;
+    }
+    const bool leaves = chosen == candidate::brake || chosen == candidate::keep ||
+                        (called && chosen == candidate::preferred);
+    Trail trail;
+    trail.count = max_forecast_steps + 1;
+    follow_axis(world, dock, leaves || called ? 0 : dock.approach_speed, trail);
+    if (!(room_along(world, dock, trail, false) < 0)) {
+        return;
+    }
+    if (leaves) {
+        follow_path(search.plan.path, trail);
+        if (room_out(world, dock, trail, false).sure) {
+            return;
+        }
+    }
+    const Vec3 flight = search.flight();
+    const Retreat now = search.after(flight);
+    if (!now.certified) {
+        return;
+    }
+    Trail out;
+    out.count = max_forecast_steps + 1;
+    follow_path(now.path, out);
+    const bool in_time = room_out(world, dock, out, false).sure;
+    if (!leaves && !in_time) {
+        return;
+    }
+    // It turns with the owner until it leaves, and then the way out has turned as well.
+    const auto clear_after = [&](int wait) {
+        const Quat turn = turned(Quat{}, dock.owner.angular_velocity, forecast_step * wait);
+        const Vec3 from = out.place[0] - dock.owner.position;
+        for (int k = 0; k < trail.count; ++k) {
+            const int gone = k - wait;
+            const double t = forecast_step * k;
+            const Vec3 beside =
+                    gone < 0 ? rotate(turned(Quat{}, dock.owner.angular_velocity, t), from)
+                             : rotate(turn, out.place[static_cast<std::size_t>(gone)] -
+                                                    dock.owner.position -
+                                                    dock.owner.velocity * (forecast_step * gone));
+            trail.place[static_cast<std::size_t>(k)] =
+                    dock.owner.position + dock.owner.velocity * t + beside;
+        }
+        trail.plain_from = out.plain_from + forecast_step * wait;
+        return room_out(world, dock, trail, false).sure;
+    };
+    bool later = false;
+    for (std::size_t k = 0; k < later_steps.size() && !later; ++k) {
+        later = clear_after(later_steps[k]);
+    }
+    if (later == leaves) {
+        const AgentView& me = world.agents[dock.agent];
+        const std::uint8_t index = leaves ? candidate::coast : candidate::brake;
+        const Vec3 acceleration =
+                leaves ? approach_law(world, dock, mine, me, search.head, 0) : flight;
+        const Retreat way = leaves ? search.after(acceleration) : now;
+        const Evaluation seen = search.judge(index, acceleration, way, 0, false);
+        if (way.certified && seen.tier < tier::conflict) {
+            search.take(index, acceleration, way, 0, seen);
+        }
+    }
+}
+
 }  // namespace
 
 ApproachHead approach_head(const World& world, const DockView& dock) {
@@ -1543,6 +1625,8 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                 brake_for_socket(search, mine);
             }
         }
+        relist();
+        leave_in_time(search, mine);
     }
 
     // It says so while it stands in there and could go on but for another agent.
