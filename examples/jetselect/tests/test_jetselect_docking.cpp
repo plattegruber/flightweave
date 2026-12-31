@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 #include "flightweave_host/coordinator.h"
 #include "flightweave_host/docking.h"
@@ -49,6 +50,35 @@ DockingScene cassette_seat() {
     s.duration = 200;
     s.expect = {};
     return s;
+}
+
+// A drone whose nozzles push `most` m/s^2 along each side of its body, and no more than `reserve`
+// times that: whoever asks for more than the Ability says does not get it. +z is where the shoe is, so
+// it goes in with that side and backs out with the other.
+struct Sides {
+    Vec3 plus{};
+    Vec3 minus{};
+};
+std::shared_ptr<const Drone> lopsided_drone(const Sides& most, double reserve) {
+    Drone drone = *provided_drone();
+    const double wanted[6] = {most.plus.x,  most.plus.y,  most.plus.z,
+                              most.minus.x, most.minus.y, most.minus.z};
+    const jetselect::Vec3 sides[6] = {{1, 0, 0},  {0, 1, 0},  {0, 0, 1},
+                                      {-1, 0, 0}, {0, -1, 0}, {0, 0, -1}};
+    for (std::size_t k = 0; k < 6; ++k) {
+        double all = 0;  // N
+        for (std::size_t i = 0; i < drone.ship.thrusters.size(); ++i) {
+            const jetselect::Thruster& t = drone.ship.thrusters[i];
+            if (drone.is_main[i] == 0 && jetselect::dot(t.direction, sides[k]) > 0.9) {
+                all += t.max_thrust;
+            }
+        }
+        REQUIRE(all > 0);
+        const double factor = wanted[k] * reserve * drone.ship.body.mass / all;
+        drone = with_side_scaled(std::move(drone), sides[k], factor);
+    }
+    REQUIRE(jetselect::validate(drone.ship).ok());
+    return std::make_shared<const Drone>(std::move(drone));
 }
 
 void healthy(const PilotLog& log) {
@@ -205,4 +235,68 @@ TEST_CASE("jetselect docking: a seat of the cassette", "[jetselect][docking][sce
     CHECK(r.find(1)->latched > 0);
     CHECK(r.find(1)->left > r.find(1)->released);
     healthy(*log);
+}
+
+TEST_CASE("jetselect docking: B02, all six through the jets", "[jetselect][docking][scene]") {
+    // Assignment, contention for a seat, four dockings and four ways out, with the demands of B02.
+    const auto log = std::make_shared<PilotLog>();
+    const DockingResult r = fly_docking(through_jets(scene_b02(), provided_drone(), log));
+    INFO(format_docking(r, true));
+    CHECK(r.passed());
+    CHECK(r.conflicts() == 0);
+    CHECK(r.drones.size() == 6);
+    healthy(*log);
+}
+
+TEST_CASE("jetselect docking: a drone that brakes harder than it accelerates",
+          "[jetselect][docking][scene]") {
+    // Not by the side of its body but by its motion: 1 m/s^2, and 6 against the way it goes. The way
+    // out of a corridor is no braking, or not for long.
+    const auto log = std::make_shared<PilotLog>();
+    DockingScene s = through_jets(scene_b01(), provided_drone(), log);
+    s.drones[0].agent.ability.max_acceleration = 1;
+    s.drones[0].agent.ability.max_braking = 6;
+    CoreCoordinator core(s.config, docking_limits(s));
+    core.enable_debug();
+    const CutOffReport cuts = cut_off_everywhere(s, core, 1, 15.0, 3);
+    INFO(format_docking(cuts.flight, true));
+    INFO(cuts.cuts << " cut-offs, " << cuts.broken << " broken, the first at " << cuts.worst_time
+                   << " s, least room " << cuts.least_room << " m\n"
+                   << format_docking_report(cuts.worst));
+    CHECK(cuts.flight.passed());
+    CHECK(cuts.cuts > 80);
+    CHECK(cuts.broken == 0);
+    healthy(*log);
+}
+
+TEST_CASE("jetselect docking: nozzles that brake harder one way than another",
+          "[jetselect][docking][scene]") {
+    // One side of the body has 3 m/s^2, the others 1: once the side it backs out with is the strong
+    // one, once the side it brakes with on the way in. The Ability says so, the nozzles have half
+    // as much again and no more. Cut off at every tick from entry to latch.
+    for (const bool backs_hard : {true, false}) {
+        Sides sides;
+        sides.plus = {1, 1, backs_hard ? 1.0 : 3.0};
+        sides.minus = {1, 1, backs_hard ? 3.0 : 1.0};
+        const auto log = std::make_shared<PilotLog>();
+        DockingScene s = through_jets(scene_b01(), lopsided_drone(sides, 1.5), log);
+        flightweave::Ability& a = s.drones[0].agent.ability;
+        a.max_acceleration = 1;
+        a.max_braking = 3;
+        a.has_axis_limits = true;
+        a.axis_positive = sides.plus;
+        a.axis_negative = sides.minus;
+        CoreCoordinator core(s.config, docking_limits(s));
+        core.enable_debug();
+        const CutOffReport cuts = cut_off_everywhere(s, core, 1, 15.0, 3);
+        INFO((backs_hard ? "backs out hard" : "goes in hard"));
+        INFO(format_docking(cuts.flight, true));
+        INFO(cuts.cuts << " cut-offs, " << cuts.broken << " broken, the first at " << cuts.worst_time
+                       << " s, least room " << cuts.least_room << " m\n"
+                       << format_docking_report(cuts.worst));
+        CHECK(cuts.flight.passed());
+        CHECK(cuts.cuts > 80);
+        CHECK(cuts.broken == 0);
+        healthy(*log);
+    }
 }

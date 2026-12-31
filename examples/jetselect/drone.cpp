@@ -117,6 +117,13 @@ Drone with_thrust_scaled(Drone drone, double factor) {
     return drone;
 }
 
+Drone with_side_scaled(Drone drone, const js::Vec3& side, double factor) {
+    for (js::Thruster& thruster : drone.ship.thrusters) {
+        if (js::dot(thruster.direction, side) > 0.9) thruster.max_thrust *= factor;
+    }
+    return drone;
+}
+
 Drone with_true_mass_scaled(Drone drone, double factor) {
     drone.true_body.mass *= factor;
     for (double& entry : drone.true_body.inertia.m) entry *= factor;
