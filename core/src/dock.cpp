@@ -359,13 +359,18 @@ std::uint32_t who_is_too_near(const World& world, std::uint32_t contact, double 
     const Path track = constant_velocity_path(owner.position, owner.velocity,
                                               radius + owner.age_growth, owner.growth,
                                               owner.growth2);
+    std::uint32_t docks_here = npos;  // named last: it goes in and is gone, the other one stays
     for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
         const AgentView& other = world.agents[k];
         if (k == not_agent || !other.guided) {
             continue;
         }
         double sees = owner.grown_radius;
-        if (other.dock != npos && world.docks[other.dock].contact == contact) {
+        const bool here = other.dock != npos && world.docks[other.dock].contact == contact;
+        if (here && docks_here != npos) {
+            continue;
+        }
+        if (here) {
             if (in_corridor(world.dock_memory[other.dock])) {
                 continue;
             }
@@ -385,11 +390,12 @@ std::uint32_t who_is_too_near(const World& world, std::uint32_t contact, double 
                 sweep(way, track, 0, until,
                       required_gap(world, k, BodyRef{Entity::Contact, contact}),
                       safety.sweep_tolerance);
-        if (!seen.clear) {
+        if (!seen.clear && !here) {
             return k;
         }
+        docks_here = seen.clear ? docks_here : k;
     }
-    return npos;
+    return docks_here;
 }
 
 // Reasons an agent had on station, which it takes along when it steps back.
@@ -796,11 +802,13 @@ void ask_for_room(const World& world, std::span<ContactView> contacts) {
         DockView& dock = world.docks[i];
         DockMemory& mine = world.dock_memory[i];
         const AgentView& me = world.agents[dock.agent];
-        if (in_corridor(mine) || !(length(me.position - dock.owner.position) < dock.waiting_radius)) {
-            continue;
-        }
+        // It has stepped back because of somebody, and says who as long as it says why.
         const bool gave_up = !mine.front && dock.reason == Reason::OwnerCrowded;
         const bool enters = mine.front && dock.wanted && mine.approach_speed > 0;
+        if (in_corridor(mine) ||
+            (!gave_up && !(length(me.position - dock.owner.position) < dock.waiting_radius))) {
+            continue;
+        }
         if (enters || gave_up) {
             // Who is in the way is said from the moment it is near, and not only once it stands
             // on its station: somebody in front of that may be why it does not get there.
