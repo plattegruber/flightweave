@@ -818,10 +818,17 @@ commands. It shares no code with the core and takes no word of `step()` for anyt
 4. at every tick reported `ReadyToLatch`, the four tolerances measured on the truth, and for
    hold_time before it.
 5. two agents never in one corridor.
-6. speed and acceleration limits, and continuity, as in A01.
+6. speed and acceleration limits, and continuity, as in A01. More than `max_acceleration`, up to
+   `max_braking`, only against the motion, and within the box of the body axes. With a thrust lag
+   only the size is judged.
+7. a latched body goes to the seat of the socket it is latched in and stays there: caught within
+   3 m of it, drawn in by at least 0.02 m/s and 0.015 rad/s, and from then on within 1 mm and
+   1 mrad of it, with its velocity and turn rate to 1 mm/s and 1 mrad/s.
 
 It must be shown to fail: a trajectory moved 0.2 m sideways, one turned by 3° at contact, one that
-closes at 1 m/s, two in one corridor.
+closes at 1 m/s, two in one corridor, a latched body in the wrong place, in the seat of another
+socket, or drifting off by 0.3 mm/s, a brake used to set out with. `tests/test_docking_check.cpp`
+plants these and more.
 
 **B01.** Owner sphere 10 m at the origin, v = (3,0,0), w = (0,0,0.1), socket 1 at (10,0,0), axis
 (1,0,0), orientation turning body +z to −x. Drone (school limits, 0.3 rad/s, 0.5 rad/s²) from
@@ -847,8 +854,9 @@ Drones 11 to 16 start 40 to 80 m off; 12 is pinned to seat 2, 16 lacks trait 1. 
 5. Ready drones are locked. No later answer moves a locked one. At the end four are locked, two are
    left over with a reason, the required set is feasible, and the checker is clean throughout.
 
-**Then JetSelect**: B01 and one cassette seat with rigid bodies through `examples/jetselect`, same
-checker, same limits.
+**Then JetSelect**: B01, B02 with all its drones, one cassette seat, and dockings with nozzles that
+are stronger one way than another, with rigid bodies through `examples/jetselect`, same checker, same
+limits.
 
 **Scenes that break weak designs**, each a test: w = 0.2 and 0.24; w = 0.3 (must refuse outside,
 `SpinTooFast`); cassette about x at 0.13 (slow) and 0.15 (refuse); start on the far side,
@@ -897,6 +905,40 @@ In all of them: 0 conflict ticks (but 3c and 3d, section 4.2), 0 steps outside t
 Three more that the prototype showed to be hard: an agent parked 15 to 16 m from the centre of the
 10 m sphere that is then committed (ready after 140 s, from 17 m on after 58 s: risk 10); a crowd at
 a quickly turning owner; push and noise together.
+
+**The trials.** The scenes above missed the four faults of section 15: every drone in them brakes as
+it accelerates, hardly any has an escort beside its owner, none is called back in front of a body
+that passes. `host/src/docking_trials.cpp` has families of flights for that, with what each must
+show beside it, flown by `tests/test_docking_trials.cpp`. The demands come from the brief and from
+sections 2 and 4, not from what the code does. The last column is the code before the repair (commit
+5cb7dea).
+
+| Family | Flights | Must | Before the repair |
+|---|---|---|---|
+| Unequal engines | ball and cassette, three spins each; 0.6, 1 and 2 m/s², brake 1 to 6 times that; six boxes of body axes with one weak side | orders cut at every tick: nobody leaves the funnel. Ready wherever a drone with the lesser of the two in every direction gets ready | ratio 3 and more: up to 482 of 642 cut-offs leave the funnel. The boxes: none |
+| Thrust lag | 0 to 0.3 s, declared, latency 0, 1, 3, cut at every tick; the same with another drone that flies past, 600 flights; seeds 6601 and 13167 of the crowd | ready in 120 s, no conflict, 1 m | alone: as asked. Past another one: 0.85 m to the vessel after a call back. The seeds: 0.53 and 0.39 m between two drones |
+| A body crosses | 19 to 26 m out, 1 to 6 m/s, straight and slanting, 16 to 36 s after the start; left alone, called back 2 to 5 s before, called back and sent again | never nearer than 1 m; then ready, or outside | 47 of 2,268 flights nearer than 1 m, down to −1.47 m; two of them touch the hull |
+| Escorts | slots at 14.8 to 22 m, 0 to 150° from the axis, w = 0 to 0.1; one to four, 0.5 to 2 m/s² | the drone is ready within 240 s | not in 140 of 296 |
+| Bystanders | an agent without a goal at 15 to 32 m, sent away after 120 s | ready, or told who is in the way; ready once it is gone | as asked |
+| Crews | four told to withdraw past an agent without a goal | all out; who waits is told why and by whom; no conflict | all out; nobody is told anything; 83 conflict ticks in 3 flights of each kind |
+| The wide crowd | one or two vessels, balls and boxes, one to six drones of unequal strength; escorts, bystanders, passers-by, crossing bodies; noise, push, lag, latency, lost orders; call-backs, changes of socket, undockings | no rule broken; whoever can dock docks | see below |
+
+`flightweave_school --crowd-docking <first seed> <count>` flies the wide crowd: a line for every bad
+flight, a summary, exit code 1 if a rule was broken. The suite flies seeds 0 to 99 and eight that
+went badly. Conflicts are counted and not judged there: with noise they are risk 1.
+
+Seeds 0 to 2999 before the repair: 7,179 dockings, half of them within 46 to 48 s of the last order
+to dock, 95 % within 154 to 168 s. A rule was broken in 33 flights, there were conflict ticks in 284,
+15,414 in all, and in 454 flights 696 drones never got in; `OwnerCrowded` is the reason they were
+given most often. In most of the 33 a drone that is called back, or sent to another socket, just
+outside the full gap dips into it before it turns, to 0.83 m at the least (risk 1). The checker
+reports the drone that got another socket (seeds 886 and 2702) as metres outside the funnel of the
+new one. The bad ones:
+
+| Seeds | What | Nearest |
+|---|---|---|
+| 235, 979, 2337, 2652 | a drone in the corridor and one that flies past or steps aside. **Only 235 has a thrust lag** | 0.64, 0.22, −0.51, 0.01 m |
+| 532, 1509 | a body crosses the corridor, and nobody is called back at that moment; the drone reports the conflict | 0.38, −3.20 m; in 1509 the body goes through the hull |
 
 ---
 
@@ -1030,6 +1072,10 @@ them, and a listed scene that fails in another way, or not any more, turns the s
   Which of the two is wanted is for the product owner.
 - **The crowd, seed 138 of 200: 125 ticks of `UnavoidableConflict`** (risk 1; 6 before section 4.2 was changed). No rule of the checker
   is broken in the 200 flights.
+
+**The trials of section 12 are not on that list.** Fifteen tests of `tests/test_docking_trials.cpp`
+and one of the JetSelect example ("a drone that brakes harder than it accelerates") fail against the
+code of commit 5cb7dea, because of the four faults. They stay red until the faults are repaired.
 
 1. **Conflicts under noise. Not solved.** Two certified ways out that must stay 1.50 m apart are
    measured as 1.40 to 1.50 m when noise, a push or thrust lag moved a drone some millimetres to

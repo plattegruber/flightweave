@@ -121,9 +121,19 @@ DockingChecker docking_checker(const DockingScene& scene) {
         c.hull = d.hull;
         c.shoe = d.agent.control_point;
         c.max_speed = d.agent.ability.max_speed;
-        c.max_acceleration = std::max(d.agent.ability.max_acceleration,
-                                      d.agent.ability.max_braking) *
-                             std::max(scene.pilot.thrust_gain, 1.0);
+        const flightweave::Ability& able = d.agent.ability;
+        const double gain = std::max(scene.pilot.thrust_gain, 1.0);
+        c.max_acceleration = able.max_acceleration * gain;
+        c.max_braking = able.max_braking * gain;
+        c.has_axis_limits = able.has_axis_limits;
+        c.axis_positive = able.axis_positive * gain;
+        c.axis_negative = able.axis_negative * gain;
+        if (scene.pilot.thrust_lag > 0) {
+            // Thrust that comes late is still there when the motion or the attitude has changed
+            // that allowed it: only its size can be judged.
+            c.max_acceleration = c.max_braking = std::max(c.max_acceleration, c.max_braking);
+            c.has_axis_limits = false;
+        }
         c.max_turn_rate = d.agent.ability.turn_rate;
         c.max_turn_acceleration = d.agent.ability.turn_acceleration;
         agents.push_back(c);

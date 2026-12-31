@@ -41,11 +41,18 @@
 //   Corridor    of two agents that are nearer to a vessel than the full gap, no two are there for
 //               the same socket or for sockets that share a corridor.
 //   Limits      speed (relative to rest or to a vessel), acceleration, turn rate and turn
-//               acceleration as realised, recomputed from consecutive states.
+//               acceleration as realised, recomputed from consecutive states. More than
+//               max_acceleration, up to max_braking, only against the motion relative to rest or to
+//               a vessel; and within the body-axis box, where there is one.
 //   Continuity  no body jumps, in place or in attitude: neither in flight, nor when it is latched
 //               (a latch draws it in), nor while it is latched.
 //   Release     a body that is let go has the velocity of the place it was latched at: V + w x r,
 //               and turns with its owner.
+//   Latch       a latched body goes to the seat of the socket it is latched IN, and stays there: it is
+//               caught within latch_reach of it; from then on what it is off by, in place and in
+//               attitude, falls by at least latch_least_speed and latch_least_rate until it is
+//               seated; and it has the velocity and the turn rate of its seat, but for the drawing
+//               in. The socket is taken as it was when the latch closed.
 //
 // The checker must be able to fail: tests/test_docking_check.cpp plants a fault for every rule.
 #pragma once
@@ -81,6 +88,10 @@ struct CheckedAgent {
     Vec3 shoe{};        // m, body axes: the control point
     double max_speed = 0;             // m/s; 0: not checked, this one and those below
     double max_acceleration = 0;      // m/s^2, in any direction
+    double max_braking = 0;           // m/s^2, against the motion; 0: no more than the above
+    bool has_axis_limits = false;     // the box of flightweave::Ability, body axes, m/s^2
+    Vec3 axis_positive{};
+    Vec3 axis_negative{};
     double max_turn_rate = 0;         // rad/s
     double max_turn_acceleration = 0;  // rad/s^2
 };
@@ -132,8 +143,9 @@ enum class DockingRule : std::uint8_t {
     Limits,
     Continuity,
     Release,
+    Latch,
 };
-inline constexpr std::size_t docking_rule_count = 11;
+inline constexpr std::size_t docking_rule_count = 12;
 const char* describe(DockingRule rule);
 
 struct DockingViolation {
@@ -159,11 +171,20 @@ struct DockingCheckOptions {
     // jets follow a setpoint needs a little more for the last two.
     double speed_slack = 1e-6;              // m/s
     double acceleration_slack = 1e-6;       // m/s^2
+    // What counts as braking depends on the motion, and a pilot goes by the one it set out to have:
+    // jets leave the body off it, by 2 mm/s at most in the flights of the example.
+    double motion_slack = 0.005;            // m/s
     double turn_rate_slack = 1e-9;          // rad/s
     double turn_acceleration_slack = 1e-6;  // rad/s^2
     // A latch draws the body into the seat no faster than this.
     double latch_speed = 0.10;  // m/s
     double latch_rate = 0.05;   // rad/s
+    // It draws at least this fast: what a latched body may be off by shrinks like that from what it
+    // was off by when it was caught.
+    double latch_least_speed = 0.02;  // m/s
+    double latch_least_rate = 0.015;  // rad/s
+    double latch_reach = 3.0;         // m: nothing further from its socket can be caught
+    double seated = 1e-3;             // m, rad, m/s and rad/s: as good as in its seat
     double jump = 1e-5;          // m, and rad: what integration may leave between two ticks
     double release_speed = 1e-9;  // m/s, and rad/s
     std::size_t keep = 32;  // violations written out; all are counted
@@ -250,6 +271,9 @@ private:
                       std::vector<Entry>& inside);
     void check_hulls(const DockingFrame& now, std::size_t agent);
     void check_release(const DockingFrame& now, std::size_t agent);
+    void check_latch(const DockingFrame& frame, std::size_t agent);
+    // The acceleration, reference axes, is one this body has in the state it was in.
+    double acceleration_limit(const AgentTruth& was, std::size_t agent, Vec3 direction) const;
     void violate(DockingRule rule, const DockingFrame& frame, std::size_t agent, Id other,
                  double value, double limit, const char* what);
     std::size_t vessel_index(Id id) const;
@@ -261,6 +285,14 @@ private:
     bool started_ = false;
     DockingFrame last_;
     std::vector<Entry> entries_;
+    struct Caught {  // a latch that has closed
+        Id in = no_id;
+        flightweave::Socket socket{};
+        double since = 0;     // s
+        double position = 0;  // m, off then
+        double angle = 0;     // rad, likewise
+    };
+    std::vector<Caught> caught_;
     // Since when all four tolerances have held against the socket it is sent to; < 0: they do not.
     std::vector<double> within_since_;
     std::vector<Id> within_socket_;

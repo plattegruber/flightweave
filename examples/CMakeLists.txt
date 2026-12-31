@@ -70,6 +70,12 @@ if(TARGET flightweave_host)
   add_test(NAME acceptance.b02_assignment_contention COMMAND flightweave_school --case b02)
   set_tests_properties(acceptance.b01_rotating_socket acceptance.b02_assignment_contention
     PROPERTIES LABELS acceptance TIMEOUT 600)
+
+  # The command for long runs of the random docking crowd, kept working on three seeds; the crowd
+  # itself is judged by tests/test_docking_trials.cpp.
+  add_test(NAME examples.crowd_docking COMMAND flightweave_school --crowd-docking 2 3)
+  add_test(NAME examples.crowd_docking.usage COMMAND flightweave_school --crowd-docking 0)
+  set_tests_properties(examples.crowd_docking.usage PROPERTIES WILL_FAIL TRUE)
 endif()
 
 # The JetSelect-driven repeat of A01 (rigid bodies, real nozzle forces). Needs jetselect.

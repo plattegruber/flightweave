@@ -10,6 +10,7 @@ add_library(flightweave_host STATIC
   src/docking_check.cpp
   src/docking_scenes.cpp
   src/docking_standin.cpp
+  src/docking_trials.cpp
   src/intercept.cpp
   src/json.cpp
   src/mission.cpp

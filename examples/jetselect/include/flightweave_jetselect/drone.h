@@ -44,10 +44,13 @@ struct DroneLoad {
 DroneLoad parse_drone(const fwhost::json::Value& root);
 DroneLoad load_drone(const std::string& path);
 
-// --- Variants for diagnostic runs and tests. Neither is the provided drone any more.
+// --- Variants for diagnostic runs and tests. None is the provided drone any more.
 // Every outlet's thrust cap multiplied by `factor`. jetselect knows; whoever states the
 // body's Ability to the library may not.
 Drone with_thrust_scaled(Drone drone, double factor);
+// The outlets that push the body along `side` (a body axis, unit) multiplied by `factor`: a body that
+// brakes harder one way than another. Here too the Ability has to be stated to match.
+Drone with_side_scaled(Drone drone, const jetselect::Vec3& side, double factor);
 // The real mass and inertia multiplied by `factor`, while jetselect is still told the
 // nominal ones: every force it computes moves the body 1 / factor as much as it expects.
 Drone with_true_mass_scaled(Drone drone, double factor);

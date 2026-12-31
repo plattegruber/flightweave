@@ -572,6 +572,120 @@ TEST_CASE("docking check: catches jumps, in flight and in the latch", "[docking]
                 }).clean());
 }
 
+// A body that is latched from `caught` on, moved on rails by the way it is given: the seat is at
+// depth 0. Whatever it does there is done smoothly, so that only the place can give it away.
+Rails held(const std::function<double(double)>& depth, double caught = 1.0) {
+    Rails rails(Vec3{0.02, 0.03, 0.1});
+    rails.ways[0].depth = depth;
+    rails.spoil = [caught](DockingFrame& f) {
+        if (f.time >= caught) f.agents[0].latched_in = 1;
+    };
+    return rails;
+}
+
+TEST_CASE("docking check: a latched body is drawn into its seat and stays there", "[docking][check]") {
+    // In the seat from the start.
+    clean(held([](double) { return 0.0; }).judge(10));
+    // Caught 0.1 m off and drawn in at the 0.05 m/s of the host, or at half of that.
+    for (const double speed : {0.05, 0.025}) {
+        clean(held([speed](double t) {
+                  return std::max(0.1 - speed * t, 0.0);
+              }, 0).judge(10));
+    }
+    // Turned by two degrees when it is caught, and turned in.
+    Rails turned = held([](double) { return 0.0; }, 0);
+    turned.ways[0].tilt = [](double t) {
+        return Vec3{0, std::max(2.0 * degree - 0.03 * t, 0.0), 0};
+    };
+    clean(turned.judge(10));
+}
+
+TEST_CASE("docking check: catches a latched body in the wrong place", "[docking][check]") {
+    // Two centimetres off to the side when it is caught, and never drawn in.
+    Rails aside = held([](double) { return 0.0; });
+    aside.ways[0].side = [](double) { return Vec3{0, 0, 0.02}; };
+    only(aside.judge(10), DockingRule::Latch);
+    // Drawn in, but not all the way: 2 mm are missing.
+    only(held([](double t) { return std::max(0.1 - 0.05 * t, 0.002); }, 0).judge(10),
+         DockingRule::Latch);
+    // Caught from 5 m off: nothing reaches that far.
+    CHECK(held([](double) { return 5.0; }).judge(1.02).broken(DockingRule::Latch) > 0);
+    // In its place, turned by a third of a degree.
+    Rails tilted = held([](double) { return 0.0; });
+    tilted.ways[0].tilt = [](double) { return Vec3{0.3 * degree, 0, 0}; };
+    only(tilted.judge(10), DockingRule::Latch);
+}
+
+TEST_CASE("docking check: catches a latched body in the seat of another socket", "[docking][check]") {
+    Rails rails = held([](double) { return 0.0; });
+    rails.scene.sockets.push_back(socket_on_ball(2, {0, 1, 0}, 10));
+    rails.ways[0].socket = 1;  // it sits in 2 as well as can be, and is said to be in 1
+    rails.ways[0].committed = false;
+    CHECK(rails.judge(10).broken(DockingRule::Latch) > 0);
+    rails.spoil = [](DockingFrame& f) {
+        if (f.time >= 1.0) f.agents[0].latched_in = 2;
+    };
+    CHECK(rails.judge(10).broken(DockingRule::Latch) == 0);
+    // From one to the next without having been let go, a few centimetres apart: at once it is as far
+    // off as the two are from one another, and is not drawn in.
+    Rails near = held([](double) { return 0.0; });
+    flightweave::Socket other = near.scene.sockets[0];
+    other.id = 3;
+    other.position.z += 0.05;
+    near.scene.sockets.push_back(other);
+    near.spoil = [](DockingFrame& f) {
+        if (f.time >= 1.0) f.agents[0].latched_in = f.time < 4.0 ? 1 : 3;
+    };
+    only(near.judge(10), DockingRule::Latch);
+    // In a socket that is not there.
+    Rails nowhere = held([](double) { return 0.0; });
+    nowhere.spoil = [](DockingFrame& f) {
+        if (f.time >= 1.0) f.agents[0].latched_in = 7;
+    };
+    CHECK(nowhere.judge(3).broken(DockingRule::Latch) > 0);
+}
+
+TEST_CASE("docking check: catches a latched body that drifts off", "[docking][check]") {
+    // A millimetre per second, and slower than that.
+    for (const double speed : {1e-3, 3e-4}) {
+        const DockingReport r =
+            held([speed](double t) { return speed * std::max(t - 2.0, 0.0); }).judge(12);
+        only(r, DockingRule::Latch);
+    }
+    // It turns in its seat, as slowly.
+    Rails turning = held([](double) { return 0.0; });
+    turning.ways[0].tilt = [](double t) { return Vec3{0, 0, 3e-4 * std::max(t - 2.0, 0.0)}; };
+    only(turning.judge(12), DockingRule::Latch);
+    // It is where it should be and says it is moving, or not turning along.
+    Rails moving = held([](double) { return 0.0; });
+    const auto seated = moving.spoil;
+    moving.spoil = [seated](DockingFrame& f) {
+        seated(f);
+        if (f.time >= 3.0) f.agents[0].body.velocity.x += 0.005;
+    };
+    CHECK(moving.judge(5).broken(DockingRule::Latch) > 0);
+    moving.spoil = [seated](DockingFrame& f) {
+        seated(f);
+        if (f.time >= 3.0) f.agents[0].body.angular_velocity = {};
+    };
+    CHECK(moving.judge(5).broken(DockingRule::Latch) > 0);
+}
+
+TEST_CASE("docking check: catches a flight that was latched beside its seat", "[docking][check]") {
+    const Tape tape;
+    const Vec3 off{0, 0, 0.01};  // owner axes: a centimetre from where the host held it
+    const DockingReport r = tape.judge([&](DockingFrame& f, std::size_t k) {
+        if (k < tape.latched || k >= tape.released) return;
+        const BodyState& o = f.vessels[0].body;
+        BodyState& b = f.agents[0].body;
+        const Vec3 arm = rotate(o.orientation, off);
+        b.position = b.position + arm;
+        b.velocity = b.velocity + cross(o.angular_velocity, arm);
+    }, tape.released);
+    INFO(format_docking_report(r));
+    CHECK(r.broken(DockingRule::Latch) > 0);
+}
+
 TEST_CASE("docking check: a tick left out is not vouched for", "[docking][check]") {
     const Tape tape;
     DockingChecker checker = docking_checker(tape.scene);
@@ -597,6 +711,23 @@ TEST_CASE("docking check: catches a body that does more than it can", "[docking]
     }
     SECTION("acceleration") {
         a.max_acceleration = a.max_braking = 1.7;
+        only(judged(), DockingRule::Limits);
+    }
+    SECTION("the brake is for braking only") {
+        // Enough of it to stop with, and not enough to set out with.
+        a.max_acceleration = 1.7;
+        a.max_braking = 2.0;
+        only(judged(), DockingRule::Limits);
+    }
+    SECTION("a side of the body that has no such engine") {
+        a.has_axis_limits = true;
+        a.axis_positive = {2, 2, 2};
+        a.axis_negative = {2, 2, 2};
+        clean(judged());
+        for (double* side : {&a.axis_positive.x, &a.axis_positive.y, &a.axis_positive.z,
+                             &a.axis_negative.x, &a.axis_negative.y, &a.axis_negative.z}) {
+            *side = 0.02;
+        }
         only(judged(), DockingRule::Limits);
     }
     SECTION("turn rate") {
