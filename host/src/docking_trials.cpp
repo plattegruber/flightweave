@@ -500,6 +500,29 @@ CaseReport run_crossing(Call call, double speed, Vec3 along, double spin) {
     return batch.done();
 }
 
+// The body comes late: the drone has long been ready in the socket, and the body passes over the
+// place it is in. Whoever stays there is run over, so it has to leave in time, and not to change its
+// mind on the way (design-b.md, section 4.2). Eleven of 12,000 random crossings.
+CaseReport run_crossing_a_ready_one() {
+    Batch batch("crossing: over one that is ready");
+    std::vector<Crossing> all;
+    all.push_back({17.1, 1.95, 44.0, 3, Call::Never, {-0.53, 0.81, -0.04}, 0});
+    all.push_back({19.0, 2.30, 41.5, 3, Call::Never, {-0.13, -0.91, -0.88}, 0.032});
+    all.push_back({17.1, 2.52, 43.9, 3, Call::Never, {-0.17, -0.83, -0.28}, 0.051});
+    all.push_back({23.9, 3.33, 37.6, 3, Call::Never, {-0.05, -0.82, 0.00}, 0.033});
+    all.push_back({20.8, 2.36, 40.3, 3, Call::Never, {-0.23, -0.81, -0.07}, 0.032});
+    all.push_back({18.9, 1.32, 36.2, 3, Call::Never, {-0.46, -0.19, 0.14}, 0});
+    all.push_back({17.1, 2.78, 40.7, 3, Call::Never, {-0.34, -0.30, 0.28}, 0.041});
+    all.push_back({29.0, 2.55, 36.3, 3, Call::Never, {0.28, -0.56, -0.12}, 0.061});
+    all.push_back({19.5, 1.50, 44.6, 3, Call::Never, {0.32, -0.74, 0.63}, 0.049});
+    all.push_back({25.0, 3.05, 43.1, 3, Call::Never, {-0.34, 0.08, 0.03}, 0});
+    all.push_back({22.5, 1.53, 42.8, 3, Call::Never, {-0.55, -0.19, -0.07}, 0});
+    for (const Crossing& c : all) {
+        batch.fly(scene_crossing(c));
+    }
+    return batch.done();
+}
+
 // --- Escorts beside a vessel in use -----------------------------------------------------------------
 //
 // Members of a formation around the vessel, each on a slot that release A holds without a word, and a
@@ -755,6 +778,7 @@ std::vector<DockingCase> docking_trials() {
             "never nearer than 1 m",
             [call, across] { return run_crossing(call, 2.5, across, 0.05); });
     }
+    add("crossing: over one that is ready", "never nearer than 1 m", run_crossing_a_ready_one);
 
     for (const double spin : {0.0, 0.02, 0.05, 0.1}) {
         add("escort: w = " + num(spin), "the drone docks, wherever the escort's slot is",

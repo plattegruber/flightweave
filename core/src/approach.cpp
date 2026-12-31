@@ -695,7 +695,10 @@ bool soon_out(const World& world, const DockView& dock, const Retreat& way) {
 // The best plan there is leads into somebody, or what comes of it does. The plans say what would
 // happen if the orders stopped; what does happen is one of these, and they are compared by where
 // they lead (select_dock, approach.h).
-void take_clearest(DockSearch& search, const DockMemory& mine) {
+// With `sound` the plan it has is certified and nobody is in its way yet. Then the others are looked
+// at for as long as anything is foreseen, not only for the time that leaving takes: somebody who
+// comes after that finds the one that stayed. And only one that is clear until then takes its place.
+void take_clearest(DockSearch& search, const DockMemory& mine, bool sound) {
     const World& world = search.world;
     const DockView& dock = search.dock;
     const AgentView& me = world.agents[dock.agent];
@@ -715,7 +718,7 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
     } best;
     const double parting = parts_at(world, dock, mine);
     Trail trail;
-    trail.count = places_to_leave(world, dock, parting);
+    trail.count = sound ? max_forecast_steps + 1 : places_to_leave(world, dock, parting);
     const auto weigh = [&](std::uint8_t index, Vec3 acceleration, const Retreat& way,
                            bool swept) {
         const double room = room_along(world, dock, trail, guided);
@@ -771,6 +774,9 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         flee();
     }
     carry_on();
+    if (sound && !(best.keeps && best.certified)) {
+        return;
+    }
     search.take(best.index, best.acceleration, best.way, 0, best.evaluation);
 }
 
@@ -1407,7 +1413,8 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                     search.take(candidate::brake, leave, way, 0,
                                 search.judge(candidate::brake, leave, way, 0, false));
                 } else {
-                    take_clearest(search, mine);
+                    take_clearest(search, mine,
+                                  mine.stage == DockStage::Inside && search.done() && !someone);
                 }
             }
         }
