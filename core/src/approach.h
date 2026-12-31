@@ -81,8 +81,10 @@ double corridor_forecast(const World& world, const DockView& dock, double speed)
 // one itself, an agent on the axis closing at the speed of the curve, that commits approach_law for
 // (1 + latency) periods, must have a certified retreat (tilt = capture.angle, no bias, response =
 // response_delay). Between the depths nothing is shown; the plan of every tick has its own
-// certificate. The first v that passes is written to dock.approach_speed and
-// memory.approach_speed. False: NoWayOut, and both are 0. At most 200 depths; more: false.
+// certificate. The first v that passes is taken; if that is not the first one of all, twice the
+// middle between it and the next larger one is tried too: it takes minutes to go in at a quarter.
+// Written to dock.approach_speed and memory.approach_speed. False: NoWayOut, and both are 0. At
+// most 200 depths; more: false.
 bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 
 // Decides for an agent with a dock, at its turn in decision order, in place of select().
@@ -135,7 +137,7 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   SOMEBODY IS IN THE WAY. The certificate says what happens if the orders stop. When the best is
 //   tier 3 or 4 because of somebody else than the owner, or tier 1 because of an agent (at rest with
 //   the owner it is carried there later), or when what it leads to comes too near to somebody though
-//   the plan does not (Leaving; Inside, of any tier but 0), it is chosen by what each way really
+//   the plan does not (Leaving; Inside, unless `preferred` is tier 0), it is chosen by what each way really
 //   gives, from where the body is, on the axis or beside it, for as long as leaving takes, its brake
 //   and traffic_dwell included:
 //     Leaving   out at withdraw_speed (`preferred`), `brake`, stay (`coast`), and, if the socket is
@@ -145,7 +147,8 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   The ways along the axis begin with the speed along it that the body has now.
 //   For each: the least gap beyond required_gap to every body but the owner that nobody guides, and
 //   to the guided ones on their plans too (one without a goal: on its intent, it goes on as it is) if
-//   the invariant is lost (tier 4) or an agent is what the best plan meets (tier 1 or 3). First those that keep
+//   the invariant is lost (tier 4) or an agent is what the best plan meets (tier 1 or 3). First
+//   those that keep
 //   the gap (and, going in, are not in the way of what comes through the corridor); of them those
 //   whose own way out is certified and not in conflict; of those the first; if there is none, the
 //   one with the largest Retreat::margin. If none keeps the gap, the one that keeps the most of it.
@@ -153,11 +156,17 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   beginning to end, it is an ordinary agent now and not one tick later: start_over(), and false,
 //   with stage and memory changed. And if `brake`, or the way on out it begins, never comes nearer
 //   than S again and is clear until it ends, that is flown: then it can go round what comes.
+//   FLOWN AWAY. A late pilot can fly the body off its last plan, so that `keep` is not certified
+//   any more. New plans are asked for more than the required gap (select.h, late_by) so that the
+//   last one can be kept in their place; when it cannot, they are looked at again without that.
 //   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
 //   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
 //   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on
 //   in (Inside) or staying is taken in its place, if it is certified, below tier 3, and clear of
 //   the bodies nobody guides for all of max_forecast_steps.
+//   KEPT, AND TOO FAST. `keep` coasts, and near the socket the way in slows down. If the body closes
+//   faster than the braking curve there, `preferred` is looked at once more without late_by(), and
+//   taken if it is tier 0 then: like `keep` it keeps the required gap.
 //   The evaluation is that of what is taken: with tier 3 or 4 it is UnavoidableConflict with that
 //   body, because if orders stopped now that is where it would go.
 //   The intent of every candidate is approach_intent().

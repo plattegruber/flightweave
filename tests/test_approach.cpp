@@ -329,8 +329,11 @@ TEST_CASE("approach: what is let in slower than the socket allows", "[approach]"
             continue;
         }
         ++in;
-        CHECK((dock.approach_speed == asked || dock.approach_speed == 0.5 * asked ||
-               dock.approach_speed == 0.25 * asked));
+        // All of it, or one of the steps of an eighth to the half, and of a sixteenth to a quarter.
+        const double share = 16 * dock.approach_speed / asked;
+        const std::array<double, 9> steps{16, 14, 12, 10, 8, 7, 6, 5, 4};
+        CHECK(std::any_of(steps.begin(), steps.end(),
+                          [&](double step) { return std::fabs(share - step) < 1e-9; }));
         slower += dock.approach_speed < asked;
         // On the axis, at rest: the way out from every centimetre.
         for (double depth = 0; depth < 5; depth += 0.05) {

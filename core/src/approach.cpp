@@ -25,6 +25,9 @@ constexpr int near_depths = 10;          // in steps of a tenth of it
 constexpr double far_depth_step = 0.5;   // m
 constexpr int max_depths = 200;
 constexpr int max_speeds = 3;            // approach_speed, and its half, and its quarter
+constexpr double step_out = 0.1;         // m: how closely depth_to_part_at looks
+constexpr int max_steps_out = 20;
+constexpr int finer_speeds = 2;          // then twice the middle to the next larger one
 
 const DockMemory& memory_of(const World& world, const DockView& dock) {
     return world.dock_memory[world.agents[dock.agent].dock];
@@ -383,13 +386,44 @@ struct Trail {
     int count = 0;
 };
 
-// How many places a Trail needs to show the way out at withdraw_speed, the brake at its end and
-// the dwell after it. The other ways are looked at for as long.
-int places_to_leave(const World& world, const DockView& dock) {
+// m, the depth at which a body on its way out at withdraw_speed becomes an ordinary agent: where it
+// may stop for good, and not only a little outside S, where the pilot's error and the owner's could
+// bring it back into S before it rests.
+double depth_to_part_at(const World& world, const DockView& dock) {
+    const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
+    const Vec3 out = rotate(dock.owner.orientation, dock.shape.axis);
+    RetreatQuery query = retreat_query(world, dock, std::span<const Vec3>{});
+    double depth = outside;
+    for (int k = 0; k < max_steps_out; ++k, depth += step_out) {
+        const Vec3 r = rotate(dock.owner.orientation, dock.seat + dock.shape.axis * depth);
+        query.position = dock.owner.position + r;
+        query.velocity = dock.owner.velocity + cross(dock.owner.angular_velocity, r) +
+                         out * world.config->docking.withdraw_speed;
+        commit_to(world, dock, centripetal(dock.owner, query.position), world.dt, query);
+        const Retreat way = plan_retreat(query);
+        if (way.certified && way.retreat_time == 0) {
+            break;
+        }
+    }
+    return depth;
+}
+
+// depth_to_part_at() for one that is outside S already, and has to know whether to stop. Until then
+// it goes as far as S, whatever comes of it there: 0.
+double parts_at(const World& world, const DockView& dock, const DockMemory& mine) {
+    const bool there = length(world.agents[dock.agent].position - dock.owner.position) >=
+                       dock.keep_out;
+    return mine.stage == DockStage::Leaving && there ? depth_to_part_at(world, dock) : 0.0;
+}
+
+// How many places a Trail needs to show the way out at withdraw_speed, to `parting` or S, the brake
+// at its end and the dwell after it. The other ways are looked at for as long.
+int places_to_leave(const World& world, const DockView& dock, double parting = 0) {
     const AgentView& me = world.agents[dock.agent];
     const double speed = world.config->docking.withdraw_speed;
     const double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
-    const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
+    double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
+    outside = parting > outside ? parting : outside;
     const double left = outside > depth ? outside - depth : 0.0;
     const double fastest = speed + length(dock.owner.angular_velocity) * dock.keep_out;
     const double brake = me.planning.contingency_brake;
@@ -401,13 +435,15 @@ int places_to_leave(const World& world, const DockView& dock) {
 
 // `speed` as in corridor_forecast(): in, 0, or out, from where the body is, on the axis or beside
 // it. It has the speed along the axis that it has now, and changes that as the law does once an
-// order reaches it: one that has just been on its way out goes on out for a while. Outside S it
-// brakes as release A does.
-void follow_axis(const World& world, const DockView& dock, double speed, Trail& trail) {
+// order reaches it: one that has just been on its way out goes on out for a while. Outside S, or
+// further out at `parting`, it brakes as release A does.
+void follow_axis(const World& world, const DockView& dock, double speed, Trail& trail,
+                 double parting = 0) {
     const AgentView& me = world.agents[dock.agent];
     const Gains gains = approach_gains(world, me.planning);
     const double brake = me.planning.contingency_brake;
-    const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
+    double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
+    outside = parting > outside ? parting : outside;
     double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
     double rate = -dock.shoe.closing;                                              // m/s, outward
     double held = static_cast<double>(me.planning.latency_ticks) * world.dt;  // s, as it is
@@ -547,8 +583,9 @@ double room_ahead(const DockSearch& search, const DockMemory& mine) {
     const World& world = search.world;
     const DockView& dock = search.dock;
     const std::uint8_t chosen = search.decision.chosen.index;
+    const double parting = parts_at(world, dock, mine);
     Trail trail;
-    trail.count = places_to_leave(world, dock);
+    trail.count = places_to_leave(world, dock, parting);
     if (chosen == candidate::brake || chosen == candidate::keep) {
         follow_path(search.plan.path, trail);
     } else {
@@ -557,7 +594,7 @@ double room_ahead(const DockSearch& search, const DockMemory& mine) {
                              : chosen == candidate::preferred ? dock.approach_speed
                              : chosen == candidate::nudge     ? 0.25 * dock.approach_speed
                                                               : 0.0;
-        follow_axis(world, dock, speed, trail);
+        follow_axis(world, dock, speed, trail, parting);
     }
     return room_along(world, dock, trail,
                       search.decision.evaluation.tier == tier::invariant_lost);
@@ -676,8 +713,9 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         Retreat way{};
         Evaluation evaluation{};
     } best;
+    const double parting = parts_at(world, dock, mine);
     Trail trail;
-    trail.count = places_to_leave(world, dock);
+    trail.count = places_to_leave(world, dock, parting);
     const auto weigh = [&](std::uint8_t index, Vec3 acceleration, const Retreat& way,
                            bool swept) {
         const double room = room_along(world, dock, trail, guided);
@@ -696,7 +734,7 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         }
     };
     const auto along_axis = [&](std::uint8_t index, double speed, bool swept) {
-        follow_axis(world, dock, speed, trail);
+        follow_axis(world, dock, speed, trail, parting);
         const Vec3 acceleration = approach_law(world, dock, mine, me, search.head, speed);
         weigh(index, acceleration, search.after(acceleration), swept);
     };
@@ -855,6 +893,30 @@ BodyRef who_idles_in_the_way(const World& world, const DockView& dock) {
         }
     }
     return {};
+}
+
+// `keep` coasts, and here the way in is slowing down for the socket: every tick of it is one tick
+// of braking lost, and it would arrive too fast. Going on by the law is taken in its place if that
+// keeps the required gap, as `keep` does, without the allowance for a late pilot.
+void brake_for_socket(DockSearch& search, const DockMemory& mine) {
+    const World& world = search.world;
+    const DockView& dock = search.dock;
+    const AgentView& me = world.agents[dock.agent];
+    const double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
+    if (mine.stage != DockStage::Inside || dock.swept ||
+        !(approach_gains(world, me.planning).curve(depth) < dock.shoe.closing)) {
+        return;
+    }
+    for (ActiveBody& body : search.bodies) {
+        body.has_dock = false;
+    }
+    const Vec3 acceleration =
+            approach_law(world, dock, mine, me, search.head, dock.approach_speed);
+    const Retreat way = search.after(acceleration);
+    const Evaluation seen = search.judge(candidate::preferred, acceleration, way, 0, false);
+    if (seen.tier == tier::clear) {
+        search.take(candidate::preferred, acceleration, way, 0, seen);
+    }
 }
 
 // The search ended with `keep`, clear of everybody, because every new plan comes a little too near
@@ -1111,18 +1173,13 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory) {
     query.tilt = dock.capture.angle;
     const double commit_time = world.dt * static_cast<double>(1 + me.planning.latency_ticks);
 
-    double speed = world.sockets[dock.socket].in->approach_speed;
-    for (int attempt = 0; attempt < max_speeds; ++attempt, speed *= 0.5) {
-        bool all = true;
-        bool reached = false;
-        for (int k = 0; k < max_depths && all && !reached; ++k) {
+    const auto passes = [&](double speed) {
+        for (int k = 0; k < max_depths; ++k) {
             double depth = k <= near_depths
                                    ? near_depth * k / near_depths
                                    : near_depth + far_depth_step * (k - near_depths);
-            if (depth >= last) {
-                depth = last;
-                reached = true;
-            }
+            const bool reached = depth >= last;
+            depth = reached ? last : depth;
             const double curve = gains.curve(depth);
             const Vec3 r = rotate(dock.owner.orientation, dock.seat + dock.shape.axis * depth);
             head.position = dock.owner.position + r;
@@ -1132,15 +1189,34 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory) {
             query.velocity = head.velocity;
             commit_to(world, dock, approach_law(world, dock, unbiased, me, head, speed),
                       commit_time, query);
-            all = plan_retreat(query).certified;
+            if (!plan_retreat(query).certified) {
+                return false;
+            }
+            if (reached) {
+                return true;
+            }
         }
-        if (all && reached) {
-            dock.approach_speed = speed;
-            memory.approach_speed = speed;
-            return true;
+        return false;
+    };
+
+    double speed = world.sockets[dock.socket].in->approach_speed;
+    double refused = 0;  // the next larger one
+    int attempt = 0;
+    while (!passes(speed)) {
+        ++attempt;
+        if (attempt == max_speeds) {
+            return false;
         }
+        refused = speed;
+        speed *= 0.5;
     }
-    return false;
+    for (int k = 0; refused > 0 && k < finer_speeds; ++k) {
+        const double between = 0.5 * (speed + refused);
+        (passes(between) ? speed : refused) = between;
+    }
+    dock.approach_speed = speed;
+    memory.approach_speed = speed;
+    return true;
 }
 
 bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
@@ -1219,31 +1295,46 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
         mine.turn_best = dock.shoe.depth;
     } else {
         bool relisted = false;
-        if (mine.stage == DockStage::Inside) {
-            consider(candidate::preferred, dock.approach_speed, 0, dock.swept);
-            if (!search.done()) {
-                consider(candidate::nudge, 0.25 * dock.approach_speed, 1, dock.swept);
+        const auto consider_new = [&] {
+            if (mine.stage == DockStage::Inside) {
+                consider(candidate::preferred, dock.approach_speed, 0, dock.swept);
+                if (!search.done()) {
+                    consider(candidate::nudge, 0.25 * dock.approach_speed, 1, dock.swept);
+                }
+                if (!search.done()) {
+                    consider(candidate::coast, 0, 2, dock.swept);
+                }
+            } else {
+                consider(candidate::preferred, -world.config->docking.withdraw_speed, 0, false);
             }
             if (!search.done()) {
-                consider(candidate::coast, 0, 2, dock.swept);
+                const Vec3 leave = search.flight();
+                search.consider(candidate::brake, leave, search.after(leave), 3, false);
             }
-        } else {
-            consider(candidate::preferred, -world.config->docking.withdraw_speed, 0, false);
-        }
-        if (!search.done()) {
-            const Vec3 leave = search.flight();
-            search.consider(candidate::brake, leave, search.after(leave), 3, false);
-        }
+        };
+        consider_new();
         if (!search.done() && memory.has_plan && memory.order == OrderKind::Approach) {
-            if (!(memory.rest_velocity == rest)) {
-                // It ends at the velocity the owner had then; which bodies share that one is
-                // another question.
-                search.bodies = bodies_but_owner(world, dock, memory.rest_velocity, memory,
-                                                 scratch, decision.side_evictions);
-                relisted = true;
+            const Retreat kept = approach_remainder(world, dock, mine, memory);
+            if (!kept.certified && me.planning.response_delay > 0) {
+                // A late pilot has flown it away. New plans were asked for more than the required
+                // gap (select.h, late_by) so that this one could be kept in their place. It
+                // cannot, and nothing is gained by that any more.
+                for (ActiveBody& body : search.bodies) {
+                    body.has_dock = false;
+                }
+                search.found = false;
+                consider_new();
             }
-            search.consider(candidate::keep, {}, approach_remainder(world, dock, mine, memory), 4,
-                            false);
+            if (!search.done()) {
+                if (!(memory.rest_velocity == rest)) {
+                    // It ends at the velocity the owner had then; which bodies share that one is
+                    // another question.
+                    search.bodies = bodies_but_owner(world, dock, memory.rest_velocity, memory,
+                                                     scratch, decision.side_evictions);
+                    relisted = true;
+                }
+                search.consider(candidate::keep, {}, kept, 4, false);
+            }
         }
         const auto relist = [&] {
             if (relisted) {
@@ -1289,6 +1380,9 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
             me.planning.response_delay > 0) {
             relist();
             stay_if_clear(search, mine);
+            if (decision.chosen.index == candidate::keep) {
+                brake_for_socket(search, mine);
+            }
         }
     }
 

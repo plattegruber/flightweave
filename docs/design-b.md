@@ -364,7 +364,7 @@ delay; only the last one is certified for a late pilot.
 Let in only if, at once: on station within 0.25 m and 0.10 m/s; turned to within 1° and 1°/s; nobody
 else in the corridor; the owner has been allowed to grow (section 3); a certified way out exists
 **at these depths**: every 0.1 m to 1 m, every 0.5 m from there to the depth of S, and that one, at
-this approach speed, or half, or a quarter; no body is forecast to come through until latch_time
+this approach speed, or half, or a quarter, or a step between two of them; no body is forecast to come through until latch_time
 after arrival; and the first plan is tier 0. Between those depths nothing is shown. It is a filter
 that turns a socket nobody could leave into a *refusal outside* (`NoWayOut`); what makes the flight
 safe is the certificate of every tick.
