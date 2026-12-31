@@ -1157,8 +1157,12 @@ void leave_in_time(DockSearch& search, const DockMemory& mine) {
         trail.plain_from = out.plain_from + forecast_step * wait;
         return room_out(world, dock, trail, false).sure;
     };
+    // Once it is on its way out for that it goes on, and does not turn round for a way that is only
+    // just open again: to and fro it would be in there until none is.
+    const bool leaving = !leaves && search.memory.has_plan &&
+                         search.memory.candidate_index == candidate::brake;
     bool later = false;
-    for (std::size_t k = 0; k < later_steps.size() && !later; ++k) {
+    for (std::size_t k = 0; k < later_steps.size() && !later && !leaving; ++k) {
         later = clear_after(later_steps[k]);
     }
     if (later == leaves) {
