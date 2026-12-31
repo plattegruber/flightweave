@@ -38,6 +38,9 @@ DockingScene through_jets(DockingScene s, const std::shared_ptr<const Drone>& dr
     s.pilot_factory = [drone, log](const DroneSpec&) {
         return std::make_unique<JetSelectPilot>(drone, log);
     };
+    // The nozzles give the force that is asked for to some millionths: 7.3e-6 m/s^2 too much on one
+    // step of 396 cut-offs is the most that was seen where the limit itself is flown.
+    s.check.acceleration_slack = 2e-5;
     return s;
 }
 

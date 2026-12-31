@@ -26,8 +26,8 @@ page in the same commit. The full list of risks, with the flights behind each, i
    rejected tick.
 7. **Low ids do more of the dodging.** Deterministic, stable, and visibly asymmetric.
 8. **The Unreal example's engine-facing half has never been compiled here.**
-9. **Docking is not safe to rely on yet.** B01 and B02 pass, but a review found four serious faults
-   that are being repaired. They are listed under [Docking](#docking), with what a host can do. Release C, the assembly adapter, does not exist.
+9. **Docking is not safe to rely on yet.** B01 and B02 pass, but a review found four serious faults.
+   They are repaired, and the repairs have not been reviewed yet: see [Docking](#docking). Release C, the assembly adapter, does not exist.
 
 ## What the safety claim is, and what it assumes
 
@@ -378,7 +378,7 @@ Release B, flown on the reference host and, for B01 and one seat of the cassette
 Never on another host and never on hardware. The full list is in
 [design-b.md](design-b.md#15-known-risks).
 
-**Four serious faults, found by a review on 30 December 2026 and being repaired.** Each was
+**Four serious faults, found by a review on 30 December 2026 and repaired on the 31st.** Each was
 reproduced with the reference host and its checker. None shows in B01 or B02:
 
 - **Repaired: a drone that brakes harder than it accelerates left its corridor when orders stopped.**
@@ -418,8 +418,8 @@ What else a host will notice:
   `Socket::approach_speed` (0.46 m at 1.2 m/s). This is as before: it brakes as hard as it may from
   the first order on. How far it can dip at most is stated at `approach_speed` in `docking.h`. It is
   in its funnel and on its way out.
-- **`ReadyToLatch` is judged on the snapshots**, at 95 % of each tolerance, so that the motion between
-  two of them and rounding do not break the hold. With sensor noise larger than the other 5 % the
+- **`ReadyToLatch` is judged on the snapshots**, at 80 % of each tolerance, so that the motion between
+  two of them and rounding do not break the hold. With sensor noise larger than the other 20 % the
   true motion can still leave a tolerance during `hold_time`.
 - **What else the wider crowd showed**, in 9,000 flights. `ReadyToLatch` was wrong on one step in
   each of four, all with noise: the shoe at 0.050, 0.051 and 0.070 m/s where 0.050 is allowed, and

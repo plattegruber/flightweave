@@ -1052,7 +1052,7 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 ## 15. Known risks
 
-**A review of the finished code (30 December 2026) found four serious faults, being repaired.** They are listed in
+**A review of the finished code (30 December 2026) found four serious faults, repaired since.** They are listed in
 [limitations.md](limitations.md#docking): the certified way out counts on the brake of a drone in a
 direction in which it has only its acceleration; a corridor and a drone in transit can lose the
 invariant under a declared thrust lag; a call back in front of a crossing body; an escort near the

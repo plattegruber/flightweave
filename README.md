@@ -34,10 +34,10 @@ both hold their destinations at t = 26.35 s; smallest gap 4.475 m (required 1.00
 
 Release A (free flight and formation) is implemented. Release B (rendezvous, assignment) is
 implemented and passes its two acceptance cases, but it is **not safe to rely on yet**: a review found
-four serious faults that are being repaired ([what they are, and what a host can do](docs/limitations.md#docking)),
-and its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 8: rebuild
+four serious faults, they were repaired on 31 December 2026, and the repairs have not been reviewed yet
+([what was wrong and what remains](docs/limitations.md#docking)). Its headers may still change. Release C (assembly adapter) is not started. `memory_version` is now 9: rebuild
 everything that uses the library; states saved by an earlier build do not load, and `Memory` has grown
-from 261 kB to 372 kB, sockets or not.
+from 261 kB to 384 kB, sockets or not.
 
 **Read the [known limitations](docs/limitations.md) before you build on it.** Everything below was
 measured in a simulator; the acceptance figures are from one scene per case and one seed. It has not flown in a game.
@@ -52,16 +52,16 @@ What works:
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| B01, docking with a turning, moving socket | **Passes**: ready to latch at 31.75 s, at most 2.9 cm and 2.8 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 381 ticks broke no rule |
-| B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.35 s |
-| Tests | 635 of 635 pass with every option on, with g++ 13.3 (Release). 608 with the default options. Two of them hold five docking flights that are **known failures**, listed with what fails in them ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
+| B01, docking with a turning, moving socket | **Passes**: ready to latch at 32.00 s, at most 2.3 cm and 2.2 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 386 ticks broke no rule |
+| B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.55 s; through JetSelect as well |
+| Tests | 691 of 691 pass with every option on, with g++ 13.3 (Release). 661 with the default options. Two of them hold three docking flights that are **known failures**, listed with what fails in them ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **In repair.** Flown by about 80 scenes and by random crowds. In 2 of 9,000 random flights two drones came nearer than the required 1 m (0.39 m and 0.53 m), and three more serious faults were found. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, not reviewed yet.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In the last 1,500 flights of the hardest crowd no clearance or other rule was broken; about 5 % reported a conflict, and in 65 flights a drone did not dock. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
@@ -141,7 +141,7 @@ lines were run here with `-G "Ninja Multi-Config"` on Linux: 411 of 411 passed, 
 before the 38 tests that came with the route round taken berths, the stand-off and the faster `step()`; not run
 again since.
 
-608 tests with the default options, eight of them the acceptance flights (`ctest -L acceptance`;
+661 tests with the default options, eight of them the acceptance flights (`ctest -L acceptance`;
 `-LE acceptance` leaves them out) and eight of them flights of the benchmark scenes at 120
 to 256 agents, under a minute each (`-LE slow` leaves those out). CMake 3.21 or newer. The tests
 use Catch2: an installed copy,
@@ -155,7 +155,7 @@ takes the same archive from disk). `-DFLIGHTWEAVE_BUILD_TESTS=OFF` builds withou
 | `-DFLIGHTWEAVE_MAX_AGENTS=256`, `-DFLIGHTWEAVE_MAX_GROUPS=32` | Capacity of `Memory`, fixed at compile time |
 
 The engine-free tests of the Unreal boundary (`unreal:` in the `ctest` list) are on by default
-and are part of the 608; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
+and are part of the 661; `-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out. The option
 does nothing with `-DFLIGHTWEAVE_BUILD_TESTS=OFF`.
 
 ## Fly the 30-drone scene
