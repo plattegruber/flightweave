@@ -892,12 +892,15 @@ void note_failure(const World& world, Running& run, const ActiveBody& body,
 
 // Checks I and F. `best`, if given, is an evaluation this one has to beat: the function
 // returns false as soon as it cannot (the evaluation is then incomplete and must be dropped;
-// only `failed`, the check it was turned down by, is still read of it).
-bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
-                     const Candidate& candidate, const Motion& motion,
-                     std::span<const ActiveBody> bodies, bool covered, bool shortcut,
-                     const Evaluation* best, Running& run, std::uint32_t& pair_checks,
-                     Limiters* limiters) {
+// only `failed`, the check it was turned down by, is still read of it). `docks`: there are pairs
+// with a dock (ActiveBody::has_dock). This is the innermost loop of a step, so a host without
+// sockets gets one that does not ask.
+template <bool docks>
+bool sweep_contingency(const World& world, [[maybe_unused]] std::uint32_t agent,
+                       const Shape& mine, const Candidate& candidate, const Motion& motion,
+                       std::span<const ActiveBody> bodies, bool covered, bool shortcut,
+                       const Evaluation* best, Running& run, std::uint32_t& pair_checks,
+                       Limiters* limiters) {
     const Path& contingency = motion.path;
     const double tolerance = world.config->safety.sweep_tolerance;
     const double certify = candidate.index == candidate::keep
@@ -913,8 +916,10 @@ bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
         }
         const Path& other = contingency_of(world, body.body, storage);
         const double end = contingency_end(body, contingency, other);
-        const double asked = body.required_gap + certify +
-                             asked_for_delay(world, agent, candidate, body, contingency);
+        double asked = body.required_gap + certify;
+        if constexpr (docks) {
+            asked += asked_for_delay(world, agent, candidate, body, contingency);
+        }
         if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
                             asked)) {
             continue;
@@ -950,8 +955,10 @@ bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
         }
         const Path& other = contingency_of(world, body.body, storage);
         const double end = contingency_end(body, contingency, other);
-        const double asked = body.stop_gap +
-                             asked_for_delay(world, agent, candidate, body, contingency);
+        double asked = body.stop_gap;
+        if constexpr (docks) {
+            asked += asked_for_delay(world, agent, candidate, body, contingency);
+        }
         if (surely_clear_of(world, motion, body.body, other, world.contingency_bounds, end,
                             asked)) {
             continue;
@@ -973,6 +980,18 @@ bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
         }
     }
     return true;
+}
+
+bool run_contingency(const World& world, std::uint32_t agent, const Shape& mine,
+                     const Candidate& candidate, const Motion& motion,
+                     std::span<const ActiveBody> bodies, bool covered, bool shortcut,
+                     const Evaluation* best, Running& run, std::uint32_t& pair_checks,
+                     Limiters* limiters) {
+    return world.docks.empty()
+                   ? sweep_contingency<false>(world, agent, mine, candidate, motion, bodies,
+                                              covered, shortcut, best, run, pair_checks, limiters)
+                   : sweep_contingency<true>(world, agent, mine, candidate, motion, bodies,
+                                             covered, shortcut, best, run, pair_checks, limiters);
 }
 
 // The stop that is the closer call. Check F prefers a manoeuvre whose brake-out stays clear
