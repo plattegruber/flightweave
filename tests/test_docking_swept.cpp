@@ -131,7 +131,7 @@ DockingScene scene_of(const Tumbling& t) {
     }
     d.agent.ability.response_time = t.lag;
     d.agent.ability.command_latency = t.latency * 0.05;
-    s.drones = {d};
+    s.drones.push_back(d);
     s.pilot.thrust_lag = t.lag;
     s.latency = t.latency;
     s.latch_after = never;
