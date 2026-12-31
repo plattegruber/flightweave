@@ -1118,7 +1118,8 @@ void leave_in_time(DockSearch& search, const DockMemory& mine) {
     Trail trail;
     trail.count = max_forecast_steps + 1;
     follow_axis(world, dock, leaves || called ? 0 : dock.approach_speed, trail);
-    if (!(room_along(world, dock, trail, false) < 0)) {
+    const double staying = room_along(world, dock, trail, false);
+    if (!(staying < 0)) {
         return;
     }
     if (leaves) {
@@ -1135,7 +1136,16 @@ void leave_in_time(DockSearch& search, const DockMemory& mine) {
     Trail out;
     out.count = max_forecast_steps + 1;
     follow_path(now.path, out);
-    const bool in_time = room_out(world, dock, out, false).sure;
+    // Once it is on its way out for that it goes on. It does not turn round for a later way that is
+    // only just open again, nor, unless it was called back and may turn round anyway, because this
+    // one has become a little worse than it had to be to set out, as long as it is better than to be
+    // there when he comes. To and fro it would be in there until none is open.
+    const std::uint8_t last = search.memory.candidate_index;
+    const bool leaving = !leaves && search.memory.has_plan &&
+                         (last == candidate::brake ||
+                          (last == candidate::keep && dock.shoe.closing < 0));
+    const RoomOut room = room_out(world, dock, out, false);
+    const bool in_time = room.sure || (leaving && !called && room.room > staying);
     if (!leaves && !in_time) {
         return;
     }
@@ -1157,10 +1167,6 @@ void leave_in_time(DockSearch& search, const DockMemory& mine) {
         trail.plain_from = out.plain_from + forecast_step * wait;
         return room_out(world, dock, trail, false).sure;
     };
-    // Once it is on its way out for that it goes on, and does not turn round for a way that is only
-    // just open again: to and fro it would be in there until none is.
-    const bool leaving = !leaves && search.memory.has_plan &&
-                         search.memory.candidate_index == candidate::brake;
     bool later = false;
     for (std::size_t k = 0; k < later_steps.size() && !later && !leaving; ++k) {
         later = clear_after(later_steps[k]);

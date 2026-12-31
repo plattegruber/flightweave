@@ -164,6 +164,14 @@ const std::vector<Tumbling>& tumblings() {
              {-18.5, -16.59, 1.8}, 1.2, 4.76,
              4.75, {-52.34, -17.18, 48.4}, {0.766, 0.7, -1.116},
              never, never, 0, 2},
+            // Half way out, with the ball behind it, the way was worth 1 cm less than to set out.
+            {"never called back, turned round half way out, 1.89 m deep",
+             7.74, {1.88, 0.94, 0.16}, {-0.0235, 0.0642, -0.0172},
+             {1, 0.001, -0.008, -0.017},
+             {0.644, -0.765, 0.004}, {0.667, -0.661, -0.255, 0.23}, 0.5, {-0.742, 0.574, -0.347},
+             {15.65, -27.34, -3.46}, 2.36, 6.1,
+             3.07, {-1.95, -27.68, 44.05}, {1.983, 1.143, -0.382},
+             never, never, 0, 2},
             {"called back for two and a half seconds, 3.49 m deep",
              8.79, {-0.19, 0.23, 0.75}, {-0.1054, 0.0106, -0.0353},
              {0.347, 0.056, -0.559, -0.751},
@@ -195,4 +203,14 @@ TEST_CASE("docking swept: so it does at an owner that is turned any way", "[dock
     for (const Tumbling& t : tumblings()) {
         flies_clear(scene_of(t));
     }
+}
+
+// Outside the corridor it can go round a body nobody guides, and that counts for a way out. It does
+// not count for the guided agents on it: in this crowd two came to 0.58 m of each other by that.
+TEST_CASE("docking swept: a way out is judged by all the guided agents on it",
+          "[docking][safety]") {
+    const DockingResult r = fly_docking(scene_crowd(720357));
+    INFO(format_docking(r));
+    CHECK(r.check.clean());
+    CHECK(r.check.min_agent_gap >= 1.5);
 }

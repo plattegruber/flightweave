@@ -186,8 +186,9 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   socket within max_forecast_steps: he may close the way out long before he is there. The way out
 //   is looked at once as it is now, and as it is after waiting 1 to 60 s more, turned with the
 //   owner. If it leaves now, on a way that is not clear for certain, and a later one is, it stays;
-//   if it would stay, no later one is and the one now is, it leaves, and goes on leaving while the
-//   one now is, whatever a later one would be. Both only on a certified plan below tier 3.
+//   if it would stay, no later one is and the one now is, it leaves, and goes on leaving, whatever
+//   a later one would be, while the one now is, or, if it was not called back, while it is worth
+//   more than to be there when he comes. Both only on a certified plan below tier 3.
 //   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
 //   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
 //   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on
