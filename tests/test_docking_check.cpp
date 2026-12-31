@@ -409,6 +409,48 @@ TEST_CASE("docking check: called back just outside the full gap, it may turn and
     CHECK(rails.judge(edge + 4).broken(DockingRule::Funnel) > 0);
 }
 
+TEST_CASE("docking check: called back, it may wait in its corridor for what comes by",
+          "[docking][check]") {
+    // Called back 0.1 s before the full gap, it goes on in at 0.5 m/s all the same.
+    Rails rails;
+    rails.ways[0].depth = go_in(0.5);
+    rails.ways[0].committed = false;
+    const DockingReport strange = rails.judge(12);
+    REQUIRE(!strange.first.empty());
+    const double back = strange.first.front().time - 0.1;
+    rails.ways[0].committed = true;
+    VesselSpec ball = docking_ball(3, {});
+    ball.id = 20;
+    rails.scene.vessels.push_back(ball);
+    // The ball goes by at 4 m/s, `aside` m from the centre of the owner, and is nearest at `when`.
+    const auto goes_by = [&](double aside, double when, double speed = 4) {
+        rails.spoil = [&rails, back, aside, when, speed](DockingFrame& f) {
+            if (f.time > back) f.agents[0].committed = no_id;
+            const BodyState o = rails.owner(f.time);
+            f.vessels[1].body.position = o.position + Vec3{0, speed * (f.time - when), aside};
+            f.vessels[1].body.velocity = o.velocity + Vec3{0, speed, 0};
+        };
+    };
+    goes_by(20, 18);
+    clean(rails.judge(18));
+    // Nobody comes near, or not for a long while, or it only stands there: it has to turn.
+    goes_by(60, 18);
+    only(rails.judge(18), DockingRule::OwnerGap);
+    goes_by(20, 200);
+    only(rails.judge(18), DockingRule::OwnerGap);
+    goes_by(20, 18, 0);
+    only(rails.judge(18), DockingRule::OwnerGap);
+    // It has gone by, and the agent goes on in.
+    goes_by(20, 2);
+    rails.ways[0].depth = [](double t) { return 6.0 - 0.25 * t; };
+    only(rails.judge(21), DockingRule::OwnerGap);
+    // Shelter is in its own corridor and nowhere else.
+    goes_by(20, 18);
+    rails.ways[0].depth = go_in(0.5);
+    rails.ways[0].side = [](double t) { return Vec3{0, 0.3 * t, 0}; };
+    CHECK(rails.judge(18).broken(DockingRule::Funnel) > 0);
+}
+
 TEST_CASE("docking check: a socket that is taken away leaves the way out legal", "[docking][check]") {
     Rails rails;
     rails.ways[0].depth = in_and_out();

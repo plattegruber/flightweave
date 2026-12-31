@@ -54,7 +54,7 @@ What works:
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
 | B01, docking with a turning, moving socket | **Passes**: ready to latch at 31.95 s, at most 2.4 cm and 2.3 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 385 ticks broke no rule |
 | B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.50 s; through JetSelect as well |
-| Tests | 700 of 700 pass with every option on, with g++ 13.3 (Release). 670 with the default options. Two of them hold two docking flights that are **known failures**, listed with what fails in them ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
+| Tests | 700 of 700 pass with every option on, with g++ 13.3 (Release). 670 with the default options. One of them holds a docking flight that is a **known failure** (conflicts reported in a crowd, no rule broken), listed with what fails in it ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
 What works in tests only, and has not been through an acceptance flight:
