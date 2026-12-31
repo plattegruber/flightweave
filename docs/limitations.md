@@ -420,7 +420,8 @@ What else a host will notice:
   one gets the turn. Give it a goal elsewhere. In 2,000 random flights with bystanders 9 of 4,670
   drones waited like that at the end. One more went in and out again without end, because an agent
   without a goal stood where its way out ends, and did not name it.
-- **`NoWayOut` can be for good.** 18 of the same 4,670 drones were never let in, with nobody near.
+- **`NoWayOut` can be for good.** 18 of the same 4,670 drones were never let in, and the same number
+  without any bystander.
 
 ## Left for release C
 

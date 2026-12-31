@@ -698,6 +698,10 @@ tick at its fastest, mean over the ticks of a flight:
 | sparse, 84 | 0.6285 ms | 0.6197 ms | −1.4 % |
 | crowded, 84 | 1.3339 ms | 1.3321 ms | −0.1 % |
 
+With the room of a docking (section 3) the same benchmark is 0.5 % slower to 1.6 % faster than the
+commit before it, on a machine with other work, which is within its scatter; with sockets a tick
+takes 0.5 µs more in B01 and 2.5 µs more in B02, on average.
+
 With sockets **(C)**, median of whole `step()` calls, fastest of 5 flights: B01 11.5 µs with the
 drone in the corridor and 3.3 µs outside; B02 21 µs with nobody in a corridor and 55 µs with three; four
 drones in four corridors 109 µs. The slowest ticks took 0.14 ms in B01 and 0.6 ms in B02.
@@ -1008,12 +1012,16 @@ them, and a listed scene that fails in another way, or not any more, turns the s
     tracking tolerance (0.25 m) has to cover the difference, as in release A.
 12. **An escort beside an owner in use** is kept off its slot for as long as anybody is docked where
     the larger sphere reaches it, and for as long as somebody goes in or out where its slot is in
-    the way. **Who has no goal is never moved.** In 2,000 random flights with bystanders, 28 of 4,670
-    drones were not latched after 1,500 s (before: 404): 18 `NoWayOut` with nobody near, as without
-    bystanders; 9 with somebody without a goal in their way, whom they name; and one that backs out
-    again and again, because its way out from near the seat ends too near to such an agent, 59 m
-    from the vessel. That one names nobody. With all disturbances on together 63 of 2,311 (before:
-    184), and 56 flights with conflicts (before: 137) **(C)**.
+    the way. **Who has no goal is never moved.** In 2,000 random flights with bystanders, 28 of
+    4,670 drones were not latched after 1,500 s (before: 404): 18 `NoWayOut`, as many as in the same
+    flights without bystanders; 9 with somebody without a goal in their way, whom they name; and one
+    that backs out again and again, because its way out from near the seat ends too near to such an
+    agent, 59 m from the vessel. That one names nobody. In one flight (81 ticks) a drone that has to
+    back out of the corridor of a turning vessel meets one that stands there without a goal: least
+    gap 1.19 m, as before. With noise, push, thrust lag, crossing bodies and call backs together,
+    3,000 flights: 189 of 6,994 drones not latched (before: 579), 180 flights with conflicts
+    (before: 440). The checker's gap was broken in 6 of them (before: 6). Four are the same flights
+    as before; the two others are drones called back in front of a crossing body **(C)**.
 13. **Lost orders.** With three lost in a row, again and again, nobody docks: each time the pilot
     has begun to leave. With one lost in seven, latency 2 or 4 and w = 0.2 it does not dock either.
     Safe, and without end if the losses are. **(C)**, ticks lost at random, 120 s: of those let in
