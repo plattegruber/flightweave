@@ -402,13 +402,14 @@ reference host and its checker. They were repaired the same day, and a third rev
   are gone, but the six and five others were clean with the old code. The drone sets out because it
   could not leave later, and half way out no way is clear. In two sets of the same size that were
   looked at during the repair 8 flights still come too near, the worst with an overlap of 1.28 m. Of
-  the 16, eight are of a drone that is called back just outside the clearance of its owner while a
-  body comes, and **goes on into its corridor and waits there** until the body has passed. That is
-  allowed since (`docking.h`, `approach_speed`): it keeps clear of the body. Four are up to 0.02 m/s over the top
-  speed, and four are out of the funnel, three of them in the first half second, where the flight
-  begins. A certified way out says that the drone can always leave, not that the space outside is
-  free. **Keep traffic away from corridors and seats in use, and latch or clear them early:** a
-  drone that is latched at once stands in there for seconds, not for a minute.
+  the 16 others, seven are of a drone that is called back while a body comes, and **goes on into its
+  corridor and waits there** until the body has passed. That is allowed since (`docking.h`,
+  `approach_speed`), and the checker as it is now counts 9. Two of these come 0.5 mm too near to
+  their owner, four are up to 0.02 m/s over the top speed, and three are out of the funnel in the
+  first half second, where the flight begins. A certified way out says that the drone can always
+  leave, not that the space outside is free. **Keep traffic away from corridors and seats in use,
+  and latch or clear them early:** a drone that is latched at once stands in there for seconds, not
+  for a minute.
 - **The warning of it is short, and mostly a false alarm.** All flights that ended too near reported
   `UnavoidableConflict` before. But about 4 of 100 flights with a body aimed at the corridor report
   it, and only 1 in 200 of those come too near. `time_to_violation` does not tell them apart: it ran

@@ -49,7 +49,7 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example and benchmark), no compiler warning in
-any of the three builds. With the default options it is 662 tests, eight of them acceptance
+any of the three builds. With the default options it is 672 tests, eight of them acceptance
 flights, fifteen flights of the crowded benchmark scenes (`-L crowded`; seven of them labelled
 `slow`), four that hold the results of 35 flights by hash (`-L state_hashes`, one of them `slow`)
 and 28 the
@@ -58,20 +58,20 @@ engine-free tests of the Unreal boundary, which are on by default
 JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
-g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
-clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
+g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 702   (acceptance: 10 tests)
+clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 702   (acceptance: 10 tests)
 g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
-                         100% tests passed, 0 tests failed out of 662   (acceptance: 8 tests)
+                         100% tests passed, 0 tests failed out of 672   (acceptance: 8 tests)
 ```
 
-**Three docking flights in the suite are known failures** and are expected to fail there, each in one
-stated way: 3c with the body 19 and 27 m out, and seed 138 of the crowd. None is an acceptance
-case, and in none is a rule of the checker broken. What they fail is in
+**One docking flight in the suite is a known failure** and is expected to fail there in one stated
+way: seed 138 of the crowd, 6 ticks of `UnavoidableConflict`. It is no acceptance case, and no rule
+of the checker is broken in it. More of it is in
 [design-b.md](design-b.md#15-known-risks).
 
 The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
-here) and the default options; it takes 21 minutes to test with `-j4` and reports nothing.
+here) and the default options; it took 16 and 26 minutes to test with `-j4`, on a machine shared with other work, and reports nothing.
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
 `cmake --build build --config Release` and test with `ctest --test-dir build -C Release`

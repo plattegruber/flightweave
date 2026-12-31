@@ -8,7 +8,7 @@ everything there holds unless this page says otherwise.
 answers, B01 and B02 pass on the reference host ([acceptance.md](acceptance.md#b01-rotating-socket)).
 Where the code turned out to need another rule than the first version of this page had, the page has
 the rule of the code, and [section 14](#14-what-the-reviews-found) says what changed. What does not
-work is in [section 15](#15-known-risks), first of all the scenes listed there as known failures.
+work is in [section 15](#15-known-risks), first of all the flight listed there as a known failure.
 
 **Where the numbers come from.** The core of sections 4 to 7 was written once as a throw-away
 prototype inside a copy of `step()`, and flown against a 60 Hz point mass with a limited attitude
@@ -966,7 +966,7 @@ In all of them: 0 conflict ticks (but 3c and 3d, section 4.2), 0 steps outside t
 | 2c | An agent pushed on and off its station for longer than turn_time while another waits | the turn ends turn_time after the last progress | pushed 10 times from 11.5 s on; 2 enters at 42.4 s | 2 enters at 42.35 s |
 | 3a | 15 m sphere, X on the rim taken, Y deep at (0, 0, −5.65) with axis −z, a waiter for X that comes from below | the one for Y gets ready | 90.7 s, waiter at 53.8 m | 90.35 s, waiter at 53.8 m |
 | 3b | An agent inside that comes no nearer for turn_time: approach speed 0.2 m/s and a body that stops 30 m out | `Stalled`, backs out, the next one gets the turn | from 68.0 s; 2 enters at 84.5 s | out at 74.0 s; 2 enters at 85.3 s |
-| 3c | A body of 1 m that appears after entry, crosses at 1.5 m/s and stops 19, 21, 22, 24, 27, 30 m out on the axis; approach speed 0.1 and 0.5 m/s | never nearer than 1 m to it; at 0.5 m/s it goes in and gets ready, at 0.1 m/s it gives the corridor up | ready at 37 to 38 s; 2 enters at 24.4 s | **not at 19 m**: backs out instead (section 15), 2 is ready at 64.95 s. At 21, 22, 24, 27 and 30 m ready at 37 to 38 s; at 0.1 m/s as asked |
+| 3c | A body of 1 m that appears after entry, crosses at 1.5 m/s and stops 19, 21, 22, 24, 27, 30 m out on the axis; approach speed 0.1 and 0.5 m/s | never nearer than 1 m to it; at 0.5 m/s it goes in and gets ready, at 0.1 m/s it gives the corridor up | ready at 37 to 38 s; 2 enters at 24.4 s | at 19 m it backs out instead and 2 is ready at 64.95 s, which will do as well (section 15). At 21, 22, 24, 27 and 30 m ready at 37 to 38 s; at 0.1 m/s as asked |
 | 3d | The same at 24 m, with `Withdraw` when it is in front of the socket; then the body goes away | stays in the corridor; leaves when the way is free | the same | the same, out at 98.1 s |
 | 4a | An escort on a slot at 14.8, 16, 18 and 24 m; at 20 s a drone 100 m away is committed | no jump at the commitment; the escort is led out, `MakingRoom`; docked | escort to 21.5 m | to 21.5 m; ready at 56.75 s |
 | 4b | An agent without a goal at 16 m that stays; then leaves at 90 s | `OwnerCrowded` naming it, no entry; entry after it has left | enters at 115.3 s | enters at 92.95 s |
@@ -1169,18 +1169,22 @@ that still break a rule. Where the figures below say less, that list is right.
 **Two sceptics attacked the repaired code** on the same day and found more, repaired since then as far
 as [limitations.md](limitations.md#docking) says: end of section 14.
 
-**Known failures.** Two flights of section 12 do not do what is asked of them. They are flown in the suite with their demands unchanged;
-`known_failures` in `tests/test_docking_flight.cpp` lists them, and a listed scene that fails in
-another way, or not any more, turns the suite red. No rule of the checker is broken in any of them.
+**Known failure.** One flight of section 12 does not do what is asked of it. It is flown in the suite
+with its demands unchanged (`known_crowd_conflict` in `tests/test_docking_flight.cpp`), and turns the
+suite red if it fails in another way, or not any more. No rule of the checker is broken in it.
 
-- **3c, a body stops 19 m out, approach speed 0.5 m/s: the drone does not get ready in 200 s.**
-  It backs out while the way is clear, and the drone waiting for the other socket goes in. It
-  comes to 5.58 m of the body, with 27 ticks of `UnavoidableConflict`.
-  The scene asks for the prototype's behaviour, to go on in. With the body 21 to 30 m out it
-  does, and is ready; it then reports 102 ticks of conflict, because the way out is blocked,
-  and that is the truth. Which of the two is wanted at 19 m is for the product owner. (At 27 m it
-  backed out as well until it was asked what comes of leaving.)
 - **The crowd, seed 138 of 200: 6 ticks of `UnavoidableConflict`** (risk 1).
+
+**Decided by the product owner on 31 December 2026.**
+
+- *3c, a body stops 19 m out, approach speed 0.5 m/s.* The drone backs out while the way is clear,
+  and the one waiting for the other socket goes in and is ready at 64.95 s; the first comes to 5.58 m of
+  the body, with 27 ticks of `UnavoidableConflict`. The scene asked for the prototype's behaviour,
+  to go on in, and was a known failure. Nearer than 20 m either will do now. With the body 21 to 30
+  m out it goes on in and is ready, with 102 ticks of conflict, because the way out is blocked, and
+  that is the truth.
+- *Called back while a body comes by,* a drone may go on into its corridor and wait there until the
+  body has passed. The checker had counted that as a fault.
 
 **The trials of section 12 pass, all of them.** Against the code of commit 5cb7dea fifteen tests of
 `tests/test_docking_trials.cpp` and one of the JetSelect example ("a drone that brakes harder than it
@@ -1201,7 +1205,9 @@ accelerates") failed, because of the four faults.
    keeps the right to its corridor until it is out. The checker holds it to that: it may come no nearer
    than half a second at its closing speed and the brake after that take it, never faster than the
    approach speed, and funnel, tilt, hulls and the one-in-a-corridor rule hold as for everybody. One that goes on in
-   is still caught (`tests/test_docking_check.cpp`). This is the only rule relaxed. The library states
+   is still caught (`tests/test_docking_check.cpp`). Later on the same day it was
+   allowed to wait in its corridor while a body comes by (above). No other rule is relaxed. The
+   library states
    a tighter bound beside `Socket::approach_speed`; it was kept in all 36 such flights of 14,200,
    0.157 of 0.169 m at the most. 7 of the 2,814 drones in these 1,200 flights were not
    latched at the end.
