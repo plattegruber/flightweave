@@ -3,6 +3,7 @@
 //
 //   flightweave_school [scenario.json] [options]
 //   flightweave_school [scenario.json] --case a02|a03|a04|a05|b01|b02 [--out <dir>]
+//   flightweave_school --crowd-docking <first seed> <count>
 //
 // It prints a summary per run and exits 0 only if every acceptance assertion of every run
 // it made holds (1: an assertion failed; 2: bad usage or unreadable scenario).
@@ -23,6 +24,7 @@
 #include "flightweave_host/clearance.h"
 #include "flightweave_host/coordinator.h"
 #include "flightweave_host/docking_scenes.h"
+#include "flightweave_host/docking_trials.h"
 #include "flightweave_host/intercept.h"
 #include "flightweave_host/scenario.h"
 #include "flightweave_host/simulator.h"
@@ -61,6 +63,9 @@ struct Options {
     bool shuffle = false;
     std::string acceptance_case;
     std::string case_output;
+    bool crowd_docking = false;
+    std::uint64_t crowd_first = 0;
+    std::uint64_t crowd_count = 0;
 };
 
 void usage() {
@@ -72,6 +77,9 @@ void usage() {
         "                       a02 (weaker member), a03 (encounters), a04 (membership and moving\n"
         "                       home), a05 (replay and bad inputs); a02 and a05 fly the scenario\n"
         "                       b01 (rotating socket), b02 (assignment and contention)\n"
+        "  --crowd-docking <first seed> <count>\n"
+        "                       random docking flights, a seed each: a line for every bad one, a\n"
+        "                       summary, and exit code 1 if a rule of the checker was broken\n"
         "  --out <dir>          with --case a02 to a05: write the traces of its main runs into <dir>\n"
         "  --builtin <name>     an A03 scene instead of a file: head-on, ballistic, vertical,\n"
         "                       vertical-ballistic, unavoidable\n"
@@ -108,6 +116,14 @@ bool parse_id(const std::string& text, Id& out) {
     const unsigned long long value = std::strtoull(text.c_str(), &end, 10);
     out = static_cast<Id>(value);
     return end != text.c_str() && *end == '\0';
+}
+
+bool parse_number(const std::string& text, std::uint64_t& out) {
+    // strtoull takes a minus sign and wraps round.
+    if (text.empty() || text[0] < '0' || text[0] > '9') return false;
+    char* end = nullptr;
+    out = std::strtoull(text.c_str(), &end, 10);
+    return *end == '\0';
 }
 
 bool parse_arguments(int argc, char** argv, Options& o, std::string& error) {
@@ -165,6 +181,19 @@ bool parse_arguments(int argc, char** argv, Options& o, std::string& error) {
             o.has_deadline = true;
         } else if (arg == "--case") {
             if (!value(o.acceptance_case)) return false;
+        } else if (arg == "--crowd-docking") {
+            o.crowd_docking = true;
+            for (std::uint64_t* number : {&o.crowd_first, &o.crowd_count}) {
+                if (!value(text)) return false;
+                if (!parse_number(text, *number)) {
+                    error = "--crowd-docking takes the first seed and how many";
+                    return false;
+                }
+            }
+            if (o.crowd_count == 0) {
+                error = "--crowd-docking: a count of 0 shows nothing";
+                return false;
+            }
         } else if (arg == "--out") {
             if (!value(o.case_output)) return false;
         } else if (arg == "--trace") {
@@ -445,6 +474,18 @@ std::string intercept_json(const InterceptAnalysis& a) {
     return buffer;
 }
 
+int fly_crowd(std::uint64_t first, std::uint64_t count) {
+    CrowdTally tally;
+    for (std::uint64_t k = 0; k < count; ++k) {
+        const CrowdFlight flight = fly_wide_crowd(first + k);
+        if (flight.bad()) std::cout << flight.line() << std::endl;  // long runs are watched
+        tally.add(flight);
+    }
+    std::cout << tally.summary() << "overall         " << (tally.broken == 0 ? "PASS" : "FAIL")
+              << "\n";
+    return tally.broken == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -487,6 +528,8 @@ int main(int argc, char** argv) {
         std::cout << "overall         " << (report.passed() ? "PASS" : "FAIL") << "\n";
         return report.passed() ? 0 : 1;
     }
+
+    if (o.crowd_docking) return fly_crowd(o.crowd_first, o.crowd_count);
 
     Scenario scenario;
     if (!o.builtin.empty()) {
