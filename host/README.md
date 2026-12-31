@@ -115,13 +115,8 @@ coordinator: one drone, one socket, no neighbours.
 - A latched body has the motion of its seat. When it is let go it keeps `v + w x r` of the seat
   and its turn rate; the checker measures that.
 
-All scenes pass but these, which are listed in `tests/test_docking_flight.cpp` as known failures.
-Their demands are unchanged; one that fails in another way, or no longer, is an error:
-
-| Scene | What fails |
-|---|---|
-| 3c, a body stops 19, 21, 22 or 27 m out, 0.5 m/s | the drone does not get ready: it leaves while it has a certified way out |
-| crowd, seed 138 of 0 to 199, with noise | `UnavoidableConflict` on 6 ticks; no rule of the checker broken |
+All scenes pass but one, which `tests/test_docking_flight.cpp` lists as a known failure: crowd seed 138,
+with noise, reports `UnavoidableConflict` on 6 ticks; no rule of the checker is broken.
 
 The trials of `docking_trials.h` are not on that list. Those that show a fault of the library fail,
 until it is repaired: `docs/design-b.md`, sections 12 and 15.

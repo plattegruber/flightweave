@@ -380,7 +380,18 @@ Never on another host and never on hardware. The full list is in
 [design-b.md](design-b.md#15-known-risks).
 
 **A second review, on 31 December 2026, found more serious faults.** Each was reproduced with the
-reference host and its checker. They were repaired the same day, and a third review is still to come:
+reference host and its checker. They were repaired the same day. A third review was stopped early, on
+purpose; what it had found by then is the first entry:
+
+- **Open: a formation member whose slot is right in front of a socket can keep a drone out for ever,
+  if the vessel has a second socket.** The member makes room, returns to its slot, the drone backs
+  out, and so on: 22 entries in 30 minutes, no conflict and no rule broken. In a search aimed at such
+  slots (within 5 degrees of the axis) 43 of 551 drones never docked with two sockets, and none of 551
+  with one; with random slots 3 of 933 and none of 943. Not repaired, and the cause is not known.
+  **Keep formation slots away from the front of sockets in use,** or take the member out of its group
+  while somebody docks.
+
+What the second review found:
 
 - **A drone in its corridor or at its seat could be hit by a body that crosses,** on a constant
   course that the snapshot gives truthfully, with an exact pilot and no order lost, whether it was
