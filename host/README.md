@@ -21,6 +21,7 @@ headers. Target `flightweave_host`, namespace `fwhost`, headers in `include/flig
 | `docking.h` | Release B: `DockingSim`, turning vessels, latches, the host's programme, `cut_off_everywhere`, and `StandinDocking`, a stand-in for the coordinator that avoids nobody |
 | `docking_check.h` | `DockingChecker`: judges the realised motion of a docking flight, sharing no code with the core |
 | `docking_scenes.h` | B01, B02, the scenes that break weak designs (`docs/design-b.md`, section 12) and a random crowd |
+| `docking_trials.h` | Families of docking flights: unequal engines, thrust lag, crossing bodies, escorts, bystanders, crews, and a wide random crowd that mixes all of it |
 
 ## Commands
 
@@ -38,6 +39,7 @@ generator: `cmake -S . -B build`, `cmake --build build --config Release`,
     build/examples/flightweave_school --case a03 --out out/a03     # A03: head-on, ballistic, both permutations, unavoidable
     build/examples/flightweave_school --case a04 --out out/a04     # A04: membership and moving home
     build/examples/flightweave_school --case a05                   # A05: replay, shuffle, render rates, origin shift, bad inputs
+    build/examples/flightweave_school --crowd-docking 0 1000       # random docking flights, seeds 0 to 999: the bad ones and a summary
     build/examples/flightweave_school --case b01                   # B01: a turning socket, latch, release, orders cut at every tick
     build/examples/flightweave_school --case b02                   # B02: six drones for four seats, one of them shut for a while
     build/examples/flightweave_school --weak 107:0.5 --deadline 150 --per-agent   # one A02 run on its own
@@ -120,6 +122,9 @@ Their demands are unchanged; one that fails in another way, or no longer, is an 
 |---|---|
 | 3c, a body stops 19, 21, 22 or 27 m out, 0.5 m/s | the drone does not get ready: it leaves while it has a certified way out |
 | crowd, seed 138 of 0 to 199, with noise | `UnavoidableConflict` on 6 ticks; no rule of the checker broken |
+
+The trials of `docking_trials.h` are not on that list. Those that show a fault of the library fail,
+until it is repaired: `docs/design-b.md`, sections 12 and 15.
 
 Two expectations differ from the table of the design. In 3b to 3d the drone shut in by the body
 may report a conflict that names that body (section 4.2 and risk 14 say so, the table says

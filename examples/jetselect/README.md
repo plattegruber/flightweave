@@ -137,10 +137,10 @@ The same pilot flies the attitude and the Approach orders of release B:
   its own.
 - After a latch `wake()` starts the pilot afresh from the state the body then has.
 
-`tests/test_jetselect_docking.cpp` flies the way into the turning ball of scene B01 and into a
-seat of the cassette, latch, release and way out, through the nozzles, judged by the host's
-independent checker (`host/docking_check.h`) at the limits it has for the reference host. With the
-library as coordinator (GCC 13.3, Release):
+`tests/test_jetselect_docking.cpp` flies the way into the turning ball of scene B01, all six drones
+of B02 and the way into a seat of the cassette, latch, release and way out, through the nozzles,
+judged by the host's independent checker (`host/docking_check.h`) at the limits it has for the
+reference host. With the library as coordinator (GCC 13.3, Release):
 
 | | B01 | Seat of the cassette, turning at 0.02 rad/s |
 |---|---|---|
@@ -150,6 +150,19 @@ library as coordinator (GCC 13.3, Release):
 | Largest closing speed, acceleration | 0.500 m/s, 1.8000 m/s² | 0.500 m/s, 1.8000 m/s² |
 | Largest turn rate, turn acceleration (limits 0.3, 0.5) | 0.2984 rad/s, 0.4500 rad/s² | 0.0232 rad/s, 0.3458 rad/s² |
 | Orders cut off at every coordination tick from entry to latch, 15 s each | 381, none broke a rule; hulls at least 0.143 m apart | not flown |
+
+B02 passes with all its demands, at the same times as on the reference host to 0.1 s: 0 violations,
+0 conflicts, latched at 47.05, 52.60, 84.70 and 87.35 s, no nozzle at its cap.
+
+Drones that brake unequally, in B01, orders cut off at every third tick from entry to latch:
+
+| | Cut-offs that broke a rule | Ready |
+|---|---|---|
+| 1 m/s² on every side of the body, 3 on the one it backs out with; the same with the one it goes in with (nozzles scaled to 1.5 times that) | 0 of 130, 0 of 130 | 36.55 s |
+| 1 m/s² in every direction, 6 against its motion | **67 of 131**: it leaves the funnel, by up to 13.6 m | 31.35 s |
+
+The last one is a fault of the library, not of the pilot: the way out counts on the brake
+([limitations.md](../../docs/limitations.md#docking)). Its test fails until that is repaired.
 
 With the host's stand-in, which avoids nobody, as coordinator; it shows the pilot alone:
 
@@ -164,6 +177,6 @@ With the host's stand-in, which avoids nobody, as coordinator; it shows the pilo
 
 ## Not here
 
-B02 and the other docking scenes, A02 to A05 through JetSelect, a Hold on a
+The other docking scenes, A02 to A05 through JetSelect, a Hold on a
 moving or rotating frame, thrust lag, noise,
 command latency, and `jetselect::estimate_stop` as stopping-distance feedback.
