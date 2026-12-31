@@ -387,8 +387,9 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   were hardly any, with equal values none. **Until it is repaired, declare `max_braking` no larger than
   `max_acceleration` for a drone that docks.**
 - **Two flying drones can come nearer than the required gap**, one of them in a corridor. In 2 of
-  9,000 random flights the gap was 0.39 m and 0.53 m where 1 m is required. Both had a declared thrust
-  lag of 0.1 s, and without the lag neither did it.
+  9,000 random flights the gap was 0.39 m and 0.53 m where 1 m is required, both with a declared thrust
+  lag of 0.1 s. In a wider random crowd it happened without a lag as well: in 3 of 3,000 flights, once
+  with the bounding spheres overlapping by 0.51 m.
 - **A drone called back while a body crosses its corridor can back out into it.** 62 of 2,000 flights
   made for this came nearer than 1 m, and the bounding spheres overlapped by up to 0.88 m. Without the call back
   0 of 160. Until it is repaired, do not call a drone back while something is about to cross.
