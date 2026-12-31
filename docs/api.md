@@ -376,14 +376,20 @@ is what it was. The rules are in the comments of `docking.h` and `assign.h`, the
    outside and says why (`SocketTaken`, `CorridorTaken`, `OwnerCrowded`, `NoWayOut`, `SpinTooFast`),
    with who in `limiting_id`. A member whose slot is in the way reports `MakingRoom` and flies aside;
    do not take it for stalled. One without a goal is not moved: give it one if it is named.
+   `assign()` does not know of `NoWayOut`: it keeps the drone at a socket that `step()` refuses. If
+   the reason stands for longer than you will wait, add a `PairCost` of `infinity` for that drone and
+   socket to `MatchPolicy::pairs`, and take it back when the owner turns more slowly.
 4. Fly the orders. `Approach` orders are steered by the body origin and carry an attitude;
    `reference()` gives both.
 5. At `Phase::ReadyToLatch` latch it: set the drone's state to `Excluded` and keep `docking.socket`.
    Nothing happens until you do; ready stays true while it is true. Now it gets the order `None` and
    its body is yours.
 6. To let it go, set the command to `Withdraw` and wait for `Phase::ReadyToRelease`; until then
-   `reason` and `limiting_id` say what is in its way. It holds for the next snapshot only. Then set the state back to `Active`, with the velocity its seat has.
-7. To call it back before the latch, set the command to `Withdraw` or `None`, at any depth.
+   `reason` and `limiting_id` say what is in its way. It holds for the next snapshot only. Then set
+   the state back to `Active`, with the velocity its seat has. Do wait for it: a drone let go without
+   the grant has no way out that is clear of the others, and they have to dodge it.
+7. To call it back before the latch, set the command to `Withdraw` or `None`, at any depth. Without a
+   group and a destination it stays beside the owner while the command is `Withdraw`.
 
 `GroupReport::ready` is true only when `required_missing` and `unmatched` are 0 as well.
 

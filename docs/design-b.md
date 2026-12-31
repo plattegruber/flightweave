@@ -69,7 +69,9 @@ what is certified and against what. The rows below are the outcome.
 3. `step()` answers with ordinary orders up to the staging point, `OrderKind::Approach` in the
    corridor, and `Phase::ReadyToLatch` when the tolerances have been held.
 4. The host latches and sets `FlightState::Excluded`, keeping `docking.socket`.
-5. `command = Withdraw` cancels. Outside the corridor it takes effect in the same tick.
+5. `command = Withdraw` cancels. Outside the corridor it takes effect in the same tick. A drone with
+   no group and no destination then gets a place beside the owner: where it is, or as far out as
+   others wait if that is further.
 6. To undock: `Withdraw` while still `Excluded`, wait for `Phase::ReadyToRelease`, then `Active` on
    the next tick. A grant holds for that one snapshot and lapses with it; a crew may be told to
    leave all at once, and is let go in an order that keeps their ways out clear of each other.
@@ -164,6 +166,14 @@ its size is in question.
 - **A station that turns with the owner** gets a place that turns with it, at the velocity of the
   place, and no further from the spin axis than the agent can ride (`station_share`). One that does
   not turn gets out of all the way sweeps in a turn, one that passes out of what it sweeps in 10 s.
+- **Seen as it is judged.** Against a member that rides with a turning owner a plan is looked at along
+  the straight line the member flies now, for the whole anticipation time. On the trailing side that
+  line leads into the axis although the arc does not, so the place has to be clear of the line too.
+- **The way out of a locked drone** is the one `grant_releases` looks at, with the margin that asks
+  for (`way_if_let_go`): release margin, the pilot's error and lag, and what the member's own arrival
+  tolerance leaves. With less, the member stood where it had been sent and the release was refused.
+- **It goes round the owner, not past it**: no passing side is held against an owner at rest in its
+  frame. With the side it stood on held against it, one escort did not move at all.
 - **No flicker.** The place is kept in Memory (`room_owner`, `room_turns`, `room_offset`). It stays
   while it lacks less than 0.5 m, and is left only for one that is 1.6 m nearer to the station.
 - **Who cannot leave** is named by the waiting drone, `OwnerCrowded` and `limiting_id`: a body that
@@ -242,6 +252,23 @@ drone would go there. The rule before asked only whether a body was forecast in 
 only of a drone that had no certified plan: called back, it flew its certified way out in front of a
 body that crossed.
 
+**What a way out is worth** (`dodge.h`). A way out ends in a brake beside the owner. Followed to that
+end and no further, every one of them leads in front of a body that comes over the owner, so staying
+in the socket looked no worse, and the drone was run over there. But one that has left S on a plain
+plan is an ordinary agent, and goes on from there. So a way out counts by itself if it keeps the gap
+to the end; else up to where the agent leaves the corridor, and from there on by the best of 105 plain
+manoeuvres: brake, or 4, 8, 16 or 32 m straight in one of 13 directions at one of two speeds, each
+followed for 100 s against every body nobody guides. A dodge is flown by ordinary selection and not by
+that manoeuvre, so it counts as certain only with 1 m to spare (`dodge_margin`). Outside, `refuge()`
+sends the agent where its best manoeuvre ends, for as long as something comes over it or its station:
+release A's stand-off is the nearest point clear of the track, and beside an owner that is often on
+the other side of it, or in it. Nothing here enters a certificate.
+
+What did not work on the way to this **(C)**: crediting the dodge from S on, although on a turning
+owner the plan is not a plain brake there and the agent has to follow the axis for one or two seconds
+more (2.2 m of overlap); a dodge without the metre to spare; letting one that is outside S again turn
+round into the corridor (it met its own owner).
+
 These go with it, each because flights failed without it **(C)**:
 
 - *Outside S it is an ordinary agent at once*, when its last plan was plain, and goes round what
@@ -262,7 +289,16 @@ These go with it, each because flights failed without it **(C)**:
   had brought that in. Inside, a plan of tier 0 is now left only for one that is certified and keeps
   the gap for as long as anything is foreseen, 100 s.
 - *Who slows down is still there* (`go_on_in`). Inside, if staying meets somebody who comes through
-  and going on in does not, it goes on in, on a certified way out below tier 3.
+  and going on in does not, it goes on in, on a certified way out below tier 3. The same if what has
+  won is to leave because of that body: out of a socket nobody comes near, in front of somebody.
+- *It leaves while it can* (`leave_in_time`). A body that comes slowly along the way out closes it
+  long before it is at the socket, and the forecast for the corridor looks only as far as the latch.
+  A drone that was ready and not latched sat there until nothing was left to do. The other way round,
+  one left at once because of a body still 8 s away, into another one that was just passing. So for
+  whoever would be met in there the way out is looked at as it is now, and as it is after waiting 1
+  to 60 s more: it leaves if it could not later, and waits if it could. Once it leaves for that it
+  goes on leaving, as long as that is worth more than to be there when he comes: a drone that asked
+  anew every tick went to and fro until no way was open, and one turned round half way out for 1 cm.
 - *Called back and staying, it stops first*, as hard as if it left. It took its time before, and came
   deeper into the clearance of its owner than `docking.h` says.
 - *A conflict is not met with a brake that is only believed to be weak* (`select()`, for everybody as
@@ -639,8 +675,17 @@ marks a least cause for the lowest one with `TooFewAgents`: the smallest set of 
 that is closed under "the agents who could sit here sit there", n seats and the n − 1 agents that
 are all they can have (Hall).
 
+**What it does not know.** `assign()` plans no way out, so an agent that `step()` refuses with
+`NoWayOut` is still the best match for that socket and stays there while another one may be free. The
+host says so with a `PairCost` of infinity (`assign.h`). It is not done for the host: Memory holds one
+refusal, of the socket the agent is at. With several that refuse it the agent would go from one to the
+next and back.
+
 **The estimate** is for one agent flying **alone**: round the owner's keep-out, with release A's
 ramp, cruise, brake and exponential end; turning if that takes longer; the corridor; the hold time.
+The speed the drone may enter with counts only for one that is at the gate already. It was asked of
+the one committed to a socket on all its way there, so its own socket looked 10 to 60 s further than
+the one next to it, and asked every second it went to and fro without end.
 With company it is a lower estimate: queues and traffic are not in it, and the field is called
 `arrival_alone` for that reason. It decides matches, never "ready". Against lone flights of release
 A's `step()` to where the staging point of B01 is, 14 for each figure, 4 m/s: mean error 0.47 s, 1.2
@@ -915,7 +960,7 @@ In all of them: 0 conflict ticks (but 3c and 3d, section 4.2), 0 steps outside t
 | 2c | An agent pushed on and off its station for longer than turn_time while another waits | the turn ends turn_time after the last progress | pushed 10 times from 11.5 s on; 2 enters at 42.4 s | 2 enters at 42.35 s |
 | 3a | 15 m sphere, X on the rim taken, Y deep at (0, 0, −5.65) with axis −z, a waiter for X that comes from below | the one for Y gets ready | 90.7 s, waiter at 53.8 m | 90.35 s, waiter at 53.8 m |
 | 3b | An agent inside that comes no nearer for turn_time: approach speed 0.2 m/s and a body that stops 30 m out | `Stalled`, backs out, the next one gets the turn | from 68.0 s; 2 enters at 84.5 s | out at 74.0 s; 2 enters at 85.3 s |
-| 3c | A body of 1 m that appears after entry, crosses at 1.5 m/s and stops 19, 21, 22, 24, 27, 30 m out on the axis; approach speed 0.1 and 0.5 m/s | never nearer than 1 m to it; at 0.5 m/s it goes in and gets ready, at 0.1 m/s it gives the corridor up | ready at 37 to 38 s; 2 enters at 24.4 s | **not at 19 and 27 m**: backs out instead (section 15), 2 is ready at 64.95 and 78.6 s. At 21, 22, 24 and 30 m ready at 37 to 40 s; at 0.1 m/s as asked |
+| 3c | A body of 1 m that appears after entry, crosses at 1.5 m/s and stops 19, 21, 22, 24, 27, 30 m out on the axis; approach speed 0.1 and 0.5 m/s | never nearer than 1 m to it; at 0.5 m/s it goes in and gets ready, at 0.1 m/s it gives the corridor up | ready at 37 to 38 s; 2 enters at 24.4 s | **not at 19 m**: backs out instead (section 15), 2 is ready at 64.95 s. At 21, 22, 24, 27 and 30 m ready at 37 to 38 s; at 0.1 m/s as asked |
 | 3d | The same at 24 m, with `Withdraw` when it is in front of the socket; then the body goes away | stays in the corridor; leaves when the way is free | the same | the same, out at 98.1 s |
 | 4a | An escort on a slot at 14.8, 16, 18 and 24 m; at 20 s a drone 100 m away is committed | no jump at the commitment; the escort is led out, `MakingRoom`; docked | escort to 21.5 m | to 21.5 m; ready at 56.75 s |
 | 4b | An agent without a goal at 16 m that stays; then leaves at 90 s | `OwnerCrowded` naming it, no entry; entry after it has left | enters at 115.3 s | enters at 92.95 s |
@@ -987,8 +1032,8 @@ that touch no file of another:
 | Package | Files | Does | Needs |
 |---|---|---|---|
 | 1 geometry | `core/src/socket.cpp`, `retreat.cpp`; `tests/test_socket.cpp`, `test_retreat.cpp` | where shoe and seat are; the certified way out | `path.h`, `turned()` |
-| 2 approach | `core/src/approach.cpp`; `tests/test_approach.cpp` | one agent in a corridor: law, entry, choice, order | 1; `select.h`, `path.h`, `planning_limits.h` |
-| 3 dock and integration | `core/src/dock.cpp`, `room.cpp`, `step.cpp`, `orders.cpp`, `giveway.cpp`, `planning_limits.cpp`, `preferred.cpp`, `diagnostics.cpp`, `validate.cpp`; `tests/test_dock.cpp`, `test_docking_surface.cpp` | life of a docking, turns, waiting; the calls in the pipeline | 1, 2 |
+| 2 approach | `core/src/approach.cpp`, `dodge.cpp`; `tests/test_approach.cpp`, `test_docking_swept.cpp` | one agent in a corridor: law, entry, choice, order; where to once it is out | 1; `select.h`, `path.h`, `planning_limits.h` |
+| 3 dock and integration | `core/src/dock.cpp`, `room.cpp`, `step.cpp`, `orders.cpp`, `giveway.cpp`, `planning_limits.cpp`, `preferred.cpp`, `diagnostics.cpp`, `validate.cpp`; `tests/test_dock.cpp`, `test_docking_surface.cpp`, `test_docking_waiting.cpp` | life of a docking, turns, waiting; the calls in the pipeline | 1, 2 |
 | 4 assign | `core/src/match.cpp`, `travel.cpp`, `roster.cpp`, `assign.cpp`; `tests/test_match.cpp`, `test_travel.cpp`, `test_assign.cpp` | the match | 1 (geometry only) |
 | 5 host | `host/`: `pilot.*`, `simulator.*`, new `docking.*` (host side of the life cycle, scenes) and `docking_check.*`; `examples/jetselect/`; `tests/test_docking_flight.cpp`, `test_docking_check.cpp` | flies and judges | public headers only |
 
@@ -1077,6 +1122,24 @@ hosts with a period of 0.5 s. The law limits the gain itself.
 
 ---
 
+**The third review**, of the built and repaired code, by two sceptics with programs of their own. All
+flights on the reference host **(C)**; what is left is in [limitations.md](limitations.md#docking).
+
+| # | Defect | Cause | Now |
+|---|---|---|---|
+| 1 | A drone in its corridor or its seat was run over by a body on a constant course, 3.3 m deep at worst, called back or not | every way out was judged by its brake at the end, so none looked better than staying | what the drone can do outside counts: `dodge.h`, section 4.2 |
+| 2 | A member on the trailing side of a turning owner blocked an entry for ever, 79 of 3,549 | led out of the arc it flies, judged on the straight line it is predicted on | the line counts too, section 3 |
+| 3 | A member near the axis blocked a release for ever, 6 of 1,737 and 13 of 7,008 | the room was that of another way out, with less margin than the grant asks for; a passing side that kept the member from moving | the same way and margin; no side |
+| 4 | `assign()` asked every second sent a drone to and fro | the entry speed asked of one still on its way | asked at the gate only, section 8 |
+| 5 | An undocked drone without a group drifted off at 1 m/s and more | only a rest velocity, and a hold keeps the speed its tolerance leaves | a place beside the owner, no hold |
+| 6 | Whoever stood still in the corridor because of a bystander said `Valid`, for up to 20 s | nothing was set for it | `Waiting`, `OwnerCrowded` and who |
+| 7 | An entry refused because of somebody who does not dock said `CorridorTaken` | one reason for every agent | `OwnerCrowded` |
+
+Found while repairing 1, on new seeds each time: a body that comes slowly closes the way out long before
+it is there; who asks every tick whether to leave goes to and fro; who is half way out must not need as
+much as to set out; and the dodge outside must not stand in for the guided agents on the way (section 4.2).
+What is left are flights in which every way is bad once it is out half way, 6 in 33,244.
+
 **What building it changed.** Three rules, each because a scene failed without it:
 
 | Rule before | What it did | Now |
@@ -1096,17 +1159,20 @@ out into a crossing body; an escort near the owner blocked a docking for ever. W
 with numbers, is in [limitations.md](limitations.md#docking), and so are the flights of the wide crowd
 that still break a rule. Where the figures below say less, that list is right.
 
-**Known failures.** Three flights of section 12 do not do what is asked of them (five before the
-repairs were put together). They are flown in the suite with their demands unchanged;
+**Two sceptics attacked the repaired code** on the same day and found more, repaired since then as far
+as [limitations.md](limitations.md#docking) says: section 14, third review.
+
+**Known failures.** Two flights of section 12 do not do what is asked of them. They are flown in the suite with their demands unchanged;
 `known_failures` in `tests/test_docking_flight.cpp` lists them, and a listed scene that fails in
 another way, or not any more, turns the suite red. No rule of the checker is broken in any of them.
 
-- **3c, a body stops 19 or 27 m out, approach speed 0.5 m/s: the drone does not get ready in 200 s.**
-  It backs out while the way is clear, and the drone waiting for the other socket goes in. At 19 m it
-  comes to 5.60 m of the body, with 27 ticks of `UnavoidableConflict`; at 27 m to 6.34 m, with none.
-  The scene asks for the prototype's behaviour, to go on in. With the body 21, 22, 24 or 30 m out it
-  does, and is ready; it then reports 102 to 138 ticks of conflict, because the way out is blocked,
-  and that is the truth. Which of the two is wanted at 19 and 27 m is for the product owner.
+- **3c, a body stops 19 m out, approach speed 0.5 m/s: the drone does not get ready in 200 s.**
+  It backs out while the way is clear, and the drone waiting for the other socket goes in. It
+  comes to 5.58 m of the body, with 27 ticks of `UnavoidableConflict`.
+  The scene asks for the prototype's behaviour, to go on in. With the body 21 to 30 m out it
+  does, and is ready; it then reports 102 ticks of conflict, because the way out is blocked,
+  and that is the truth. Which of the two is wanted at 19 m is for the product owner. (At 27 m it
+  backed out as well until it was asked what comes of leaving.)
 - **The crowd, seed 138 of 200: 6 ticks of `UnavoidableConflict`** (risk 1).
 
 **The trials of section 12 pass, all of them.** Against the code of commit 5cb7dea fifteen tests of
@@ -1118,7 +1184,8 @@ accelerates") failed, because of the four faults.
    centimetres off its path; sometimes release A's derating of a drone that lags then shortens its
    brake. Same as release A. **(C)** in 1,200 flights of the crowd 8 had such ticks, 454 in all
    (before the repairs of 31 December 2026 11 and 211; over 13,000 other flights 100 and 3,547,
-   before 129 and 4,333);
+   before 129 and 4,333; since drones set free stay beside the owner 18 of 3,000 new flights, 11 when
+   they do not);
    with exact pilots, without noise, push and lag, none of the same 1,200. Seed 790, which is
    not one of them, shows the dip of a drone called back: just outside the clearance, it dips to
    0.93 m of the vessel before it turns, in its funnel and on its certified way out.

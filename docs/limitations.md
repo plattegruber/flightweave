@@ -382,25 +382,69 @@ Never on another host and never on hardware. The full list is in
 **A second review, on 31 December 2026, found more serious faults.** Each was reproduced with the
 reference host and its checker. They were repaired the same day, and a third review is still to come:
 
-- **A drone in its corridor or at its seat could be hit by a body that crosses,** on a constant course
-  that the snapshot gives truthfully. It began to leave, turned back because the way out was not clear
-  to its end, and stayed in the body's path. Now it counts on getting out of the way once it is
-  outside, and leaves while it can. 8,000 flights with bodies aimed at the corridor, never flown before:
-  8 broke a rule and in none did hulls touch (before: 46, and 10 with the hulls touching). In two of the 8 a drone came
-  too near to a body, 0.77 m and 0.92 m, both with about 0.2 s of thrust lag. Two begin outside the
-  rules. In the other four the drone is called back just outside the clearance of its owner while a body comes, and **goes on
-  into its corridor** until the body has passed; it keeps clear of the body, but `docking.h` and the
-  checker let it only brake there. The price: ready about 4 s later in the median. **It is much rarer,
-  not impossible: keep traffic away from corridors in use where you can.**
-- **One formation member could still block a docking, or a release, for ever.** Two slots that blocked
-  the way in and one that blocked a release were flown again and are clear now; the wider grid was not.
+- **A drone in its corridor or at its seat could be hit by a body that crosses,** on a constant
+  course that the snapshot gives truthfully, with an exact pilot and no order lost, whether it was
+  called back or not. It began to leave, turned back because the way out was not clear to its end,
+  and stayed in the body's path. Now it counts on getting out of the way once it is outside, leaves
+  while it can, and waits if it can leave later. Flights made for this, with bodies aimed at the
+  corridor and nobody latching, on seeds never flown before:
+
+  | 33,244 flights | Before | Now |
+  |---|---|---|
+  | Nearer than 1 m to the body | 128 | 6 |
+  | Hulls in contact | 18 | 1 |
+  | The spheres overlap by up to | 4.67 m | 0.78 m |
+  | Another rule broken | 38 | 16 |
+  | `UnavoidableConflict` in | 1,711 flights | 1,282 flights |
+  | Got ready | 24,888 | 24,821 |
+
+  **It is much rarer, not impossible, and it can meet other flights than before:** 155 of the 166
+  are gone, but the six and five others were clean with the old code. The drone sets out because it
+  could not leave later, and half way out no way is clear. In the four sets of the
+  same size that were used on the way 12 flights are known that still come too near, the worst with
+  an overlap of 0.08 m. Of the 16, eight are of a drone that is called back just outside the clearance of its owner
+  while a body comes, and goes on into its corridor until the body has passed; it keeps clear of the
+  body, but `docking.h` and the checker let it only brake there. Four are up to 0.02 m/s over the
+  top speed, and four are out of the funnel, three of them in the first half second, where the
+  flight begins. A certified way out says that the drone can always leave, not that the space
+  outside is free. **Keep traffic away from corridors and seats in use, and latch or clear them
+  early:** a drone that is latched at once stands in there for seconds, not for a minute.
+- **The warning of it is short, and mostly a false alarm.** All flights that ended too near reported
+  `UnavoidableConflict` before. But about 4 of 100 flights with a body aimed at the corridor report
+  it, and only 1 in 200 of those come too near. `time_to_violation` does not tell them apart: it ran
+  down to 1.1 s or less in all that ended too near, and to less than 1 s in 37 of 100 that did not.
+  Take it as a reason to look, not to brake. (Counted in 3,453 flights chosen because many of them
+  had a conflict before.)
+- **One formation member could still block a docking, or a release, for ever.** Of the 3,549 slots
+  tried on the trailing side of a turning owner none blocks the way in now (before: 79), and none of
+  1,567 random members near the axis a release (before: 6 of 1,737), nor of 7,771 others.
 - **`assign()`, asked every few seconds, could send a drone to and fro between two free sockets for
-  ever.** Of 60 scenes where some socket works 9 never docked; now all do, with the default
-  `keep_price`.
-- **A drone without a group that is undocked or called back drifted away** at about 1 m/s. It stops beside its
-  owner now, some 30 m from the centre of one with a radius of 10 m.
-- **Open: `assign()` does not know of `NoWayOut`.** It can keep a drone at a socket that `step()` refuses
-  for good while another one would take it. Exclude the pair with a `PairCost` of infinity.
+  ever.** In none of 528 pairs of sockets it does now (before: 36), with the default `keep_price`.
+- **A drone without a group that is undocked or called back drifted away** at about 1 m/s. It stops
+  beside its owner now, some 30 m from the centre of one with a radius of 10 m. There it can be in
+  the way of others: 18 of 3,000 plain crowds have a tick of `UnavoidableConflict` instead of 11,
+  all with noise, pushes or lag, and no rule is broken. Give it a destination or a group soon.
+- **Open: `assign()` does not know of `NoWayOut`.** It can keep a drone at a socket that `step()`
+  refuses for good while another one would take it. It remembers one socket for each drone, and with
+  two of that kind it would send it to and fro, so it does not leave the pair out by itself. Exclude
+  the pair with a `PairCost` of infinity.
+- **Open: to unlock without the grant can endanger others.** Nobody has made room then: a drone let
+  go in front of one that passes, or into a neighbour's corridor, is in conflict from the first
+  tick. Set the command to `Withdraw` and unlock at `ReadyToRelease`.
+- **Open: with orders lost on top of latency, at a turning owner, a docking may take minutes or
+  never end.** B01, 12 flights each, 600 s; how many got ready, and after how long on average:
+
+  | Spin | Orders lost | Latency 0 | 1 period | 2 periods |
+  |---|---|---|---|---|
+  | 0.05 rad/s | 5 % | 12, 50 s | 12, 103 s | 11, 217 s |
+  | 0.05 rad/s | 10 % | 12, 105 s | 5, 157 s | 1, 89 s |
+  | 0.10 rad/s | 5 % | 12, 53 s | 9, 235 s | 9, 205 s |
+  | 0.10 rad/s | 10 % | 11, 343 s | 2, 441 s | 2, 486 s |
+
+  With 2 % lost all 12 are ready in 33 to 52 s. A lost order looks like missing thrust, and the
+  drone goes by what it seems to have (see below). **If orders get lost, do not report the achieved
+  acceleration** (`Feedback::has_achieved_acceleration = false`): then all 12 are ready after 32 to
+  33 s in every row. The price: a thruster that has really failed is not noticed.
 
 **Four serious faults, found by a review on 30 December 2026.** Two went at once, two with the repairs above:
 
@@ -442,7 +486,9 @@ first and the last were there before. 15,000 more wide flights (300000, 400000 a
 which faults had been found and repaired, have 1 broken flight now and had 37.
 
 After the second round the same 5,000 wide flights have 2 that break a rule, 212 with a conflict
-(4,594 ticks) and 13,123 dockings; the nearest two drones came is 1.16 m.
+(4,594 ticks) and 13,123 dockings; the nearest two drones came is 1.16 m. After the last change
+3,000 flights each on new seeds, wide from 710000 and plain from 720000, break none: 141 and 18 with a
+conflict, nearest two drones 1.44 and 1.50 m, and as many dock as before.
 
 To fly one of them: `flightweave_school --crowd-docking 403715 1`.
 
@@ -478,8 +524,8 @@ has this.
 What else a host will notice:
 
 - **A body that stops across the way out turns a drone back** when it can still leave safely, also
-  one that is half way in, and in the scenes flown it did not get in again while the body was there. Two scenes that
-  ask for the opposite are listed in the suite as known failures.
+  one that is half way in, and in the scenes flown it did not get in again while the body was there. One scene that
+  asks for the opposite, 3c with the body 19 m out, is listed in the suite as a known failure.
 - **A socket that turns fast may be refused although there is a way in.** The search for a way out
   tries few directions. 13 of 2,291 drones in one set of random flights were never let in for that,
   up to 0.14 rad/s for the cassette of B01 is served. It is safe, and `NoWayOut` says so.
@@ -503,9 +549,15 @@ What else a host will notice:
   that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.
 - **The hull is yours.** The library keeps the shoe in the funnel and the tilt within the tolerance.
   That nothing touches inside them is a promise the host makes with the numbers of the socket.
+- **The checker of the reference host can be too strict at a start from an exact stop.** With `max_braking`
+  below `max_acceleration` it takes the start for braking and reports an acceleration above the
+  limit (seeds 15, 1258, 1355 and 1425 of a program that is not in this repository). The orders keep to `Ability`.
+  It is left as it is, because a checker is not loosened here.
 - **An owner that manoeuvres harder than it declares** sends its drones out, on the certificate they had.
 - **Members that hold a slot near an owner in use** are led out of the way and stay off their slot
   until the room is not needed any more: `Waiting`, `MakingRoom`, and for whom. They are not stalled.
+  An agent with a destination of its own is not led away. If it holds a place in front of a corridor, the drone
+  waits: `OwnerCrowded`, and who it is.
 - **Somebody without a goal is not moved.** Nor is a body that is not guided or has no authority. If
   it stands where a docking needs room, the drone waits, `OwnerCrowded`, and names it, and another
   one gets the turn. Give it a goal elsewhere. In 2,000 random flights with bystanders 9 of 4,670
