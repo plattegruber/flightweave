@@ -187,11 +187,13 @@ but the owner.
 
 **When somebody is in the way** (`take_clearest`, contract at `select_dock`). A certificate says what
 happens if the orders stop. It does not say which way is clear while they come. So when every plan
-leads into somebody (tier 3 or 4), or when what the best plan leads to comes too near although the
+leads into somebody (tier 3 or 4; for an agent also tier 1, "no clean stop": at rest with the owner
+the drone would be carried into it), or when what the best plan leads to comes too near although the
 plan does not, the ways are compared by what each really gives: go on in, stay, leave; for one that
-is leaving also leave slowly, and turn round. Each is followed for as long as leaving takes, the
-brake at its end and traffic_dwell included, against every contact and every agent nobody guides,
-and once the invariant is lost against the guided ones too. First those that keep the required gap,
+is leaving also leave slowly, and turn round. Each is followed from where the body is, for as long as
+leaving takes, the brake at its end and traffic_dwell included, against every contact and every
+agent nobody guides, and against the guided ones too once the invariant is lost or one of them is
+what the best plan meets. First those that keep the required gap,
 then certified before uncertified, then the first; if none keeps it, the one that keeps most. The
 status is `UnavoidableConflict` while the plan leads into the body, because if orders stopped the
 drone would go there. The rule before asked only whether a body was forecast in the corridor, and
@@ -208,6 +210,21 @@ Three things go with it, each because flights failed without it **(C)**:
   (section 9), `keep` does not. Near a body `keep` won tick after tick until the drone had left its
   seat, and with its late thrust it came too near. If going on in or staying is clear for the whole
   passage of the body, that is taken.
+
+Tier 1, the guided drones and the true place came last **(C)**. A drone that had fled stood 2 m
+beside the axis, with an idle drone on the other side. Every plan was "no clean stop", which counted
+as good enough, and the ways were followed from the axis, so that the way back to it seemed to come
+no nearer. It went back at 3 m/s and the two overlapped by 1.85 m. Beginning at tier 1 cured that
+flight; of 432 hand-built cases like it 378 still came nearer than 1 m, and 54 with all three
+(0.38 m at the least), all where the owner carries the corridor towards the other at 0.3 m/s, the
+fastest flown.
+
+*What the allowance costs.* Beside an idle, guided drone `keep` is flown for the same reason as near
+a body, and the drone backs out and comes in again. Two rules that go on instead were tried in 6,000
+flights. One asked for the gap of the prompt and of the late way out, with the true direction of the
+lag: 49 fewer were still waiting at the end, but two drones met (-0.41 m) and there were 35 % more
+conflict ticks. The other asked for no less room than the kept plan has: no violation, 1 fewer
+waiting, 11 % more conflict ticks. Neither is in the code.
 
 It does not choose an uncertified plan to arrive sooner: a rule that went on in although a cut-off
 would lead into the body cured three of the four known failures of scene 3c, and made one cut-off in
@@ -1008,6 +1025,9 @@ them, and a listed scene that fails in another way, or not any more, turns the s
     elsewhere the tracking tolerance (0.25 m) has to cover the difference, as in release A. The
     allowance is for new plans. Near a crossing body it leaves 7 of 4,129 flights nearer than 1 m,
     0.55 m at the least: the drone left while the forecast was clear, and its late thrust was not.
+    In 9,000 flights of a wider crowd (idle drones, passers, crossing bodies, unequal strength,
+    lost orders) two drones were 1.24 m apart at the nearest, before -1.66 m; a rule was broken in 7
+    flights, before in 21. What is left of them is in [limitations.md](limitations.md#docking).
 12. **An escort beside an owner in use** is kept off its slot for as long as anybody is docked where
     the larger sphere reaches it.
 13. **Lost orders.** With three lost in a row, again and again, nobody docks: each time the pilot

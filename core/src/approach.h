@@ -133,15 +133,17 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   the way out is free. If a body that nobody guides comes too near then, it becomes Leaving with
 //   stepped_back = CorridorSwept: it does not turn round, and enters again as everybody does.
 //   SOMEBODY IS IN THE WAY. The certificate says what happens if the orders stop. When the best is
-//   tier 3 or 4 because of somebody else than the owner, or when what it leads to comes too near to
-//   somebody though the plan does not (Leaving; Inside, of any tier but 0), it is chosen by what
-//   each way really gives, looked at for as long as leaving takes, its brake and traffic_dwell
-//   included:
+//   tier 3 or 4 because of somebody else than the owner, or tier 1 because of an agent (at rest with
+//   the owner it is carried there later), or when what it leads to comes too near to somebody though
+//   the plan does not (Leaving; Inside, of any tier but 0), it is chosen by what each way really
+//   gives, from where the body is, on the axis or beside it, for as long as leaving takes, its brake
+//   and traffic_dwell included:
 //     Leaving   out at withdraw_speed (`preferred`), `brake`, stay (`coast`), and, if the socket is
 //               still there and free, in at approach_speed (`nudge`)
 //     Inside    in at approach_speed (`preferred`), stay (`coast`), `brake`
 //   For each: the least gap beyond required_gap to every body but the owner that nobody guides, and
-//   if the invariant is lost (tier 4) to the guided ones on their plans too. First those that keep
+//   to the guided ones on their plans too if the invariant is lost (tier 4) or an agent is what the
+//   best plan meets (tier 1 or 3). First those that keep
 //   the gap (and, going in, are not in the way of what comes through the corridor); of them those
 //   whose own way out is certified and not in conflict; of those the first; if there is none, the
 //   one with the largest Retreat::margin. If none keeps the gap, the one that keeps the most of it.

@@ -388,13 +388,16 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   (`NoWayOut`) at a socket that turns fast, where it was let in without a way out before.
 - **Repaired: two flying drones came nearer than the required gap.** Where one of two has a docking,
   new plans leave room for the declared thrust lag of both. In 13,000 random flights the nearest was
-  1.46 m where 1 m is required (before: 0.39 m). **Declare `response_time`**: a lag that is not
+  1.46 m where 1 m is required (before: 0.39 m). In 9,000 flights of a wider crowd, with idle
+  drones, passers, bodies that cross and lost orders, it was 1.24 m (before: overlapping by 1.66 m;
+  it happened without a lag as well). **Declare `response_time`**: a lag that is not
   declared is not allowed for.
 - **Repaired: a drone called back while a body crosses its corridor backed out into it.** It stays, or
   goes on in, until the way out is clear to its end. None of 2,000 flights made for this came nearer
   than 1 m (before: 62). **What remains:** in 4,129 flights with random crossings, lag and latency 7
   came nearer than 1 m, the nearest 0.55 m, all with a declared lag of 0.07 s or more, and none
-  touched (before: 109 and 52). If the orders stop as well while a body crosses the way out, nobody
+  touched (before: 109 and 52). In the 9,000 flights of the wider crowd one weak drone (1.2 m/s²)
+  came to 0.85 m of a body, for half a second. If the orders stop as well while a body crosses the way out, nobody
   is there to avoid it.
 - **A member that holds a slot near the owner can block a docking for ever:** in 32 of 84 cases
   tried. With an owner that does not turn it was a slot within 20 degrees of the axis of the socket; with one that turns
@@ -419,6 +422,17 @@ What else a host will notice:
 - **`ReadyToLatch` is judged on the snapshots**, at 95 % of each tolerance, so that the motion between
   two of them and rounding do not break the hold. With sensor noise larger than the other 5 % the
   true motion can still leave a tolerance during `hold_time`.
+- **What else the wider crowd showed**, in 9,000 flights. `ReadyToLatch` was wrong on one step in
+  each of four, all with noise: the shoe at 0.050, 0.051 and 0.070 m/s where 0.050 is allowed, and
+  once a hold of 0.47 s for 0.5 s. One drone closed at 0.6015 m/s where 0.6 is allowed, with 0.3 s of
+  lag. One that left at full speed went 0.013 m/s over its maximum, with 0.23 s of lag.
+- **In that crowd many wait to the end.** Of the 19,048 drones to be docked in the last three
+  minutes 2,231 were still waiting or on their way in at the end, and 1,258 were refused for good
+  (before: 1,992 and 1,545). Part of it is the price of the room for a late thrust: beside an idle
+  drone 3 to 5 m from the corridor a new plan needs up to 2 m more than the kept one, so a drone may
+  back out and come in again. 142 that stood in the corridor at the end were docked, or refused, by
+  then before the repair; they went in 4 times on average (before: once). With five minutes more
+  103 of the 142 docked (before: 114). A shorter thrust lag, or no idle drones there, helps.
 - **It may take long, or never end.** From 15 m beside the owner a docking took 140 s instead of 58.
   With two or three orders in a row lost again and again nobody arrives. There is no time limit:
   that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.
