@@ -359,8 +359,8 @@ uses that margin in an emergency and nothing steers round. Reproduce with the te
 - **Also run here:** the whole suite of the default options with GCC 13.3 in a Release build under
   the address and undefined-behaviour sanitizers, 449 of 449, nothing reported.
 - **CI** is set up to build and test with GCC, Clang, AppleClang and MSVC, and with Clang's
-  address and undefined-behaviour sanitizers, and passed on all of them at `523a274`
-  (30 December 2026). No number on these pages comes from MSVC or AppleClang, and none of the
+  address and undefined-behaviour sanitizers, and passed on all of them at `c88806e`
+  (31 December 2026). No number on these pages comes from MSVC or AppleClang, and none of the
   Windows commands in the README was run here.
 - **CMake 3.21,** the declared minimum, was tried by hand: versions 3.21.4, 3.24.3 and 3.28.3
   configure, and 3.21.4 builds and passes the tests it was run on. The CI job for 3.21.4
@@ -397,7 +397,9 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   than 1 m (before: 62). **What remains:** in 4,129 flights with random crossings, lag and latency 7
   came nearer than 1 m, the nearest 0.55 m, all with a declared lag of 0.07 s or more, and none
   touched (before: 109 and 52). In the 9,000 flights of the wider crowd one weak drone (1.2 m/s²)
-  came to 0.85 m of a body, for half a second. If the orders stop as well while a body crosses the way out, nobody
+  came to 0.85 m of a body, for half a second. **Open:** in 3,000 later flights of that crowd one drone came
+  to 0.29 m of a crossing body, for six seconds (`flightweave_school --crowd-docking 310669 1`; lag 0.26 s,
+  noise, 6 % of the orders lost). Before the repairs this flight was clean. If the orders stop as well while a body crosses the way out, nobody
   is there to avoid it.
 - **Repaired: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
   cases tried. It is led out of the way now, and all 84 get ready.

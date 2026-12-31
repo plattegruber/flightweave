@@ -61,7 +61,7 @@ What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, not reviewed yet.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In the last 1,500 flights of the hardest crowd no clearance or other rule was broken; about 5 % reported a conflict, and in 65 flights a drone did not dock. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, not reviewed yet.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In the last 3,000 flights of the hardest crowd one drone came to 0.29 m of a crossing body where 1 m is required; about 5 % of the flights reported a conflict, and in about 4 % a drone did not dock. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |
@@ -76,7 +76,7 @@ What does not work, or is not there:
 | A hard corridor, a global route | Not implemented |
 | The assembly adapter (release C) | Not started |
 | Unreal | A thin example. Its engine-free boundary is compiled and tested here with GCC and Clang. Its subsystem and component have **never been compiled here against Unreal** and nothing has run in the engine |
-| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `523a274` (30 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
+| Windows, macOS | Not built or run here. CI is set up for GCC, Clang, AppleClang, MSVC and Clang's sanitizers and passed on all of them at `c88806e` (31 December 2026), docking included. The numbers on these pages are from GCC 13.3 and Clang 18.1 on Linux |
 
 The commands and the measured output behind each row are in
 [docs/acceptance.md](docs/acceptance.md).
