@@ -86,6 +86,10 @@ enum class Reason : std::uint8_t {
     // OwnerCrowded, they are reasons of Status::Waiting while it is outside the corridor
     // (Aligning: Valid; SocketMissing: MissingTarget). SocketMissing, SocketTaken, CorridorSwept,
     // OwnerManoeuvring, OffApproach, Withdrawing and Stalled are also why one inside leaves.
+    // On an agent that is locked, with command Withdraw, and is not granted ReadyToRelease, they
+    // say why (Status::NoControl): SocketMissing, AxisInward, NoWayOut (none can be certified),
+    // CorridorTaken (the limiting agent leaves first), CorridorSwept (the limiting body, moving or
+    // not, is in its way out).
     SocketMissing,     // the socket or its owner is not in the snapshot, or the owner's track is
                        // older than Config::routing.max_target_age (Status::MissingTarget)
     SocketTaken,       // occupied, closed, locked, or another agent committed to it goes first
@@ -100,13 +104,15 @@ enum class Reason : std::uint8_t {
     OffApproach,       // the shoe has left the funnel, is past the socket, or is turned away:
                        // backing out to try again
     Withdrawing,       // leaving, because the host said so
-    NoWayOut,          // on station, but at no approach speed could a way out be certified: spin,
+    NoWayOut,          // near its station; at no approach speed could a way out be certified: spin,
                        // latency, response time, a weak brake, a narrow funnel or a deep socket
     AxisInward,        // the socket's axis leads into its owner (docking.h, THE CORRIDOR)
-    OwnerCrowded,      // the owner cannot grow to take this agent in while somebody is that near;
-                       // the limiting body is who
-    MakingRoom,        // an agent with nothing to do with the socket: led outward because one is
-                       // about to dock beside it (Status::Waiting)
+    OwnerCrowded,      // the owner cannot grow to take this agent in while somebody is that near,
+                       // or somebody stands in its way in; the limiting body is who
+    MakingRoom,        // an agent with nothing to do with the socket: led to a place beside its own,
+                       // because one is docking or undocking there, or because the owner is larger
+                       // with what is docked (Status::Waiting). The limiting body is the agent that
+                       // docks, or the owner. It is not stalled
 };
 
 // Where an agent is in its flight. Diagnostic; orders never depend on a host reading it.

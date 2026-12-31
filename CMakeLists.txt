@@ -71,6 +71,7 @@ set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/progress.cpp
   ${PROJECT_SOURCE_DIR}/core/src/resolve.cpp
   ${PROJECT_SOURCE_DIR}/core/src/retreat.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/room.cpp
   ${PROJECT_SOURCE_DIR}/core/src/roster.cpp
   ${PROJECT_SOURCE_DIR}/core/src/route.cpp
   ${PROJECT_SOURCE_DIR}/core/src/select.cpp

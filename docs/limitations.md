@@ -399,9 +399,8 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   touched (before: 109 and 52). In the 9,000 flights of the wider crowd one weak drone (1.2 m/s²)
   came to 0.85 m of a body, for half a second. If the orders stop as well while a body crosses the way out, nobody
   is there to avoid it.
-- **A member that holds a slot near the owner can block a docking for ever:** in 32 of 84 cases
-  tried. With an owner that does not turn it was a slot within 20 degrees of the axis of the socket; with one that turns
-  it can be anywhere near. Give the member another slot for as long as somebody docks.
+- **Repaired: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
+  cases tried. It is led out of the way now, and all 84 get ready.
 
 What else a host will notice:
 
@@ -439,10 +438,15 @@ What else a host will notice:
 - **The hull is yours.** The library keeps the shoe in the funnel and the tilt within the tolerance.
   That nothing touches inside them is a promise the host makes with the numbers of the socket.
 - **An owner that manoeuvres harder than it declares** sends its drones out, on the certificate they had.
-- **Members that hold a slot near an owner in use** are led out of the way and stay off their slot,
-  where that works at all (see above).
-- **A release that is withheld gives no reason.** An agent locked with `Withdraw` that is not granted
-  `ReadyToRelease` does not say who is in the way.
+- **Members that hold a slot near an owner in use** are led out of the way and stay off their slot
+  until the room is not needed any more: `Waiting`, `MakingRoom`, and for whom. They are not stalled.
+- **Somebody without a goal is not moved.** Nor is a body that is not guided or has no authority. If
+  it stands where a docking needs room, the drone waits, `OwnerCrowded`, and names it, and another
+  one gets the turn. Give it a goal elsewhere. In 2,000 random flights with bystanders 9 of 4,670
+  drones waited like that at the end. One more went in and out again without end, because an agent
+  without a goal stood where its way out ends, and did not name it.
+- **`NoWayOut` can be for good.** 18 of the same 4,670 drones were never let in, and the same number
+  without any bystander.
 
 ## Left for release C
 

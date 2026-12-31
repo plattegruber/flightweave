@@ -61,6 +61,11 @@
 // is not run. The order says Status::Waiting with the reason for the body. When the body
 // has gone by (t_out <= 0) the target is the station again.
 //
+// Not for the owner of the socket an agent is bound for, nor, if a contact has sockets (release B),
+// for one that the station turns with: such a station moves relative to its centre and nothing is
+// coming. Without sockets nothing about that has changed: the owner of a turning station near it
+// counts as a passing body.
+//
 // What this is not. It is a preference, like the detour: every candidate is still checked
 // against every body, and nothing here enters a check. The stand-off is the nearest point
 // clear of ONE track: it may lie in the way of a second body, on a neighbour's berth or in

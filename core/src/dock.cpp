@@ -8,6 +8,8 @@
 #include "flightweave/pilot.h"
 #include "membership.h"
 #include "path.h"
+#include "planning_limits.h"
+#include "room.h"
 #include "select.h"
 #include "socket.h"
 #include "sweep.h"
@@ -25,6 +27,7 @@ constexpr double same_station = 0.01;      // m: less than that is the same stat
 constexpr double centre_distance = 1.0;    // m: nearer to the centre there is no direction to take
 constexpr double hold_time_rounding = 1e-9;  // s
 constexpr double turns_alone = 3.0;        // turn_time for one that nobody waits for
+constexpr double room_lead = 5.0;          // s, at its top speed: so far ahead room is made for it
 
 double dock_seconds(const World& world, Tick since) {
     return static_cast<double>(world.tick - since) * world.dt;
@@ -359,13 +362,18 @@ std::uint32_t who_is_too_near(const World& world, std::uint32_t contact, double 
     const Path track = constant_velocity_path(owner.position, owner.velocity,
                                               radius + owner.age_growth, owner.growth,
                                               owner.growth2);
+    std::uint32_t docks_here = npos;  // named last: it goes in and is gone, the other one stays
     for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
         const AgentView& other = world.agents[k];
         if (k == not_agent || !other.guided) {
             continue;
         }
         double sees = owner.grown_radius;
-        if (other.dock != npos && world.docks[other.dock].contact == contact) {
+        const bool here = other.dock != npos && world.docks[other.dock].contact == contact;
+        if (here && docks_here != npos) {
+            continue;
+        }
+        if (here) {
             if (in_corridor(world.dock_memory[other.dock])) {
                 continue;
             }
@@ -385,11 +393,12 @@ std::uint32_t who_is_too_near(const World& world, std::uint32_t contact, double 
                 sweep(way, track, 0, until,
                       required_gap(world, k, BodyRef{Entity::Contact, contact}),
                       safety.sweep_tolerance);
-        if (!seen.clear) {
+        if (!seen.clear && !here) {
             return k;
         }
+        docks_here = seen.clear ? docks_here : k;
     }
-    return npos;
+    return docks_here;
 }
 
 // Reasons an agent had on station, which it takes along when it steps back.
@@ -507,7 +516,12 @@ void measure_owners(const World& world, std::span<ContactView> contacts,
         if (dock.contact != npos) {
             dock.seen_radius = size_without(world, docks, memory, dock.contact, dock.agent);
             raise(full, dock.seen_radius);
-            raise(full, reach_elsewhere(world, dock.contact, mine.socket, dock.agent));
+            // One that has just been let go needs its way out and no more of it than it was
+            // granted; and nobody is let in while that would move the S of one in a corridor.
+            if (!in_corridor(mine) ||
+                (!(mine.full_radius > 0) && me.in->docking.command == DockingCommand::Approach)) {
+                raise(full, reach_elsewhere(world, dock.contact, mine.socket, dock.agent));
+            }
         } else {
             dock.seen_radius = full;
         }
@@ -554,6 +568,28 @@ void measure_owners(const World& world, std::span<ContactView> contacts,
     for (ContactView& contact : contacts) {
         set_size(contact, contact.grown_radius);
     }
+}
+
+double size_of_others(const World& world, std::uint32_t contact, std::uint32_t agent) {
+    return size_without(world, world.docks, world.dock_memory, contact, agent);
+}
+
+bool locked_dock(const World& world, std::uint32_t agent, DockView& dock, Planning& planning) {
+    const AgentView& me = world.agents[agent];
+    dock.agent = agent;
+    dock.socket = find_socket(world.sockets, me.in->docking.socket);
+    dock.contact = dock.socket != npos ? world.sockets[dock.socket].owner : npos;
+    if (!track_is_fresh(world, dock.contact)) {
+        return false;
+    }
+    dock.shape = shape_of_socket(*world.sockets[dock.socket].in);
+    dock.seat = seat_origin(dock.shape, me.in->control_point);
+    dock.owner = owner_state(world.contacts[dock.contact]);
+    dock.full_radius = size_of_others(world, dock.contact, agent);
+    dock.keep_out = dock.full_radius + me.radius + gap_to(world, dock.contact);
+    const double age = world.snapshot != nullptr ? world.snapshot->clock.snapshot_age : 0.0;
+    planning = planning_limits(*me.in, AgentMemory{}, *world.config, world.dt, age, {});
+    return !(dot(dock.seat, dock.shape.axis) < 0);
 }
 
 void look_at_owner(std::span<ContactView> contacts, const DockView& dock) {
@@ -618,7 +654,10 @@ void grant_corridors(const World& world) {
         const bool arrived = mine.stage == DockStage::Staged;
         if (others || (!arrived && idle > turns_alone * policy.turn_time)) {
             const Reason last = world.memory[dock.agent].reason;
-            step_back(world, mine, arrived && kept_it_out(last) ? last : Reason::Stalled);
+            step_back(world, mine,
+                      last == Reason::OwnerCrowded || (arrived && kept_it_out(last))
+                              ? last
+                              : Reason::Stalled);
         }
     }
 
@@ -643,6 +682,19 @@ void grant_corridors(const World& world) {
         mine.approach_speed = 0;
         mine.turn_best = length(world.agents[world.docks[i].agent].position -
                                 staging_place(world.docks[i]));
+    }
+    // 3. Could it come in at all? Asked in good time, because room is made for it from then on, and
+    // nobody is moved for one that could not. It says so where it is; the turn is free again.
+    for (std::uint32_t i = 0; i < count; ++i) {
+        DockView& dock = world.docks[i];
+        DockMemory& mine = world.dock_memory[i];
+        const AgentView& me = world.agents[dock.agent];
+        if (mine.front && dock.wanted && !(mine.approach_speed > 0) &&
+            length(me.position - dock.owner.position) <
+                    dock.waiting_radius + room_lead * me.planning.speed_cap &&
+            !entry_test(world, dock, mine)) {
+            step_back(world, mine, Reason::NoWayOut);
+        }
     }
     // And who does not. Whoever was first has the turn now, so somebody holds the corridor.
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -748,65 +800,30 @@ void dock_targets(const World& world, std::span<AgentView> agents) {
     }
 }
 
-GiveWay make_room(const World& world, std::uint32_t agent) {
-    GiveWay out;
-    const AgentView& me = world.agents[agent];
-    if (!me.guided || me.dock != npos || !has_goal(me)) {
-        return out;
-    }
-    const double still = world.config->routing.static_speed_tolerance;
-    double farthest = 0;
-    for (std::uint32_t c = 0; c < world.contacts.size(); ++c) {
-        const ContactView& owner = world.contacts[c];
-        double size = owner.grown_radius;
-        for (std::uint32_t i = 0; i < world.docks.size(); ++i) {
-            const DockView& dock = world.docks[i];
-            const DockMemory& theirs = world.dock_memory[i];
-            if (dock.contact == c && theirs.front && dock.wanted && theirs.approach_speed > 0 &&
-                !theirs.cleared) {
-                raise(size, socket_reach(world, dock.socket, dock.agent));
-            }
-        }
-        if (!(size > owner.plain_radius)) {
-            continue;
-        }
-        const Vec3 at = me.target.position - me.arm - owner.position;
-        const Vec3 moves = me.target.velocity - owner.velocity;
-        const Vec3 turns = moves - cross(owner.in->angular_velocity, at);
-        if (length(moves) > still && length(turns) > still) {
-            continue;  // it comes by and does not stay
-        }
-        const double distance = length(at);
-        const double go = size + me.radius +
-                          required_gap(world, agent, BodyRef{Entity::Contact, c}) +
-                          world.config->selection.comfort_margin - distance;
-        if (go > farthest) {
-            farthest = go;
-            out.active = true;
-            out.room = true;
-            out.body = BodyRef{Entity::Contact, c};
-            out.station = me.target.position;
-            out.offset = (distance > 1e-6 ? at * (1.0 / distance)
-                                          : world.memory[agent].lateral_axis) *
-                         go;
-        }
-    }
-    return out;
-}
-
 void ask_for_room(const World& world, std::span<ContactView> contacts) {
     for (std::uint32_t i = 0; i < world.docks.size(); ++i) {
         DockView& dock = world.docks[i];
         DockMemory& mine = world.dock_memory[i];
         const AgentView& me = world.agents[dock.agent];
-        if (in_corridor(mine) || !mine.front || !dock.wanted || mine.cleared ||
-            !(length(me.position - dock.owner.position) < dock.waiting_radius)) {
+        // It has stepped back because of somebody, and says who as long as it says why.
+        const bool gave_up = !mine.front && dock.reason == Reason::OwnerCrowded;
+        const bool enters = mine.front && dock.wanted && mine.approach_speed > 0;
+        if (in_corridor(mine) ||
+            (!gave_up && !(length(me.position - dock.owner.position) < dock.waiting_radius))) {
             continue;
         }
-        if (!(mine.approach_speed > 0) && !entry_test(world, dock, mine)) {
-            step_back(world, mine, Reason::NoWayOut);
-            dock.reason = Reason::NoWayOut;
-            dock.wanted = false;
+        if (enters || gave_up) {
+            // Who is in the way is said from the moment it is near, and not only once it stands
+            // on its station: somebody in front of that may be why it does not get there.
+            dock.blocker = who_stands_in(world, dock);
+        }
+        if (!enters || mine.cleared) {
+            if (gave_up && dock.blocker.kind == Entity::None) {
+                const std::uint32_t near = who_is_too_near(
+                        world, dock.contact, socket_reach(world, dock.socket, dock.agent),
+                        dock.agent);
+                dock.blocker = near != npos ? BodyRef{Entity::Agent, near} : BodyRef{};
+            }
             continue;
         }
 
@@ -868,8 +885,17 @@ void finish_docks(const World& world) {
     }
 }
 
-void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
+void dock_order(const World& world, const DockView& seen, const DockMemory& memory,
                 Guidance& order) {
+    DockView dock = seen;
+    if (!in_corridor(memory) && memory.front && dock.reason == Reason::None &&
+        dock.blocker.kind != Entity::None) {
+        dock.reason = Reason::OwnerCrowded;  // on its way, and somebody is in it
+    }
+    if (dock.reason == Reason::CorridorSwept && !in_corridor(memory)) {
+        const DockingPolicy& policy = world.config->docking;
+        dock.blocker = who_comes_through(world, dock, policy.turn_time + policy.latch_time);
+    }
     const bool inside = in_corridor(memory);
     const bool lost = dock.reason == Reason::SocketMissing;
     order.socket = memory.socket;
@@ -897,6 +923,7 @@ void dock_order(const World& world, const DockView& dock, const DockMemory& memo
                                : Status::Waiting;
         const bool names = dock.reason == Reason::SocketTaken ||
                            dock.reason == Reason::CorridorTaken ||
+                           dock.reason == Reason::CorridorSwept ||
                            dock.reason == Reason::OwnerCrowded;
         if (names && dock.blocker.kind != Entity::None) {
             const Named who = name_of(world, dock.blocker);
@@ -906,6 +933,13 @@ void dock_order(const World& world, const DockView& dock, const DockMemory& memo
     } else if (inside && calm) {
         order.status = Status::Valid;
         order.reason = Reason::None;
+    } else if (!inside && dock.reason == Reason::OwnerCrowded && order.status == Status::Blocked &&
+               dock.blocker.kind != Entity::None) {
+        // It still needs help, and this is with what.
+        const Named who = name_of(world, dock.blocker);
+        order.reason = dock.reason;
+        order.limiting_kind = who.kind;
+        order.limiting_id = who.id;
     }
 }
 

@@ -139,11 +139,14 @@ struct BodyRef {
 // to it and will not go round, and has been given up until that body has gone by.
 struct GiveWay {
     bool active = false;
+    // Release B: out of the room a docking needs (room.h, make_room). `body` is the one that docks,
+    // or the owner. Reason MakingRoom.
+    bool room = false;
     BodyRef body{};   // what it gives way to
     Vec3 station{};   // m, the target position it gave up
     Vec3 offset{};    // m, reference axes: stand-off = station + offset
-    // Release B: `body` is an owner that is about to grow (dock.h, make_room). Reason MakingRoom.
-    bool room = false;
+    Vec3 velocity{};      // release B. m/s, m/s^2: by how much the stand-off moves otherwise than the
+    Vec3 acceleration{};  // station, because it turns with an owner too
 };
 
 struct AgentView {
@@ -151,6 +154,7 @@ struct AgentView {
     std::uint32_t group = npos;      // index into World::groups; npos if none or unknown
     bool guided = false;             // Active with authority > 0 and a pilot in control
     bool body = false;               // takes part as a body: every state but Excluded
+    bool rides = false;              // release B: its station turns with an owner of sockets (room.h)
     Vec3 position{};                 // m, body origin
     Vec3 velocity{};                 // m/s
     Vec3 arm{};                      // m, R * control_point, reference axes

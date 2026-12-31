@@ -6,8 +6,8 @@
 // Memory, which is what keeps release A's decisions bit for bit:
 //   phase 3   resolve_sockets
 //   phase 5   resolve_docks, grant_corridors, dock_targets; before give_way
-//             then for every agent apply_give_way .. as before, and make_room() where that has
-//             found nothing; an agent Inside or Leaving gets give_way = {} and World::intent =
+//             then for every agent apply_give_way .. as before, and make_room() (room.h) where that
+//             has found nothing; an agent Inside or Leaving gets give_way = {} and World::intent =
 //             approach_intent() and World::contingency = approach_remainder() with an Approach
 //             plan, first_way_out() without one (it has just been unlocked)
 //             ask_for_room() last, when every World::contingency is there
@@ -140,11 +140,21 @@ void measure_owners(const World& world, std::span<ContactView> contacts,
 void look_at_owner(std::span<ContactView> contacts, const DockView& dock);
 void look_away_from_owner(std::span<ContactView> contacts, const DockView& dock);
 
+// The size of owner `contact` with everybody who counts but agent `agent`: what one that is locked
+// or has just been let go has to get clear of. (Not its reach in the other sockets, as for one that
+// comes in: that made way outs twice as long as they had to be, and withheld releases.)
+double size_of_others(const World& world, std::uint32_t contact, std::uint32_t agent);
+
+// For an agent that is locked: the dock it would have if it were let go now, as far as its way out
+// needs it (socket, contact, owner, shape, seat, full_radius, keep_out), and its limits. False: its
+// socket or its owner is not there, or the axis leads inward.
+bool locked_dock(const World& world, std::uint32_t agent, DockView& dock, Planning& planning);
+
 // Lets the owner grow, at the one moment of a tick at which nobody has decided yet and every
 // World::contingency is what the agent will do if nothing better is found. For every dock, in
 // ascending order, that is front, wanted, not cleared, and nearer to the centre than
 // waiting_radius:
-//   1. if approach_speed is 0, entry_test(). It fails: stepped back, NoWayOut, so that nobody is
+//   1. approach_speed is above 0: grant_corridors() has made the entry test, so that nobody is
 //      moved for an agent that could not come in anyway.
 //   2. with r = reach(its socket, it), the first of these is the blocker:
 //        an agent in a corridor of that owner whose full_radius is less than r (its S would move)
@@ -152,25 +162,14 @@ void look_away_from_owner(std::span<ContactView> contacts, const DockView& dock)
 //        owner smaller than r now, and whose World::contingency does not keep required_gap from
 //        the owner at radius r: for ever if its rest velocity is the owner's, else until its
 //        dwell ends (release A's check I and F against that sphere)
-//      With one: DockView::blocker, and select_dock() reports OwnerCrowded when it is on station.
+//      With one: DockView::blocker, and OwnerCrowded is reported, also on the way there. So it is
+//      for a body that stands in the way in or out (who_stands_in, room.h), and for as long as
+//      the agent rests after it has stepped back for one.
 //   3. without one: cleared = true, and grown_radius and everybody's seen_radius are at least r
 //      from here on.
 // Everybody's `keep` candidate is then as good against the larger owner as it was against the
 // smaller: no commitment and no entry puts a bystander in conflict (design-b.md, section 9).
 void ask_for_room(const World& world, std::span<ContactView> contacts);
-
-// Leads an agent out of the way of an owner that is about to grow or has grown: a preference, like
-// release A's give_way, never a permission. Of agent `agent`, guided, with a goal and without a
-// dock; for every contact c with r = the largest of grown_radius and of reach(j, a) over the docks
-// a that are front, wanted, have an approach_speed > 0 and are not cleared yet; if r is more than
-// plain_radius and
-//   the station (target less arm) is nearer to the centre than H = r + radius + required_gap +
-//   comfort_margin, and it rides with the owner: its velocity is the owner's within
-//   static_speed_tolerance, or that of the turning body at that place
-// the way is radially outward to H. The contact with the most to go wins, then the lower id.
-// GiveWay with body = the contact and room = true: Status::Waiting, Reason::MakingRoom, and the
-// stall ladder does not run. Agents without a goal are not moved; ask_for_room names them.
-GiveWay make_room(const World& world, std::uint32_t agent);
 
 // Whose turn it is, from the state the tick began with, in two passes over the docks. Two docks
 // SHARE a corridor if they name the same socket or the same Socket::corridor other than no_id. i
@@ -227,9 +226,10 @@ void finish_docks(const World& world);
 // is Approach; no attitude for SocketMissing outside. While the order's status is no worse than
 // Waiting: outside the corridor phase Staging, or Align when Staged; and DockView::reason, if there
 // is one, as the reason, with status MissingTarget for SocketMissing, Valid for Aligning and
-// Withdrawing, else Waiting; with SocketTaken, CorridorTaken or OwnerCrowded, limiting_kind and
-// limiting_id = DockView::blocker. Without one an Approach order is Valid with reason None. A
-// conflict, a stall that needs help or a lost authority keeps release A's words.
+// Withdrawing, else Waiting; with SocketTaken, CorridorTaken, CorridorSwept or OwnerCrowded,
+// limiting_kind and limiting_id = DockView::blocker. Without one an Approach order is Valid with
+// reason None. A conflict or a lost authority keeps release A's words, and so does a stall that
+// needs help, but for an agent that is blocked while somebody is in its way: OwnerCrowded and who.
 void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
                 Guidance& order);
 

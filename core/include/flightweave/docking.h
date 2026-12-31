@@ -21,6 +21,8 @@
 //      Guidance then reports Phase::ReadyToRelease on every tick on which the way out is clear.
 //      On the next tick the host lets go: FlightState::Active, command and socket as they were.
 //      (Letting go unasked is accepted too; the agent then does the best it can.)
+//      While it is not clear, reason and limiting_id say why: CorridorTaken, CorridorSwept (that
+//      body is too near to the way out), NoWayOut, AxisInward, SocketMissing.
 //      A grant holds for the NEXT snapshot and lapses with it: an agent that is still locked
 //      there is asked about afresh, and only the phase of the last step() counts. Several agents
 //      may be granted on one tick; their ways out are clear of each other, so the host may let
@@ -29,17 +31,18 @@
 //      agent that has the grant and is not let go keeps those behind it waiting: take its
 //      command back (None) if it is to stay.
 //
-// THE OWNER'S SIZE. A contact counts as large enough to cover, docked, every agent that is
-// locked in a socket of it, in the corridor of one, or let in next. The library works that out
-// from the slot pose, so the host leaves the proxy as it is when it latches. A commitment alone
-// changes nothing: the contact grows when the agent is on its way in, and only at a moment at
-// which every other agent's way of stopping keeps clear of the larger sphere. Agents whose
-// station is too near for that are led out first (Reason::MakingRoom); while somebody does not
-// leave, the agent that wants in waits with Reason::OwnerCrowded and that one as the limiting
-// body. While the size is more than the proxy covers, the contact is one sphere, also if its
-// proxy is a compound one. An agent whose socket is no longer in the snapshot must be covered by
-// the proxy. An agent the host locks although the library had not let it in counts from that
-// tick on; then the sphere may grow over somebody, and that is the host's doing.
+// THE OWNER'S SIZE. A contact counts as large enough to cover, docked, every agent that is locked
+// in a socket of it, in the corridor of one, or let in next. The library works that out from the
+// slot pose, so the host leaves the proxy as it is when it latches. A commitment alone changes
+// nothing: the contact grows when the agent is on its way in, and only at a moment at which every
+// other agent's way of stopping keeps clear of the larger sphere. Agents whose station is too
+// near for that, or in the way in or out, are led aside first and return later
+// (Reason::MakingRoom). One without a goal is not moved. While somebody does not leave, the agent
+// that wants in waits with Reason::OwnerCrowded and that one as the limiting body. While the size
+// is more than the proxy covers, the contact is one sphere, also if its proxy is a compound one.
+// An agent whose socket is no longer in the snapshot must be covered by the proxy. An agent the
+// host locks although the library had not let it in counts from that tick on; then the sphere may
+// grow over somebody, and that is the host's doing.
 //
 // THE CORRIDOR. Release A keeps the bounding spheres of two bodies a gap apart, which no
 // latching can. So one pair of bodies, an agent and the owner of the socket it is committed

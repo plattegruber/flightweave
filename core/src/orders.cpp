@@ -326,7 +326,12 @@ Guidance make_order(const World& world, std::uint32_t agent, const Preference& p
     order.closest_gap = evaluation.closest_gap;
     order.time_to_violation = conflict ? evaluation.violation_time : infinity;
 
-    // --- Release B: what the socket has to say to it.
+    // --- Release B: led out of the way of a docking; and what the socket has to say to it.
+    if (self.give_way.active && self.give_way.room && order.reason == Reason::MakingRoom) {
+        const Named who = name_of(world, self.give_way.body);
+        order.limiting_kind = who.kind;
+        order.limiting_id = who.id;
+    }
     if (self.dock != npos) {
         const DockView& dock = world.docks[self.dock];
         const DockMemory& docking = world.dock_memory[self.dock];

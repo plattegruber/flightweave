@@ -397,6 +397,19 @@ TEST_CASE("dock: it steps back when it cannot enter for turn_time", "[docking][d
         CHECK(port.dock(1)->waiting_since + 2 >= port.now);
         CHECK(port.says(1, Status::Waiting, Reason::OwnerCrowded));
         CHECK(port.until([&] { return port.dock(2)->front; }, 1));
+        // And it goes on naming the one it stepped back for, all the way to its waiting place.
+        int unnamed = 0;
+        double farthest = 0;
+        for (int i = 0; i < 200; ++i) {
+            port.tick();
+            unnamed += port.says(1, Status::Waiting, Reason::OwnerCrowded) &&
+                       port.order(1).limiting_id == 3
+                               ? 0
+                               : 1;
+            farthest = std::max(farthest, length(port.agent(1).position));
+        }
+        CHECK(unnamed == 0);
+        CHECK(farthest > 25);
     }
     SECTION("on station and alone it keeps the turn") {
         port.seconds(4 * port.config.docking.turn_time);
@@ -891,6 +904,9 @@ TEST_CASE("dock: locked with command Withdraw it is told when the way out is cle
         port.add(2, {18, 0, 0});
         port.tick();
         CHECK(port.order(1).phase == Phase::Inactive);
+        CHECK(port.says(1, Status::NoControl, Reason::CorridorSwept));
+        CHECK(port.order(1).limiting_kind == Entity::Agent);
+        CHECK(port.order(1).limiting_id == 2);
         port.agent(2).position = {60, 60, 0};
         port.tick();
         CHECK(port.order(1).phase == Phase::ReadyToRelease);
@@ -912,6 +928,34 @@ TEST_CASE("dock: locked with command Withdraw it is told when the way out is cle
         port.tick();
         CHECK(port.order(1).phase == Phase::ReadyToRelease);
         CHECK(port.order(2).phase == Phase::Inactive);
+        CHECK(port.says(2, Status::NoControl, Reason::CorridorTaken));
+        CHECK(port.order(2).limiting_kind == Entity::Agent);
+        CHECK(port.order(2).limiting_id == 1);
+        // And the one that has the grant says nothing of the kind.
+        CHECK(port.says(1, Status::NoControl, Reason::NotGuided));
+        CHECK(port.order(1).limiting_kind == Entity::None);
+    }
+    SECTION("the socket is not in the snapshot") {
+        port.sockets.clear();
+        port.tick();
+        CHECK(port.order(1).phase == Phase::Inactive);
+        CHECK(port.says(1, Status::NoControl, Reason::SocketMissing));
+    }
+    SECTION("the way out leads through the owner") {
+        port.socket(1).axis = {-1, 0, 0};
+        port.tick();
+        CHECK(port.order(1).phase == Phase::Inactive);
+        CHECK(port.says(1, Status::NoControl, Reason::AxisInward));
+        CHECK(port.order(1).limiting_id == owner_id);
+    }
+    SECTION("another socket that is empty does not make its way out longer") {
+        // With the size the owner would have with it in there the way out ended 26 m out and not
+        // 19 m, and one that stands 31 m out with no order to go anywhere held it for ever.
+        port.add_socket(2, {0, 1, 0});
+        port.add(2, {31, 0, 0});
+        port.tick();
+        INFO(describe(port.order(1).reason) << " " << port.order(1).limiting_id);
+        CHECK(port.order(1).phase == Phase::ReadyToRelease);
     }
 }
 

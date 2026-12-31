@@ -220,6 +220,7 @@ Path first_way_out(const World& world, const DockView& dock);
 // any of them, and a locked agent that is still there is asked about afresh. Writes
 // World::contingency, intent and their bounds of the agents granted (nobody reads a locked
 // agent's), and leaves World::agents as it found it.
+// One that is refused says why in its order: Reason and limiting body (status.h, release B).
 void grant_releases(const World& world, std::span<ActiveBody> scratch, std::span<Guidance> orders);
 
 }  // namespace flightweave::detail
