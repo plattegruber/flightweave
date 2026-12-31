@@ -392,10 +392,6 @@ struct ActiveBody {
     double anticipation = 0;   // s, how far the intents are compared
     double horizon = infinity;  // s, how far the contingency is checked; infinity under I
     double share = 1;          // 0..1, this agent's share of the comfort gap
-    // Release B, a pair with a dock in it (select.h): its new contingencies keep more, `late_other`
-    // m for the other body's sake and what late_by() says of its own. Such a pair is never culled.
-    bool has_dock = false;
-    double late_other = 0;
     bool invariant = false;    // under check I (else under check F)
     bool check_contingency = true;  // false: provably clear for every candidate (culled)
     bool check_intent = true;       // false: provably beyond comfort for every candidate
@@ -403,6 +399,9 @@ struct ActiveBody {
     // it (same rest velocity, or not on station itself; select.cpp, list_bodies).
     bool intent_exempt = false;
     bool has_side = false;
+    // Release B, a pair with a dock in it: its new contingencies keep more, what late_by() says of
+    // both (select.h). Such a pair is never culled.
+    bool has_dock = false;
     Vec3 side{};               // unit: pass with this agent displaced along +side
 };
 

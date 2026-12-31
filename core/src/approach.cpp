@@ -776,11 +776,7 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Retreat&
     for (ActiveBody& body : bodies) {
         // What its first plan will be asked for (select.h, late_by).
         body.has_dock = true;
-        body.late_other = plan.astray;
-        if (body.body.kind == Entity::Agent) {
-            body.late_other += late_by(world, body.body.index, world.contingency[body.body.index]);
-        }
-        body.required_gap += world.config->docking.release_margin;
+        body.required_gap += world.config->docking.release_margin + plan.astray;
         body.stop_gap = body.required_gap;
         body.comfort_gap = body.required_gap;
         body.anticipation = 0;

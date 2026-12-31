@@ -589,9 +589,29 @@ Vec3 acting(const AgentMemory& memory, Tick tick) {
 // Never of `keep`: what was certified with it may use it up.
 double asked_for_delay(const World& world, std::uint32_t agent, const Candidate& candidate,
                        const ActiveBody& body, const Path& contingency) {
-    return body.has_dock && candidate.index != candidate::keep
-                   ? late_by(world, agent, contingency) + body.late_other
-                   : 0.0;
+    if (!body.has_dock || candidate.index == candidate::keep) {
+        return 0.0;
+    }
+    const std::uint32_t other = body.body.index;
+    return late_by(world, agent, contingency) +
+           (body.body.kind == Entity::Agent ? late_by(world, other, world.contingency[other])
+                                            : 0.0);
+}
+
+// Marks the pairs with a dock in them (ActiveBody::has_dock).
+void mark_docks(const World& world, std::uint32_t agent, std::span<ActiveBody> bodies) {
+    // Without a plan to keep, one that has just been let go say, nothing is gained by turning down
+    // what keeps the required gap.
+    if (!world.memory[agent].has_plan) {
+        return;
+    }
+    const std::uint32_t mine = world.agents[agent].dock;
+    const bool inside = mine != npos && in_corridor(world.dock_memory[mine]);
+    for (ActiveBody& body : bodies) {
+        body.has_dock = body.body.kind == Entity::Agent
+                                ? mine != npos || world.agents[body.body.index].dock != npos
+                                : inside;
+    }
 }
 
 // Lists the bodies; no culls. See collect_bodies.
@@ -603,9 +623,6 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
     const Selection& selection = config.selection;
     std::uint32_t count = 0;
     PairStrengths strengths;
-    // Without a plan to keep, one that has just been let go say, nothing is gained by turning down
-    // what keeps the required gap.
-    const bool planned = world.memory[agent].has_plan;
 
     const auto add = [&](BodyRef ref) {
         if (count >= out.size()) {
@@ -617,15 +634,6 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
         const Kinematics other = kinematics(world, ref);
         body.required_gap = required_gap(world, agent, ref);
         body.stop_gap = body.required_gap;
-        if (ref.kind == Entity::Agent) {
-            body.has_dock = planned && (me.dock != npos || world.agents[ref.index].dock != npos);
-            if (body.has_dock) {
-                body.late_other = late_by(world, ref.index, world.contingency[ref.index]);
-            }
-        } else {
-            body.has_dock =
-                    planned && me.dock != npos && in_corridor(world.dock_memory[me.dock]);
-        }
 
         const Vec3 r = me.position - other.position;
         const Vec3 v = me.velocity - other.velocity;
@@ -705,6 +713,9 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
     }
     for (std::uint32_t c = 0; c < world.contacts.size(); ++c) {
         add(BodyRef{Entity::Contact, c});
+    }
+    if (!world.docks.empty()) {
+        mark_docks(world, agent, out.first(count));
     }
     return count;
 }
