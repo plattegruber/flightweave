@@ -52,8 +52,8 @@ What works:
 | A03, head-on and one-sided encounters | **Passes**: 4.5 m to 4.7 m clear in six variants; the deliberately unavoidable one is reported on the first decision |
 | A04, membership and a moving home | **Passes**, on a mission the reference host defines, because the brief gives no numbers |
 | A05, replay and bad inputs | **Passes**: replay, shuffled input and 24, 60 and 144 Hz render loops are identical tick for tick |
-| B01, docking with a turning, moving socket | **Passes**: ready to latch at 32.00 s, at most 2.3 cm and 2.2 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 386 ticks broke no rule |
-| B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.55 s; through JetSelect as well |
+| B01, docking with a turning, moving socket | **Passes**: ready to latch at 31.95 s, at most 2.4 cm and 2.3 cm/s off (5 cm and 5 cm/s allowed); let go with the socket's own velocity; orders cut off at each of 385 ticks broke no rule |
+| B02, six drones for four seats | **Passes**: the pinned drone gets its seat, a taken seat is reported and waited for, a drone called back 10 cm before its seat backs out, all four seats filled at 87.50 s; through JetSelect as well |
 | Tests | 691 of 691 pass with every option on, with g++ 13.3 (Release). 661 with the default options. Two of them hold three docking flights that are **known failures**, listed with what fails in them ([docs/design-b.md](docs/design-b.md#15-known-risks)). CI runs them with GCC, Clang, AppleClang and MSVC, and under Clang's address and undefined-behaviour sanitizers |
 | No heap allocation in `step()` | Measured: none on any tick of any benchmark flight |
 
@@ -61,7 +61,7 @@ What works in tests only, and has not been through an acceptance flight:
 
 | | State |
 |---|---|
-| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, not reviewed yet.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In the last 3,000 flights of the hardest crowd one drone came to 0.29 m of a crossing body where 1 m is required; about 5 % of the flights reported a conflict, and in about 4 % a drone did not dock. Read [the limits](docs/limitations.md#docking) first |
+| Docking in traffic, with noise, lost orders and bodies in the way; `assign()` beyond B02 | **Repaired, not reviewed yet.** Flown by about 80 scenes, by trials with unequal engines, crossing bodies and escorts, and by random crowds. In the last 1,500 flights of the hardest crowd 1 broke a rule (7 before the repairs), 5 % reported a conflict, and in 3 % a drone did not dock (15 % before). Three flights that break a rule are known and open. Read [the limits](docs/limitations.md#docking) first |
 | Waypoint routes and corridors | Flown by tests. A corridor is **advisory**: an agent that must go round something leaves it, stays `Valid`, and reports it (`RouteBlocked`, `needs_new_route`). It is not a keep-out |
 | Leaving a station that is in the way of a vessel, an obstacle or another formation | Flown by tests and by generated scenes. Local, one body at a time; a few `UnavoidableConflict` reports in the generated scenes are unexplained |
 | Command latency, per-axis limits, loss of authority, a control point off the body origin | Unit tests and single flights |

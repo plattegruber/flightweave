@@ -397,9 +397,12 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   than 1 m (before: 62). **What remains:** in 4,129 flights with random crossings, lag and latency 7
   came nearer than 1 m, the nearest 0.55 m, all with a declared lag of 0.07 s or more, and none
   touched (before: 109 and 52). In the 9,000 flights of the wider crowd one weak drone (1.2 m/s²)
-  came to 0.85 m of a body, for half a second. **Open:** in 3,000 later flights of that crowd one drone came
-  to 0.29 m of a crossing body, for six seconds (`flightweave_school --crowd-docking 310669 1`; lag 0.26 s,
-  noise, 6 % of the orders lost). Before the repairs this flight was clean. If the orders stop as well while a body crosses the way out, nobody
+  came to 0.85 m of a body, for half a second. **Open:** three known flights of that crowd break a rule and did
+  not before the repairs. A drone leaves its corridor by 15 m sideways, near nobody (seed 321441; 17 % of
+  the orders lost); a crossing body meets an escort, spheres overlapping by 0.81 m (402551); two escorts
+  come to 0.15 m of each other (403715). To see one:
+  `flightweave_school --crowd-docking 321441 1`. Over the same 1,500 flights 1 broke a rule and 46 had a
+  drone that never docked; with the code before the repairs it was 7 and 223. If the orders stop as well while a body crosses the way out, nobody
   is there to avoid it.
 - **Repaired: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
   cases tried. It is led out of the way now, and all 84 get ready.
@@ -420,7 +423,7 @@ What else a host will notice:
   `Socket::approach_speed` (0.46 m at 1.2 m/s). This is as before: it brakes as hard as it may from
   the first order on. How far it can dip at most is stated at `approach_speed` in `docking.h`. It is
   in its funnel and on its way out.
-- **`ReadyToLatch` is judged on the snapshots**, at 80 % of each tolerance, so that the motion between
+- **`ReadyToLatch` is judged on the snapshots**, at 95 % of the position and 80 % of each other tolerance, so that the motion between
   two of them and rounding do not break the hold. With sensor noise larger than the other 20 % the
   true motion can still leave a tolerance during `hold_time`.
 - **What else the wider crowd showed**, in 9,000 flights. `ReadyToLatch` was wrong on one step in
