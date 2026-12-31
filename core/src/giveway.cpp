@@ -244,7 +244,7 @@ void apply_give_way(AgentView& agent, AgentMemory& memory) {
         return;
     }
     agent.target.position = agent.give_way.station + agent.give_way.offset;
-    if (agent.give_way.room) {
+    if (agent.give_way.room || agent.give_way.refuge) {
         agent.target.velocity = agent.target.velocity + agent.give_way.velocity;
         agent.target.acceleration = agent.target.acceleration + agent.give_way.acceleration;
     }

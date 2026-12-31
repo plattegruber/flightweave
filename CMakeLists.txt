@@ -57,6 +57,7 @@ set(FLIGHTWEAVE_SOURCES
   ${PROJECT_SOURCE_DIR}/core/src/detour.cpp
   ${PROJECT_SOURCE_DIR}/core/src/diagnostics.cpp
   ${PROJECT_SOURCE_DIR}/core/src/dock.cpp
+  ${PROJECT_SOURCE_DIR}/core/src/dodge.cpp
   ${PROJECT_SOURCE_DIR}/core/src/flock.cpp
   ${PROJECT_SOURCE_DIR}/core/src/giveway.cpp
   ${PROJECT_SOURCE_DIR}/core/src/hashing.cpp

@@ -600,7 +600,6 @@ struct KnownFailure {
 constexpr KnownFailure known_failures[] = {
         // The way out it leaves by is certified and the one of going on is not, so it leaves.
         {"3c: a body stops 19 m out, 0.5 m/s", "1 gets ready within 200 s, not -1.00"},
-        {"3c: a body stops 27 m out, 0.5 m/s", "1 gets ready within 200 s, not -1.00"},
 };
 // Of the crowd: the seed, and that conflicts are reported in it. No rule of the checker is broken.
 constexpr const char* known_crowd_conflict = "crowd 138: ";

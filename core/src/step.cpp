@@ -20,7 +20,8 @@
 //                          certified (memory's if it has a plan, else the target's, else the
 //                          present velocity), planning_limits. Then who has to do with a
 //                          socket: resolve_docks, grant_corridors, dock_targets (dock.h).
-//                          Then give_way (or make_room beside a docking) for every agent
+//                          Then give_way (or make_room beside a docking, or refuge beside
+//                          the owner of its socket) for every agent
 //                          (from the state the tick began with), and per agent again:
 //                          apply_give_way, remainder_path and remainder_intent into
 //                          World::contingency / intent (approach_remainder and
@@ -58,6 +59,7 @@
 #include "checks.h"
 #include "diagnostics.h"
 #include "dock.h"
+#include "dodge.h"
 #include "giveway.h"
 #include "membership.h"
 #include "model.h"
@@ -292,6 +294,9 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
             if (room.active) {
                 agents[k].give_way = room;
             }
+        }
+        if ((agents[k].dock != detail::npos && !inside(k)) || agents[k].beside != detail::npos) {
+            agents[k].give_way = detail::refuge(model, index);
         }
     }
     for (std::size_t k = 0; k < agent_count; ++k) {

@@ -109,7 +109,8 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //     OwnerCrowded      DockMemory::cleared (ask_for_room)
 //     NoWayOut          entry_test
 //     CorridorSwept     corridor_forecast < infinity
-//     CorridorTaken     candidate `preferred` below is not tier 0
+//     and last, candidate `preferred` below is not tier 0: NoWayOut because of the owner,
+//                       CorridorTaken because of an agent with a dock, else OwnerCrowded
 //   Then stage Inside, front and cleared false, turn_tick = tick, turn_best = the depth.
 //   INSIDE. Candidates, each with its plan_retreat() as contingency, evaluated by evaluate()
 //   against every body but the owner (collect_bodies with cull = false; rest velocity V) and
@@ -139,24 +140,34 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   clearance everybody keeps from the owner's proxy, and has to wait there, or where it is, until
 //   the way out is free. If a body that nobody guides comes too near then, it becomes Leaving with
 //   stepped_back = CorridorSwept: it does not turn round, and enters again as everybody does.
+//   HELD UP. Inside, slower than a fifth of approach_speed and more than twice capture.position
+//   from the socket, with a `preferred` that is not tier 0 because of an agent: DockView::held_up
+//   is that agent, and dock_order() says so.
 //   SOMEBODY IS IN THE WAY. The certificate says what happens if the orders stop. When the best is
 //   tier 3 or 4 because of somebody else than the owner, or tier 1 because of an agent (at rest with
 //   the owner it is carried there later), or when what it leads to comes too near to somebody though
 //   the plan does not (Leaving; Inside, unless `preferred` is tier 0), it is chosen by what each way
-//   really gives, from where the body is, on the axis or beside it, for as long as leaving takes, its brake
-//   and traffic_dwell included:
+//   really gives, from where the body is, on the axis or beside it, for all of max_forecast_steps
+//   (of guided agents, and for `preferred` and `coast` Inside: only for as long as leaving takes,
+//   its brake and traffic_dwell included):
 //     Leaving   out at withdraw_speed (`preferred`), `brake`, stay (`coast`), and, if the socket is
-//               still there and free, in at approach_speed (`nudge`)
+//               still there and free and the body not outside S yet, in at approach_speed (`nudge`)
 //     Inside    in at approach_speed (`preferred`), stay (`coast`), `brake`
 //     and what is left of the last plan (`keep`) if the owner's velocity is the one it ends at.
 //   The ways along the axis begin with the speed along it that the body has now.
 //   For each: the least gap beyond required_gap to every body but the owner that nobody guides, and
 //   to the guided ones on their plans too (one without a goal: on its intent, it goes on as it is) if
-//   the invariant is lost (tier 4) or an agent is what the best plan meets (tier 1 or 3). First
-//   those that keep the gap (and, going in, are not in the way of what comes through the corridor);
-//   of them those whose own way out is certified and not in conflict; of those the first; if there
-//   is none, the one with the largest Retreat::margin. If none keeps the gap, the one that keeps the
-//   most of it.
+//   the invariant is lost (tier 4) or an agent is what the best plan meets (tier 1 or 3).
+//   A way out ends as an ordinary agent beside the owner, and what comes over that place does not
+//   find it there: if the way itself does not keep the gap, it counts up to where the agent parts
+//   from the corridor (outside S, and on a plain brake or as deep as depth_to_part_at()), and from
+//   there on the best manoeuvre of dodge.h counts. A way that stays or goes in and keeps the gap
+//   only for as long as leaving takes counts with that gap.
+//   First those that keep the gap (and, going in, are not in the way of what comes through the
+//   corridor); of them those that do it for certain: by the way itself, or by a dodge with a metre
+//   to spare; of them those whose own way out is certified and not in conflict; of those the first;
+//   if there is none, the one with the largest Retreat::margin. If none keeps the gap, the one that
+//   keeps the most of it.
 //   Inside, a best plan of tier 0 with nobody in its way gives way only to one that keeps the gap
 //   and is certified, looked at for all of max_forecast_steps: a body that comes over the socket
 //   later than leaving takes would find the one that stayed.
@@ -168,8 +179,9 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   any more. New plans are asked for more than the required gap (select.h, late_by) so that the
 //   last one can be kept in their place; when it cannot, they are looked at again without that.
 //   WHO SLOWS DOWN IS STILL THERE. If something else than `preferred` has won, Inside, and somebody
-//   nobody guides comes through while it stays where it is, but not if it goes on in, both looked at
-//   for all of max_forecast_steps: then it goes on in, if that is certified and below tier 3.
+//   nobody guides comes through while it stays where it is, or it is because of such a one that
+//   `brake` or `keep` has won, and nobody comes through if it goes on in, both looked at for all of
+//   max_forecast_steps: then it goes on in, if that is certified and below tier 3.
 //   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
 //   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
 //   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on
@@ -227,6 +239,11 @@ void approach_schedule(const World& world, const DockView& dock, AgentMemory& me
 // at the last tick: plan_retreat() with commit w x (w x r) for dt and nothing in flight but
 // zeros. World::contingency until it decides, so that nobody plans round a brake it cannot fly.
 Path first_way_out(const World& world, const DockView& dock);
+
+// The way out that grant_releases() looks at for locked agent `agent`, whose socket and owner are
+// there (dock.h, locked_dock), and `asked`: what that way must keep from everybody beyond the
+// required gap. For the room it needs (room.h). Leaves World::agents as it found it.
+Path way_if_let_go(const World& world, std::uint32_t agent, double& asked);
 
 // Which of the agents that are still locked, with command Withdraw, may the host let go? Asked
 // when all orders are made. In order of higher priority, then lower id, each is refused if

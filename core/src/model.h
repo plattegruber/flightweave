@@ -142,6 +142,9 @@ struct GiveWay {
     // Release B: out of the room a docking needs (room.h, make_room). `body` is the one that docks,
     // or the owner. Reason MakingRoom.
     bool room = false;
+    // Release B: beside an owner: to where it is clear of the body and of the owner until the body
+    // is gone (dodge.h, refuge), and not only of the body's track.
+    bool refuge = false;
     BodyRef body{};   // what it gives way to
     Vec3 station{};   // m, the target position it gave up
     Vec3 offset{};    // m, reference axes: stand-off = station + offset
@@ -177,6 +180,9 @@ struct AgentView {
                                      // deciding later classify this one by the plan they see
     double spacing = 0;              // m, preferred spacing before the trait factor
     std::uint32_t dock = npos;       // index into World::docks; npos: nothing to do with a socket
+    // Release B: index into World::contacts of the owner beside which it stays, called back and
+    // with nowhere else to go (dock.h, dock_targets); npos.
+    std::uint32_t beside = npos;
 };
 
 struct ContactView {
@@ -274,6 +280,8 @@ struct DockView {
     Reason reason = Reason::None;  // why it is not wanted in, or not let in
     // SocketTaken, CorridorTaken: who has it or goes first. OwnerCrowded: who is in the way.
     BodyRef blocker{};
+    // Inside, wanted, and standing still short of the socket: the agent the way on is not clear of.
+    BodyRef held_up{};
     Quat orientation{};           // the attitude to have at the decision instant
     double retreat_margin = infinity;  // of the plan chosen this tick (AgentDebug)
     // m. How far it may be from the end of its published way out (Retreat::astray); 0 outside a

@@ -7,6 +7,7 @@
 #include "bounds.h"
 #include "canonical.h"
 #include "dock.h"
+#include "dodge.h"
 #include "path.h"
 #include "planning_limits.h"
 #include "select.h"
@@ -27,6 +28,8 @@ constexpr int max_depths = 200;
 constexpr int max_speeds = 3;            // approach_speed, and its half, and its quarter
 constexpr double step_out = 0.1;         // m: how closely depth_to_part_at looks
 constexpr int max_steps_out = 20;
+// m. A dodge is flown by release A's selection, not by the plain manoeuvre it is judged by.
+constexpr double dodge_margin = 1.0;
 constexpr int finer_speeds = 2;          // then twice the middle to the next larger one
 
 const DockMemory& memory_of(const World& world, const DockView& dock) {
@@ -384,6 +387,9 @@ bool at_the_gate(const World& world, std::uint32_t index, const AgentMemory& mem
 struct Trail {
     std::array<Vec3, max_forecast_steps + 1> place{};
     int count = 0;
+    int near = max_forecast_steps + 1;  // how many of them are looked at for guided agents
+    // s, from when on it is a plain brake: a plan's. Along the axis at a speed: -1, not known.
+    double plain_from = -1;
 };
 
 // m, the depth at which a body on its way out at withdraw_speed becomes an ordinary agent: where it
@@ -439,6 +445,7 @@ int places_to_leave(const World& world, const DockView& dock, double parting = 0
 // further out at `parting`, it brakes as release A does.
 void follow_axis(const World& world, const DockView& dock, double speed, Trail& trail,
                  double parting = 0) {
+    trail.plain_from = -1;
     const AgentView& me = world.agents[dock.agent];
     const Gains gains = approach_gains(world, me.planning);
     const double brake = me.planning.contingency_brake;
@@ -495,6 +502,7 @@ void follow_path(const Path& path, Trail& trail) {
     for (int k = 0; k < trail.count; ++k) {
         trail.place[static_cast<std::size_t>(k)] = state_at(path, forecast_step * k).position;
     }
+    trail.plain_from = path.count > 0 ? path.rest_time - path.segments[path.count - 1].duration : 0;
 }
 
 // Has nobody told guided agent `k` where to go?
@@ -517,7 +525,8 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
                   int stops = max_forecast_steps) {
     const AgentView& me = world.agents[dock.agent];
     double least = infinity;
-    const auto meet = [&](BodyRef body, const auto& place, const auto& radius) {
+    const double grown = world.config->safety.max_horizon;  // s, as far as uncertainty grows here
+    const auto meet = [&](BodyRef body, int count, const auto& place, const auto& radius) {
         double asked = required_gap(world, dock.agent, body);
         const auto at = [&](int k) {
             // Once it has stopped it goes with the owner (its turning is left out).
@@ -529,11 +538,11 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
         Vec3 before = at(0) - place(0.0);
         const double now = length(before) - me.radius - radius(0.0) - standing_drift;
         asked = now < asked ? now : asked;
-        for (int k = 1; k < trail.count; ++k) {
+        for (int k = 1; k < count; ++k) {
             const double t = forecast_step * k;
             const Vec3 then = at(k) - place(t);
-            const double spare =
-                    chord_closest(before, then).distance - me.radius - radius(t) - asked;
+            const double spare = chord_closest(before, then).distance - me.radius -
+                                 radius(t < grown ? t : grown) - asked;
             least = spare < least ? spare : least;
             before = then;
         }
@@ -541,7 +550,7 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
     for (std::uint32_t k = 0; k < world.contacts.size(); ++k) {
         const ContactView& contact = world.contacts[k];
         if (k != dock.contact) {
-            meet(BodyRef{Entity::Contact, k},
+            meet(BodyRef{Entity::Contact, k}, trail.count,
                  [&](double t) { return contact.position + contact.velocity * t; },
                  [&](double t) { return contact_radius_at(contact, t); });
         }
@@ -552,10 +561,61 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
             continue;
         }
         const Path& path = foreseen(world, k);
-        meet(BodyRef{Entity::Agent, k}, [&](double t) { return state_at(path, t).position; },
+        meet(BodyRef{Entity::Agent, k},
+             other.guided && trail.near < trail.count ? trail.near : trail.count,
+             [&](double t) { return state_at(path, t).position; },
              [&](double t) { return radius_at(path, t); });
     }
     return least;
+}
+
+// room_along() of a way out. At its end it is an ordinary agent, and can get out of the way
+// (dodge.h): what the trail does after that counts only if it is better than any dodge.
+struct RoomOut {
+    double room = 0;    // m
+    bool sure = false;  // it keeps the gap by itself, or by dodge_margin
+};
+RoomOut room_out(const World& world, const DockView& dock, const Trail& trail, bool guided) {
+    const double as_it_is = room_along(world, dock, trail, guided);
+    if (!(as_it_is < 0)) {
+        return {as_it_is, true};
+    }
+    const auto place = [&](int k) { return trail.place[static_cast<std::size_t>(k)]; };
+    // S is not enough: until its plan is a plain brake it stays on the axis (keep_docks, is_out).
+    const double distance =
+            trail.plain_from < 0
+                    ? length(dock.seat + dock.shape.axis * depth_to_part_at(world, dock))
+                    : dock.keep_out;
+    const auto outside = [&](int k) {
+        const double t = forecast_step * k;
+        return t >= trail.plain_from &&
+               length(place(k) - dock.owner.position - dock.owner.velocity * t) >= distance;
+    };
+    int left = 1;
+    while (left < trail.count && !outside(left)) {
+        ++left;
+    }
+    if (left >= trail.count) {
+        return {as_it_is, false};
+    }
+    Trail first = trail;
+    first.count = left + 1;
+    first.near = first.near < first.count ? first.near : first.count;
+    const double until_then = room_along(world, dock, first, guided);
+    if (!(until_then > as_it_is)) {
+        return {as_it_is, false};
+    }
+    DodgeStart start;
+    start.agent = dock.agent;
+    start.owner = dock.contact;
+    start.owner_now = dock.owner;
+    start.keep_out = dock.keep_out;
+    start.since = forecast_step * left;
+    start.position = place(left);
+    start.velocity = (place(left) - place(left - 1)) * (1.0 / forecast_step);
+    const double then = best_dodge(world, start, dodge_margin).room;
+    const double best = then < until_then ? then : until_then;
+    return {best > as_it_is ? best : as_it_is, until_then >= 0 && then >= dodge_margin};
 }
 
 // May it still go on in? Whatever took its right to the corridor from it, the socket has to be
@@ -579,25 +639,33 @@ bool meets_agent(const Evaluation& seen) {
 
 // room_along() of what the search has chosen. Agents that are guided keep clear of a plan that is
 // certified against theirs; they count only when that is lost.
-double room_ahead(const DockSearch& search, const DockMemory& mine) {
+RoomOut room_ahead(const DockSearch& search, const DockMemory& mine) {
     const World& world = search.world;
     const DockView& dock = search.dock;
     const std::uint8_t chosen = search.decision.chosen.index;
+    const bool leaving = mine.stage == DockStage::Leaving;
     const double parting = parts_at(world, dock, mine);
     Trail trail;
-    trail.count = places_to_leave(world, dock, parting);
-    if (chosen == candidate::brake || chosen == candidate::keep) {
-        follow_path(search.plan.path, trail);
-    } else {
-        const double speed = mine.stage == DockStage::Leaving
-                                     ? -world.config->docking.withdraw_speed
-                             : chosen == candidate::preferred ? dock.approach_speed
-                             : chosen == candidate::nudge     ? 0.25 * dock.approach_speed
-                                                              : 0.0;
+    trail.near = places_to_leave(world, dock, parting);
+    const bool guided = search.decision.evaluation.tier == tier::invariant_lost;
+    if (chosen == candidate::brake || chosen == candidate::keep || leaving) {
+        trail.count = max_forecast_steps + 1;
+        if (chosen == candidate::preferred) {
+            follow_axis(world, dock, -world.config->docking.withdraw_speed, trail, parting);
+        } else {
+            follow_path(search.plan.path, trail);
+        }
+        return room_out(world, dock, trail, guided);
+    }
+    trail.count = trail.near;
+    {
+        const double speed = chosen == candidate::preferred ? dock.approach_speed
+                             : chosen == candidate::nudge   ? 0.25 * dock.approach_speed
+                                                            : 0.0;
         follow_axis(world, dock, speed, trail, parting);
     }
-    return room_along(world, dock, trail,
-                      search.decision.evaluation.tier == tier::invariant_lost);
+    const double room = room_along(world, dock, trail, guided);
+    return {room, !(room < 0)};
 }
 
 // Inside, but it has just come out of S again and goes on out: something came, and its plan was to
@@ -686,10 +754,11 @@ bool soon_out(const World& world, const DockView& dock, const Retreat& way) {
     }
     const double steps = way.path.rest_time / forecast_step;
     Trail trail;
-    trail.count = steps < max_forecast_steps - 1 ? static_cast<int>(steps) + 2
-                                                 : max_forecast_steps + 1;
+    trail.count = max_forecast_steps + 1;
+    trail.near = steps < max_forecast_steps - 1 ? static_cast<int>(steps) + 2
+                                                : max_forecast_steps + 1;
     follow_path(way.path, trail);
-    return !(room_along(world, dock, trail, true) < 0);
+    return !(room_out(world, dock, trail, true).room < 0);
 }
 
 // The best plan there is leads into somebody, or what comes of it does. The plans say what would
@@ -709,6 +778,7 @@ void take_clearest(DockSearch& search, const DockMemory& mine, bool sound) {
     struct Best {
         bool found = false;
         bool keeps = false;
+        bool sure = false;
         bool certified = false;
         double room = -infinity;
         std::uint8_t index = 0;
@@ -718,34 +788,56 @@ void take_clearest(DockSearch& search, const DockMemory& mine, bool sound) {
     } best;
     const double parting = parts_at(world, dock, mine);
     Trail trail;
-    trail.count = sound ? max_forecast_steps + 1 : places_to_leave(world, dock, parting);
+    trail.count = max_forecast_steps + 1;
+    const int soon = places_to_leave(world, dock, parting);
+    trail.near = sound ? trail.count : soon;
     const auto weigh = [&](std::uint8_t index, Vec3 acceleration, const Retreat& way,
-                           bool swept) {
-        const double room = room_along(world, dock, trail, guided);
+                           bool swept, bool out) {
+        RoomOut ahead;
+        if (out) {
+            ahead = room_out(world, dock, trail, guided);
+        } else {
+            ahead = {room_along(world, dock, trail, guided), true};
+            if (ahead.room < 0 && soon < trail.count) {
+                // Whoever comes after the time that leaving takes can still be left to.
+                Trail first = trail;
+                first.count = soon;
+                const double until_then = room_along(world, dock, first, guided);
+                ahead = until_then >= 0 ? RoomOut{until_then, false} : ahead;
+            }
+        }
+        const double room = ahead.room;
         const Evaluation seen = search.judge(index, acceleration, way, 0, false);
         const bool keeps = room >= 0 && !swept;
+        const bool sure = keeps && ahead.sure;
         const bool certified = way.certified && seen.tier < tier::conflict;
         // Of two ways that are not certified, the one that comes less near to the owner.
         const bool safer = certified != best.certified ? certified
                                                        : !way.certified && !best.way.certified &&
                                                                  way.margin > best.way.margin;
         const bool wins = !best.found || (keeps != best.keeps               ? keeps
+                                          : sure != best.sure          ? sure
                                           : keeps || room == best.room ? safer
                                                                        : room > best.room);
         if (wins) {
-            best = {true, keeps, certified, room, index, acceleration, way, seen};
+            best = {true, keeps, sure, certified, room, index, acceleration, way, seen};
         }
     };
     const auto along_axis = [&](std::uint8_t index, double speed, bool swept) {
+        // Inside, with nobody in the corridor before it is latched: what comes later is no reason
+        // against staying, and it leaves when that is near.
+        trail.count = speed < 0 || leaving || dock.swept || sound ? max_forecast_steps + 1
+                                                                  : trail.near;
         follow_axis(world, dock, speed, trail, parting);
         const Vec3 acceleration = approach_law(world, dock, mine, me, search.head, speed);
-        weigh(index, acceleration, search.after(acceleration), swept);
+        weigh(index, acceleration, search.after(acceleration), swept, speed < 0);
+        trail.count = max_forecast_steps + 1;
     };
     const auto flee = [&] {
         const Vec3 acceleration = search.flight();
         const Retreat way = search.after(acceleration);
         follow_path(way.path, trail);
-        weigh(candidate::brake, acceleration, way, false);
+        weigh(candidate::brake, acceleration, way, false, true);
     };
 
     // The last plan, while the owner moves as it did then: it was clear when it was made.
@@ -757,14 +849,16 @@ void take_clearest(DockSearch& search, const DockMemory& mine, bool sound) {
         }
         const Retreat way = approach_remainder(world, dock, mine, plan);
         follow_path(way.path, trail);
-        weigh(candidate::keep, {}, way, false);
+        weigh(candidate::keep, {}, way, false, true);
     };
 
     if (leaving) {
         along_axis(candidate::preferred, -world.config->docking.withdraw_speed, false);
         flee();
         along_axis(candidate::coast, 0, false);
-        if (socket_awaits(world, dock, mine)) {
+        // Once it is out it has no business in there any more, and can dodge better where it is.
+        if (socket_awaits(world, dock, mine) &&
+            length(me.position - dock.owner.position) < dock.keep_out) {
             along_axis(candidate::nudge, mine.approach_speed,
                        corridor_forecast(world, dock, mine.approach_speed) < infinity);
         }
@@ -975,7 +1069,14 @@ void go_on_in(DockSearch& search, const DockMemory& mine) {
     Trail trail;
     trail.count = max_forecast_steps + 1;
     follow_axis(world, dock, 0, trail);
-    if (!(room_along(world, dock, trail, false) < 0)) {
+    // The orders may stop at any time, but as a rule they do not; and `brake`, or `keep` once its
+    // coast is over, does leave: out of a socket nobody comes near, in front of somebody.
+    const BodyRef who = search.decision.preferred.limiter;
+    const bool leaves = (search.decision.chosen.index == candidate::brake ||
+                         search.decision.chosen.index == candidate::keep) &&
+                        (who.kind == Entity::Contact ||
+                         (who.kind == Entity::Agent && !world.agents[who.index].guided));
+    if (!leaves && !(room_along(world, dock, trail, false) < 0)) {
         return;
     }
     follow_axis(world, dock, dock.approach_speed, trail);
@@ -1332,7 +1433,12 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
             const BodyRef limiter = decision.evaluation.limiter;
             before.put_back();
             const bool by_owner = limiter == BodyRef{Entity::Contact, dock.contact};
-            dock.reason = by_owner ? Reason::NoWayOut : Reason::CorridorTaken;
+            // Somebody who wants in as well is before it. Anybody else has been asked to make room.
+            const bool docking = limiter.kind == Entity::Agent &&
+                                 world.agents[limiter.index].dock != npos;
+            dock.reason = by_owner  ? Reason::NoWayOut
+                          : docking ? Reason::CorridorTaken
+                                    : Reason::OwnerCrowded;
             dock.blocker = by_owner ? BodyRef{} : limiter;
             return false;
         }
@@ -1399,7 +1505,7 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
             const Evaluation& seen = decision.evaluation;
             const bool someone = (seen.tier >= tier::conflict || meets_agent(seen)) &&
                                  !(seen.limiter == BodyRef{Entity::Contact, dock.contact});
-            if (someone || room_ahead(search, mine) < 0) {
+            if (someone || !room_ahead(search, mine).sure) {
                 if (is_out(world, dock, mine, memory)) {
                     // Out here it can go round what comes as well as anybody.
                     before.put_back();
@@ -1437,6 +1543,15 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                 brake_for_socket(search, mine);
             }
         }
+    }
+
+    // It says so while it stands in there and could go on but for another agent.
+    if (mine.stage == DockStage::Inside && dock.wanted && !dock.swept &&
+        decision.preferred.tier != tier::clear &&
+        decision.preferred.limiter.kind == Entity::Agent &&
+        dock.shoe.depth > 2.0 * dock.capture.position &&
+        dock.shoe.closing < 0.2 * dock.approach_speed) {
+        dock.held_up = decision.preferred.limiter;
     }
 
     mine.coast_acceleration = search.plan.coast;
@@ -1548,6 +1663,17 @@ Path first_way_out(const World& world, const DockView& dock) {
     RetreatQuery query = retreat_query(world, dock, {none.data(), me.planning.latency_ticks});
     commit_to(world, dock, centripetal(dock.owner, me.position), world.dt, query);
     return plan_retreat(query).path;
+}
+
+Path way_if_let_go(const World& world, std::uint32_t agent, double& asked) {
+    AgentView& me = world.agents[agent];
+    const AgentView as_found = me;
+    DockView dock;
+    const Retreat way =
+            way_out_of_lock(world, agent, find_socket(world.sockets, me.in->docking.socket), dock);
+    asked = world.config->docking.release_margin + way.astray + late_by(world, agent, way.path);
+    me = as_found;
+    return way.path;
 }
 
 void grant_releases(const World& world, std::span<ActiveBody> scratch,

@@ -92,7 +92,8 @@ std::span<const std::uint32_t> list_movers(const World& world, std::span<std::ui
 GiveWay give_way(const World& world, std::uint32_t agent,
                  std::span<const std::uint32_t> movers);
 
-// Makes the stand-off the agent's target and ends its hold (it is leaving its station, so a
+// Makes the stand-off the agent's target (with `room` or `refuge` its velocity and acceleration
+// come on top of the target's) and ends its hold (it is leaving its station, so a
 // remembered Hold plan is flown out from where the body is; path.h, remainder_path).
 void apply_give_way(AgentView& agent, AgentMemory& memory);
 
