@@ -399,16 +399,24 @@ int places_to_leave(const World& world, const DockView& dock) {
     return steps < max_forecast_steps - 1 ? static_cast<int>(steps) + 2 : max_forecast_steps + 1;
 }
 
-// `speed` as in corridor_forecast(): in, 0, or out. Outside S it brakes as release A does.
+// `speed` as in corridor_forecast(): in, 0, or out, from where the body is, on the axis or beside
+// it. Outside S it brakes as release A does.
 void follow_axis(const World& world, const DockView& dock, double speed, Trail& trail) {
     const Gains gains = approach_gains(world, world.agents[dock.agent].planning);
     const double brake = world.agents[dock.agent].planning.contingency_brake;
     const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
     double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
+    // m, owner axes: how far beside that it is, which the law takes away at the position gain.
+    Vec3 beside = rotate(conjugate(dock.owner.orientation),
+                         world.agents[dock.agent].position - dock.owner.position) -
+                  dock.seat;
+    beside = beside - dock.shape.axis * dot(beside, dock.shape.axis);
+    const double kept = 1.0 - gains.position * forecast_step;
     for (int k = 0; k < trail.count; ++k) {
         const double t = forecast_step * k;
         const RigidState owner = advance_rigid(dock.owner, t);
-        const Vec3 r = rotate(owner.orientation, dock.seat + dock.shape.axis * depth);
+        const Vec3 r = rotate(owner.orientation, dock.seat + dock.shape.axis * depth + beside);
+        beside = beside * (kept > 0 ? kept : 0.0);
         if (speed < 0 && depth >= outside && brake > 0) {
             const Vec3 moves = cross(owner.angular_velocity, r) -
                                rotate(owner.orientation, dock.shape.axis) * speed;
@@ -498,6 +506,14 @@ bool socket_awaits(const World& world, const DockView& dock, const DockMemory& m
     const SocketView& socket = world.sockets[dock.socket];
     return socket.in->state == SocketState::Open && socket.locked == npos &&
            !has_moved(memory, *socket.in);
+}
+
+// At rest with the owner it does not stay clear of an agent: the owner carries it there later on.
+// Another plan of either may prevent it, so better() prefers that to a conflict; but the way it
+// takes meanwhile must not lead there.
+bool meets_agent(const Evaluation& seen) {
+    return (seen.tier == tier::no_clean_stop || seen.tier == tier::conflict) &&
+           seen.limiter.kind == Entity::Agent;
 }
 
 // room_along() of what the search has chosen. Agents that are guided keep clear of a plan that is
@@ -621,7 +637,8 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
     const DockView& dock = search.dock;
     const AgentView& me = world.agents[dock.agent];
     const bool leaving = mine.stage == DockStage::Leaving;
-    const bool guided = search.decision.evaluation.tier == tier::invariant_lost;
+    const bool guided = search.decision.evaluation.tier == tier::invariant_lost ||
+                        meets_agent(search.decision.evaluation);
 
     struct Best {
         bool found = false;
@@ -1189,7 +1206,7 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
         if (mine.stage == DockStage::Leaving || !search.done()) {
             // With the owner alone in the way, better() has taken the way that is least bad.
             const Evaluation& seen = decision.evaluation;
-            const bool someone = seen.tier >= tier::conflict &&
+            const bool someone = (seen.tier >= tier::conflict || meets_agent(seen)) &&
                                  !(seen.limiter == BodyRef{Entity::Contact, dock.contact});
             if (someone || room_ahead(search, mine) < 0) {
                 if (is_out(world, dock, mine, memory)) {

@@ -503,6 +503,55 @@ TEST_CASE("approach: with the way out blocked it keeps to the corridor", "[appro
     CHECK(nearest > 1);
 }
 
+TEST_CASE("approach: beside the axis it does not swing back at one who stands there",
+          "[approach]") {
+    // It fled out of the corridor and stands beside the axis. An idle drone stands on the other
+    // side, and the owner carries the corridor slowly towards that one. Every plan reads "no clean
+    // stop" or worse. What was compared was a drone that is on the axis already, and so it went
+    // back there, and in the worst of these the two overlapped by 1.47 m.
+    int flights = 0;
+    double nearest = infinity;
+    for (const double depth : {12.5, 13.5, 14.0}) {
+        for (const double side : {1.5, 2.2, 3.0}) {
+            for (const double pace : {0.05, 0.1}) {
+                for (const double gap : {1.8, 2.2, 2.8}) {
+                    for (const double ahead : {0.0, 2.0}) {
+                        CAPTURE(depth, side, pace, gap, ahead);
+                        Harbour h;
+                        h.add_owner(5, {0, -pace, 0}, {});
+                        h.add_socket(1, {5, 0, 0}, {1, 0, 0});
+                        h.add_docker(1, 1, 2.5);
+                        h.dock_memory[0].stage = DockStage::Inside;
+                        h.dock_memory[0].approach_speed = 0.5;
+                        h.memory[0].has_plan = false;
+                        h.put_at_depth(0, depth, 0, {0, side, 0});
+                        const double centres = 6.6 + gap;
+                        const Vec3 off{ahead, -std::sqrt(centres * centres - ahead * ahead), 0};
+                        h.add_agent(50, h.agent_inputs[0].position + off, {}, {});
+                        h.agent_inputs[1].has_destination = false;
+                        double least = infinity;
+                        for (int n = 0; n < 60; ++n) {  // 3 s
+                            h.look();
+                            const Harbour::Choice c = h.decide(0);
+                            REQUIRE(c.taken);
+                            h.send(0, c.order);
+                            h.fly_tick(0, h.docks[0].keep_out);
+                            least = std::min(least, length(h.agent_inputs[0].position -
+                                                           h.agent_inputs[1].position) - 6.6);
+                        }
+                        // Where it stands it would be carried 3 * pace nearer at most.
+                        CHECK(least > 1);
+                        nearest = std::min(nearest, least);
+                        ++flights;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(flights == 108);
+    CHECK(nearest < 2.8);  // the corridor does come nearer
+}
+
 TEST_CASE("approach: the decision does not depend on where a body is in the arrays",
           "[approach]") {
     // The same bodies under other ids, so in another order.
