@@ -931,8 +931,12 @@ them, and a listed scene that fails in another way, or not any more, turns the s
    with exact pilots, without noise, push and lag, none of the same 1,200. Seed 790, which is
    not one of the 11, breaks the checker's rule for owners for 36 steps: called back at 1.08 m, a
    drone dips to 0.93 m of the vessel before it turns, in its funnel and on its certified way out.
-   The checker holds that a drone without a command has no business there. No library can turn it on
-   the spot, and the checker was not changed. 10 of the 2,816 drones in these 1,200 flights were not
+   No library can turn it on the spot. **The product owner decided on 31 December 2026 that this is
+   allowed:** a drone called back while it is coming in, just outside the clearance of its owner,
+   keeps the right to its corridor until it is out. The checker holds it to that: it may come no nearer
+   than half a second at its closing speed and the brake after that take it, never faster than the
+   approach speed, and funnel, tilt, hulls and the one-in-a-corridor rule hold as for everybody. One that goes on in
+   is still caught (`tests/test_docking_check.cpp`). This is the only rule relaxed. 10 of the 2,816 drones in these 1,200 flights were not
    latched at the end.
 2. **Release at high spin.** With w = 0.2 and two waiting the first version had 5 conflict ticks
    after the release. None since the grants are checked against each other and the waiters stand

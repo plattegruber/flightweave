@@ -364,6 +364,51 @@ TEST_CASE("docking check: who was sent in may come out again, and not go back", 
     only(rails.judge(20), DockingRule::OwnerGap);
 }
 
+TEST_CASE("docking check: called back just outside the full gap, it may turn and no more",
+          "[docking][check]") {
+    // At 0.5 m/s towards the seat. The host takes its word back `before` seconds before the full gap
+    // would be broken; the drone flies on for `late` seconds and then backs out at 1 m/s^2.
+    Rails rails;
+    const auto turning = [](double stop) {
+        return [stop](double t) {
+            const double s = std::max(t - stop, 0.0);
+            return 6.0 - 0.5 * t + 0.5 * s * s;
+        };
+    };
+    // Where the full gap is, from the checker itself.
+    rails.ways[0].depth = go_in(0.5);
+    rails.ways[0].committed = false;
+    const DockingReport strange = rails.judge(12);
+    REQUIRE(!strange.first.empty());
+    const double edge = strange.first.front().time;
+    rails.ways[0].committed = true;
+
+    const auto called_back = [&](double before) {
+        rails.spoil = [edge, before](DockingFrame& f) {
+            if (f.time > edge - before) f.agents[0].committed = no_id;
+        };
+    };
+    called_back(0.1);
+    rails.ways[0].depth = turning(edge + 0.2);
+    clean(rails.judge(edge + 4));
+    // It does not listen: on to the seat all the same, or turning far too late.
+    rails.ways[0].depth = go_in(0.5);
+    only(rails.judge(20), DockingRule::OwnerGap);
+    rails.ways[0].depth = turning(edge + 1.5);
+    only(rails.judge(edge + 6), DockingRule::OwnerGap);
+    // Called back in good time, it has no business in there at all.
+    called_back(2.0);
+    rails.ways[0].depth = turning(edge + 0.2);
+    only(rails.judge(edge + 4), DockingRule::OwnerGap);
+    // The right is to its own approach: beside the funnel it is as illegal as ever.
+    called_back(0.1);
+    rails.scene.sockets.push_back(socket_on_ball(2, {0, 1, 0}, 10));
+    rails.spoil = [edge](DockingFrame& f) {
+        f.agents[0].committed = f.time > edge - 0.1 ? no_id : 2;
+    };
+    CHECK(rails.judge(edge + 4).broken(DockingRule::Funnel) > 0);
+}
+
 TEST_CASE("docking check: a socket that is taken away leaves the way out legal", "[docking][check]") {
     Rails rails;
     rails.ways[0].depth = in_and_out();

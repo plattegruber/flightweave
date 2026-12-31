@@ -216,10 +216,13 @@ void DockingChecker::allow(const DockingFrame& frame) {
     const auto enter = [&](std::size_t agent, const Socket& socket) {
         const std::size_t vessel = vessel_index(socket.owner);
         if (vessel == vessels_.size()) return;
+        std::erase_if(entries_, [&](const Entry& e) {  // sent in again after it was called back
+            return e.agent == agent && e.socket.id == socket.id && e.called_back;
+        });
         for (const Entry& e : entries_) {
             if (e.agent == agent && e.socket.id == socket.id) return;  // as it was then
         }
-        entries_.push_back({agent, vessel, socket});
+        entries_.push_back({agent, vessel, socket, false, 0});
     };
     for (std::size_t i = 0; i < agents_.size(); ++i) {
         const AgentTruth& a = frame.agents[i];
@@ -364,6 +367,29 @@ void DockingChecker::check_motion(const DockingFrame& now, std::size_t i) {
           "turn acceleration, rad/s^2");
 }
 
+bool DockingChecker::still_coming_in(const DockingFrame& now, Entry& entry) const {
+    const AgentTruth& a = now.agents[entry.agent];
+    if (a.latched_in != no_id) return false;
+    // The host still sends it there: allow() writes the entry afresh.
+    if (a.committed == entry.socket.id && find(now.sockets, a.committed) != nullptr) return false;
+    const BodyState& o = now.vessels[entry.vessel].body;
+    const Vec3 apart = a.body.position - o.position;
+    const double distance = length(apart);
+    const double closing =
+        distance > 0 ? -dot(apart, a.body.velocity - o.velocity) / distance : 0.0;
+    if (!(closing > 0)) return false;  // it has turned
+    if (entry.called_back) return true;
+    // Called back in this step. A legal approach is no faster than this in here.
+    const double speed = std::min(closing, entry.socket.approach_speed + options_.closing_margin);
+    const double most = agents_[entry.agent].max_acceleration;
+    const double brake = most > 0 ? most : options_.closing_brake;
+    const double gap = distance - agents_[entry.agent].radius - vessels_[entry.vessel].radius;
+    entry.nearest =
+        gap - speed * options_.call_back_reaction - speed * speed / (2.0 * brake);
+    entry.called_back = entry.nearest < options_.min_surface_gap;  // else it can stop outside
+    return entry.called_back;
+}
+
 void DockingChecker::check_vessel(const DockingFrame& now, std::size_t i, std::size_t v,
                                   std::vector<Entry>& inside) {
     const double h = now.time - last_.time;
@@ -399,7 +425,9 @@ void DockingChecker::check_vessel(const DockingFrame& now, std::size_t i, std::s
         if (nearest < agents_.size()) report_.min_agent_gap = std::min(report_.min_agent_gap, gap);
     }
     if (gap >= options_.min_surface_gap) {
-        std::erase_if(entries_, [&](const Entry& e) { return e.agent == i && e.vessel == v; });
+        std::erase_if(entries_, [&](Entry& e) {
+            return e.agent == i && e.vessel == v && !still_coming_in(now, e);
+        });
         return;
     }
     if (stranger) {
@@ -452,6 +480,10 @@ void DockingChecker::check_vessel(const DockingFrame& now, std::size_t i, std::s
     report_.max_closing = std::max(report_.max_closing, best.closing);
     report_.inside_time += h;
     const Id id = chosen->socket.id;
+    if (chosen->called_back && gap < chosen->nearest) {
+        violate(DockingRule::OwnerGap, now, i, vessels_[v].id, gap, chosen->nearest,
+                "surface gap, m, and it was called back");
+    }
     if (best.room < 0) {
         violate(DockingRule::Funnel, now, i, id, best.room, 0, "room left in the funnel, m");
     }

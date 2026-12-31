@@ -27,6 +27,11 @@
 //               the agent had no business there at all. The socket is taken as it was when the
 //               agent last was at the full gap: one that is moved or taken away while somebody is
 //               in front of it does not make the way out illegal.
+//               A body does not stop on the spot: an agent that is called back while it is coming in,
+//               just outside the full gap, keeps the right to that approach until it has turned and
+//               is out (the product owner's decision, docs/design-b.md section 15). It may come no
+//               nearer than it needs to stop: from where it was called back, call_back_reaction at
+//               its closing speed and the brake after that. Everything below still holds for it.
 //   Hull        the hull of a flying agent (a box) never touches a vessel's hull (a box, or its
 //               sphere) nor another agent's: separating axes at both ends of the step, less the
 //               way the two can have moved against each other in half of it.
@@ -146,6 +151,9 @@ struct DockingCheckOptions {
     double min_surface_gap = 1.0;  // m
     double closing_margin = 0.10;  // m/s
     double closing_brake = 1.0;    // m/s^2
+    // s, from the host's word to a brake that acts: a decision tick, the longest latency and thrust
+    // lag that the scenes fly.
+    double call_back_reaction = 0.5;
     double sweep_tolerance = 1e-4;  // m, see clearance.h
     // What the realised motion may miss a limit by: rounding for the reference host; a body whose
     // jets follow a setpoint needs a little more for the last two.
@@ -228,7 +236,11 @@ private:
         std::size_t agent = 0;
         std::size_t vessel = 0;
         flightweave::Socket socket{};
+        bool called_back = false;  // just outside the full gap, and not out again yet
+        double nearest = 0;        // m, the gap it may not go below then
     };
+    // True while the entry outlives the full gap: its agent was called back and has not turned yet.
+    bool still_coming_in(const DockingFrame& now, Entry& entry) const;
     // Sets down what the host allows from `frame` on: entries_ as described at WHAT IS LEGAL.
     void allow(const DockingFrame& frame);
     void check_ready(const DockingFrame& frame);
