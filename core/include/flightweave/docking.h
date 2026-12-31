@@ -141,8 +141,9 @@ struct Socket {
     // with v the speed it closes at then, this one at most; L the ticks its orders are late
     // (command_latency and snapshot_age, rounded up); t its response_time; and a the smaller of
     // acceleration_fraction times its max_braking and speed_gain times withdraw_speed. With the
-    // defaults and 2 m/s^2: 0.07 m; 0.14 m with 3 ticks of 0.05 s, but 0.58 m at 1.2 m/s. It is in
-    // its funnel all the while, so the hulls stay apart.
+    // defaults and 2 m/s^2: 0.07 m; 0.14 m with 3 ticks of 0.05 s, but 0.58 m at 1.2 m/s. One that
+    // cannot accelerate as hard as a out along the axis (Ability::has_axis_limits, authority) comes
+    // as much nearer as it takes longer. It is in its funnel all the while, so the hulls stay apart.
     double approach_speed = 0.5;
     double funnel_radius = 0.10;  // m (0, 1]
     double funnel_slope = 0.25;   // [0, 1]

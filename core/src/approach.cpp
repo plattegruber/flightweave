@@ -1108,7 +1108,8 @@ Vec3 approach_law(const World& world, const DockView& dock, const DockMemory& me
     // nearer, and stops as hard as if it left.
     if (speed == 0 && outward < 0 && memory.stage == DockStage::Leaving) {
         const double back = world.config->docking.withdraw_speed;
-        closing = outward > -back ? outward : -back;
+        const double stopped = -outward * (1.0 / (gains.speed * world.dt) - 1.0);  // by one period
+        closing = stopped < back ? -stopped : -back;
     }
     const Vec3 control =
             (out * -closing - side * gains.position - x) * gains.speed + out * feedforward;
