@@ -172,7 +172,7 @@ figures from before the speed-up.
   the 70 ms is not shown ([benchmark.md](benchmark.md#results)). At 2 ms a tick 256 agents do not fit
   in any scene.
 - **No heap allocation**, on the first tick or any later one, in every case measured.
-- **Memory:** 371,768 bytes of `Memory` at the default capacity (you keep two; 110,592 of them are
+- **Memory:** 384,056 bytes of `Memory` at the default capacity (you keep two; 122,880 of them are
   for docking and unused without it), plus a workspace
   of 97 kB for the school and 856 kB for 256 agents, 32 groups, 64 contacts and 256 proxy spheres.
 - The 30-drone school of A01 costs 0.17 ms median, 0.26 ms p95 and at most 0.6 ms (GCC; the baseline
@@ -388,55 +388,90 @@ reproduced with the reference host and its checker. None shows in B01 or B02:
   (`NoWayOut`) at a socket that turns fast, where it was let in without a way out before.
 - **Repaired: two flying drones came nearer than the required gap.** Where one of two has a docking,
   new plans leave room for the declared thrust lag of both. In 13,000 random flights the nearest was
-  1.46 m where 1 m is required (before: 0.39 m). In 9,000 flights of a wider crowd, with idle
-  drones, passers, bodies that cross and lost orders, it was 1.24 m (before: overlapping by 1.66 m;
-  it happened without a lag as well). **Declare `response_time`**: a lag that is not
-  declared is not allowed for.
+  1.46 m where 1 m is required (before: 0.39 m). **Declare `response_time`**: a lag that is not
+  declared is not allowed for. One case is left, and it is not of the docking (below).
 - **Repaired: a drone called back while a body crosses its corridor backed out into it.** It stays, or
   goes on in, until the way out is clear to its end. None of 2,000 flights made for this came nearer
-  than 1 m (before: 62). **What remains:** in 4,129 flights with random crossings, lag and latency 7
-  came nearer than 1 m, the nearest 0.55 m, all with a declared lag of 0.07 s or more, and none
-  touched (before: 109 and 52). In the 9,000 flights of the wider crowd one weak drone (1.2 m/s²)
-  came to 0.85 m of a body, for half a second. **Open:** three known flights of that crowd break a rule and did
-  not before the repairs. A drone leaves its corridor by 15 m sideways, near nobody (seed 321441; 17 % of
-  the orders lost); a crossing body meets an escort, spheres overlapping by 0.81 m (402551); two escorts
-  come to 0.15 m of each other (403715). To see one:
-  `flightweave_school --crowd-docking 321441 1`. Over the same 1,500 flights 1 broke a rule and 46 had a
-  drone that never docked; with the code before the repairs it was 7 and 223. If the orders stop as well while a body crosses the way out, nobody
-  is there to avoid it.
+  than 1 m (before: 62). **What remains:** with bodies on random courses at 1 to 8 m/s 1 of 12,000
+  flights came nearer than 1 m, 0.988 m, and reported the conflict (before: 7 of the same). Pilots with a
+  lag are worse: in 4,129 flights with random lag and latency 7, the nearest 0.55 m, before the last
+  of the repairs. If the orders stop as well while a body crosses the way out, nobody is there to
+  avoid it: that is not covered, and about 1 cut-off in 15 then ends too near (before: 1 in 20).
 - **Repaired: a member that holds a slot near the owner could block a docking for ever,** in 32 of 84
   cases tried. It is led out of the way now, and all 84 get ready.
+
+**What the wide random crowd shows now.** One or two vessels, escorts, bystanders, passers-by, bodies
+that cross, noise, pushes, lag, up to 20 % of the orders lost. The seeds 600000 to 604999 were flown
+once, after the last repair, and nothing was changed for them:
+
+| 5,000 flights each, before the repairs and now | Wide crowd, before | Wide, now | Plain crowd, before | Plain, now |
+|---|---|---|---|---|
+| A rule was broken in | 17 flights | 3 | 7 flights | 0 |
+| `UnavoidableConflict` in | 466 flights, 22,818 ticks | 220, 5,022 | 47, 3,086 | 26, 928 |
+| Nearest: two drones | overlapping by 1.59 m | 1.24 m | overlapping by 0.20 m | 1.50 m |
+| Nearest: a vessel or a body that crosses | overlapping by 2.48 m | 1.00 m | 1.00 m | 1.00 m |
+| Docked | 11,800 | 13,112 | 12,032 | 12,032 |
+| Neither in nor refused at the end | 1,176 drones | 283 | 9 | 9 |
+
+The three are small: a hold called ready after 0.483 s instead of 0.5 (600888, noise), a dip 3 mm
+deeper than allowed with 16 % of the orders lost (601957), 2.4 mm/s over the top speed (602612). The
+first and the last were there before. 15,000 more wide flights (300000, 400000 and 500000 on), in
+which faults had been found and repaired, have 1 broken flight now and had 37.
+
+To fly one of them: `flightweave_school --crowd-docking 403715 1`.
+
+**Open, and a rule is broken in each:**
+
+- **Two agents with goals of their own meet beside a vessel, and none of them docks.** One holds a slot
+  that moves with the vessel, the other flies past. Neither finds a plan with a clean stop, both go
+  on, and the one that passes notices too late: 0.15 m between them in seeds 200765 and 403715. It
+  reports `UnavoidableConflict`; the one on the slot reports nothing worse than `NoCleanStop`. This is
+  the part of the library that also works without sockets: with every socket taken away while
+  the two are still 12 m apart they come as near. (Taken away from the start, they do not meet.) A
+  repair would change what flights without sockets do, so it is left for a decision.
+- **A body that crosses still finds somebody now and then.** In 3,000 flights made to be hard, by a
+  program that is not in this repository (everything at once, turning vessels, 50 to 100 ms between
+  two snapshots), a drone came to 0.55 m and one to 0.92 m of such a body, and two drones to 0.93 m of
+  each other. All report the conflict. Over the same flights, before and after: 847 and 152 steps with
+  somebody too near, 115 and 1 with `ReadyToLatch` that was not true (56 mm/s where 50 are allowed),
+  133,142 and 13,604 ticks of conflict, 579 and 352 of 6,994 drones not docked.
+- **A drone that can hardly push away from its vessel** (0.96 m/s² in that one direction, 4.8 in the
+  others) and is called back just outside the clearance dips to 0.729 m, 2 cm deeper than the checker
+  allows (seed 100566). `docking.h` says at `approach_speed` how such a side counts.
+
+**Lost orders look like missing thrust.** `Memory::authority_scale` falls to a quarter after seven
+ticks that look like it, and is back four to five seconds after the last of them. An agent then
+flies gently, which is right, and used to brake gently in front of somebody too, which is not: in
+seeds 200045, 321441, 402551 and 502261 two escorts touched, an escort met a crossing body, and a
+drone went 15 m past its corridor. With
+sockets in the snapshot it brakes with all its `Ability` declares before it accepts a conflict. It is
+better also if the thrust is really missing and the host does not know: with half of it 12 of 600
+flights broke a rule, 47 before. Without sockets nothing was changed, so a formation alone still
+has this.
 
 What else a host will notice:
 
 - **A body that stops across the way out turns a drone back** when it can still leave safely, also
-  one that is half way in, and in the scenes flown it did not get in again while the body was there. Four scenes that
+  one that is half way in, and in the scenes flown it did not get in again while the body was there. Two scenes that
   ask for the opposite are listed in the suite as known failures.
 - **A socket that turns fast may be refused although there is a way in.** The search for a way out
   tries few directions. 13 of 2,291 drones in one set of random flights were never let in for that,
   up to 0.14 rad/s for the cassette of B01 is served. It is safe, and `NoWayOut` says so.
 - **`UnavoidableConflict` appears now and then in dense traffic with noise, a push or thrust lag:** in
-  77 of 9,000 random flights.
+  about 1 of 25 flights of the wide crowd, 1 of 200 of the plain one.
 - **A drone called back just outside the clearance of its vessel may dip into it** before it has
-  turned. That is allowed: it keeps the right to its corridor until it is out. It happened in 25 of
-  those 9,000 flights, down to 0.85 m of the required 1 m, and further with a larger
-  `Socket::approach_speed` (0.46 m at 1.2 m/s). This is as before: it brakes as hard as it may from
-  the first order on. How far it can dip at most is stated at `approach_speed` in `docking.h`. It is
-  in its funnel and on its way out.
-- **`ReadyToLatch` is judged on the snapshots**, at 95 % of the position and 80 % of each other tolerance, so that the motion between
-  two of them and rounding do not break the hold. With sensor noise larger than the other 20 % the
-  true motion can still leave a tolerance during `hold_time`.
-- **What else the wider crowd showed**, in 9,000 flights. `ReadyToLatch` was wrong on one step in
-  each of four, all with noise: the shoe at 0.050, 0.051 and 0.070 m/s where 0.050 is allowed, and
-  once a hold of 0.47 s for 0.5 s. One drone closed at 0.6015 m/s where 0.6 is allowed, with 0.3 s of
-  lag. One that left at full speed went 0.013 m/s over its maximum, with 0.23 s of lag.
-- **In that crowd many wait to the end.** Of the 19,048 drones to be docked in the last three
-  minutes 2,231 were still waiting or on their way in at the end, and 1,258 were refused for good
-  (before: 1,992 and 1,545). Part of it is the price of the room for a late thrust: beside an idle
-  drone 3 to 5 m from the corridor a new plan needs up to 2 m more than the kept one, so a drone may
-  back out and come in again. 142 that stood in the corridor at the end were docked, or refused, by
-  then before the repair; they went in 4 times on average (before: once). With five minutes more
-  103 of the 142 docked (before: 114). A shorter thrust lag, or no idle drones there, helps.
+  turned. That is allowed: it keeps the right to its corridor until it is out. The dip grows with
+  `Socket::approach_speed`: 0.88 m of the required 1 m at 0.5 m/s, 0.72 m at 0.8 and 0.46 m at 1.2, with 3 ticks of latency. It brakes as hard as it may from the first order on, also when it
+  has to stay because somebody comes through the way out. How far it can dip is stated at
+  `approach_speed` in `docking.h`. It is in its funnel and on its way out.
+- **`ReadyToLatch` is judged on the snapshots**, at 95 % of the tolerance for the position and 80 % of the
+  others, so that the motion between two of them and rounding do not break the hold. With sensor noise
+  larger than what is left the true motion can still leave a tolerance during `hold_time`.
+- **In the wide crowd some never get in.** Of the 10,437 drones sent to dock in those 5,000 flights
+  786 were refused for good (`NoWayOut`, `SpinTooFast`: weak ones at sockets that turn fast). Part of it is the price of the room for a late thrust:
+  beside an idle drone 3 to 5 m from the corridor a new plan needs up to 2 m more than the kept one, so
+  a drone may back out and come in again. A shorter thrust lag, or no idle drones there, helps. Seed
+  139: four of five wait for each other and for a weak one to the end.
 - **It may take long, or never end.** From 15 m beside the owner a docking took 140 s instead of 58.
   With two or three orders in a row lost again and again nobody arrives. There is no time limit:
   that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.

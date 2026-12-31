@@ -242,6 +242,9 @@ Fill `Agent::feedback` from what the pilot reports and the library adapts:
   whatever the tolerance), each multiply that agent's
   authority scale by 0.8 (floor 0.25). It reports `LimitedAuthority`, asks for less, brakes earlier
   and flies slower. After 1 s without such a tick the scale recovers by 2 % per tick.
+- With sockets in the snapshot that is the first choice and not the last word: orders that got lost
+  look the same as missing thrust. When every plan with the lowered scale is a conflict, the agent is
+  planned with what its `Ability` declares, and brakes with all of it.
 - A pilot is not judged during the `response_time` its `Ability` declares.
 - `stopping_distance`, when given and longer than `max_braking` promises, replaces it in planning.
 
@@ -263,8 +266,8 @@ tick to the next, and no pointer.
 | Compare | `operator==`, or `hash(memory)` |
 | Move the origin, or change the frame velocity | `rebase(memory, {translation, velocity, new_revision})`, then send `Clock::frame_revision = new_revision` from the next snapshot on |
 
-- **Size:** `sizeof(Memory)` is 371,768 bytes at the default capacity of 256 agents and 32 groups,
-  about 1.4 kB per agent, a third of it for release B. Keep it off small stacks.
+- **Size:** `sizeof(Memory)` is 384,056 bytes at the default capacity of 256 agents and 32 groups,
+  about 1.5 kB per agent, a third of it for release B. Keep it off small stacks.
 - **Capacity** is fixed at compile time by `FLIGHTWEAVE_MAX_AGENTS` and `FLIGHTWEAVE_MAX_GROUPS`.
   Every translation unit of a program must agree on them; the CMake target exports them.
 - **Version:** a Memory with another `memory_version` is rejected, never reinterpreted. Old saves

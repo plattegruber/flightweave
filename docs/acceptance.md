@@ -5,9 +5,10 @@ compared again, line for line, with a fresh run of the code at the commit that l
 page, with g++ 13.3.0, Release, on Linux x86-64. clang++ 18.1.3 prints the same lines, state
 hashes included, for every case. Wall-clock lines are left out
 because they vary. The cases are those of [brief/Acceptance.md](brief/Acceptance.md).
-A state hash covers `Memory`, so it changes with `memory_version`: those here are of version 8, the
+A state hash covers `Memory`, so it changes with `memory_version`: those here are of version 9, the
 ones in [design.md](design.md) and [benchmark.md](benchmark.md) of the versions before 7. Between
-versions 6 and 7, and between 7 and 8, every other line was the same.
+versions 6 and 7, between 7 and 8, and between 8 and 9, every other line of A01 to A05 was the same, the
+hash of the commands included.
 
 The verdicts come from the reference host ([host/README.md](../host/README.md)), not from the
 library:
@@ -48,24 +49,25 @@ ctest --test-dir build -L acceptance            # the acceptance flights only
 ```
 
 Full suite with every option on (JetSelect example and benchmark), no compiler warning in
-any of the three builds. With the default options it is 608 tests, eight of them acceptance
+any of the three builds. With the default options it is 662 tests, eight of them acceptance
 flights, fifteen flights of the crowded benchmark scenes (`-L crowded`; seven of them labelled
 `slow`), four that hold the results of 35 flights by hash (`-L state_hashes`, one of them `slow`)
 and 28 the
 engine-free tests of the Unreal boundary, which are on by default
-(`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 27 are the 24 tests of the
+(`-DFLIGHTWEAVE_BUILD_UNREAL_TESTS=OFF` leaves them out). The other 30 are the 27 tests of the
 JetSelect example, its two acceptance flights and `benchmark.smoke`:
 
 ```
-g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 635   (acceptance: 10 tests)
-clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 635   (acceptance: 10 tests)
+g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
+clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
 g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
                          100% tests passed, 0 tests failed out of 608   (acceptance: 8 tests)
 ```
 
-**Five docking flights in the suite are known failures** and are expected to fail there, each in one
-stated way: 3c with the body 19, 21, 22 and 27 m out, and seed 138 of the crowd. None is an acceptance
-case. What they fail is in [design-b.md](design-b.md#15-known-risks).
+**Three docking flights in the suite are known failures** and are expected to fail there, each in one
+stated way: 3c with the body 19 and 27 m out, and seed 138 of the crowd. None is an acceptance
+case, and in none is a rule of the checker broken. What they fail is in
+[design-b.md](design-b.md#15-known-risks).
 
 The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
@@ -107,7 +109,7 @@ blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 age
 tracking error  0.1379 m at most (agent 108)
 slot changes    0
 status counts   valid=32940
-state hash      be074a004bb49428
+state hash      30d00646c418e2a7
 result          PASS
 
 --- intruder swept through the baseline paths ---
@@ -131,7 +133,7 @@ blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 age
 tracking error  0.1399 m at most (agent 110)
 slot changes    0
 status counts   valid=32940
-state hash      f567b37db9caa7c4
+state hash      a7922933be8831f4
 result          PASS
 
 note: the nominal crossing already intercepts the baseline; no shifted run is needed
@@ -207,7 +209,7 @@ peak speed      8.7658 m/s (agent 1, t=8.600 s)
 peak accel      1.8000 m/s^2 (agent 1, t=1.600 s)
 blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 agent-ticks
 status counts   valid=1112
-state hash      ea437ad75a6f75e3
+state hash      f68b80c96f30bfc4
 result          PASS
 ```
 
@@ -300,7 +302,7 @@ arrived         30 of 30, last at 54.883 s
 peak speed      13.3000 m/s (agent 106, t=31.400 s)
 peak accel      1.8000 m/s^2 (agent 129, t=4.550 s)
 saturation      0 agent physics ticks
-state hash      41f99db686d519ed
+state hash      905718e07765ba65
 result          PASS
 bodies          30 rigid bodies, 98790 jetselect::step calls (one per body per physics tick; 0 ticks without one)
 jetselect status ok=98790 saturated=0 underactuated=0 iteration limit=0 invalid input=0
@@ -320,7 +322,7 @@ min swept gap   3.048 m (agent 104 vs agent 110, t=39.067 s, tick 2344); require
   intruder      4.773 m (agent 111 vs intruder 902, t=33.128 s, tick 1988)
 arrived         30 of 30, last at 54.883 s
 saturation      0 agent physics ticks
-state hash      8cd95b613b14a42c
+state hash      744c0aa215f15f68
 result          PASS
 jetselect status ok=98790 saturated=0 underactuated=0 iteration limit=0 invalid input=0
 station (Hold)  0.1399 m from the point to keep at most (agent 110), 0.280 position tolerances (certified: 1.50)
@@ -350,18 +352,18 @@ the same run at full ability.
 min swept gap   3.106 m (agent 106 vs agent 112, t=23.750 s, tick 1426); required 1.000 m
 arrived         30 of 30, last at 101.117 s
 status counts   valid=60690
-state hash      88d961adbab78408
+state hash      3cf9dcb276f8a562
 result          PASS
 --- A02 crossing, agent 107 limited ---
 min swept gap   3.106 m (agent 106 vs agent 112, t=23.750 s, tick 1426); required 1.000 m
   intruder      4.746 m (agent 111 vs intruder 902, t=33.127 s, tick 1988)
 arrived         30 of 30, last at 101.117 s
-state hash      8c227bd65738f4ed
+state hash      778225a6183ae57b
 result          PASS
 --- A02 crossing, intruder timed to meet agent 107 ---
   intruder      19.031 m (agent 107 vs intruder 902, t=59.797 s, tick 3588)
 arrived         30 of 30, last at 101.117 s
-state hash      49ae470e271da5b2
+state hash      790485eb8e636f8c
 result          PASS
   ok    [a02 limits] baseline, agent 107 never exceeded 0.50 m/s^2: realised peak 0.4500
   ok    [a02 slower] baseline, agent 107 flies slower: selected 7.746 against 13.300 m/s, realised peak 7.745 against 13.226 m/s
@@ -391,12 +393,12 @@ brief gives no limits for this case; the school's are used (14 m/s, 2 m/s²).
 
 | Scene | Smallest swept gap | Arrival (alone: 27.767 s) | State hash |
 |---|---|---|---|
-| Head-on, both cooperating | 4.521 m | 27.767 s both | `ea437ad75a6f75e3` |
-| Second body ballistic, not participating | 4.681 m | 27.900 s | `8754092f9327bf7c` |
-| Vertical (axes permuted), both cooperating | 4.531 m | 27.867 s and 27.767 s | `0150b8ce074b53d7` |
-| Third permutation, both cooperating | 4.534 m | 27.867 s and 27.767 s | `6d5cacfee7132bef` |
-| Vertical, ballistic | 4.681 m | 27.900 s | `67bf1ced0fee8796` |
-| Third permutation, ballistic | 4.681 m | 27.900 s | `d65215aad20bde96` |
+| Head-on, both cooperating | 4.521 m | 27.767 s both | `f68b80c96f30bfc4` |
+| Second body ballistic, not participating | 4.681 m | 27.900 s | `74ae3fb5d3dbfb38` |
+| Vertical (axes permuted), both cooperating | 4.531 m | 27.867 s and 27.767 s | `76fd93f3b1ee99c4` |
+| Third permutation, both cooperating | 4.534 m | 27.867 s and 27.767 s | `9ac234bc99e5debd` |
+| Vertical, ballistic | 4.681 m | 27.900 s | `97410cc88a2fc2af` |
+| Third permutation, ballistic | 4.681 m | 27.900 s | `3acd0248b0d8d1ee` |
 
 In each: blocked 0.000 s, waiting 0.000 s, no host assistance, and
 
@@ -450,7 +452,7 @@ largest step    0.2544 m in one physics step
 saturation      45 agent physics ticks
 blocked time    0.000 agent-s; waiting 0.000 agent-s; host assist asked on 0 agent-ticks
 status counts   valid=28785 limited authority=15
-state hash      42cee927acddb2fe (Memory), commands 5fe32239c876ab3c
+state hash      22a2885e9feeaf6b (Memory), commands 5fe32239c876ab3c
 result          PASS
   ok    [a04 cross-group] smallest swept gap between an escort and the second swarm 5.515 m (agent 202 vs agent 302, t=27.881 s); required 1.000 m
   ok    [a04 cross-group] the encounter is real: flown without seeing each other, the two swarms would have come to -3.819 m (agent 201 vs agent 305, t=29.730 s)
@@ -474,7 +476,7 @@ build/examples/flightweave_school --case a05
 ```
   ok    [a05 replay] saved at 12.000 s (physics tick 720) and restored into a second host
   ok    [determinism] restored run against the run it was saved from: 2574 physics ticks and 859 coordination ticks compared, state hashes and per-id commands identical
-  ok    [a05 replay] final state hash of the restored run be074a004bb49428, of the reference run be074a004bb49428
+  ok    [a05 replay] final state hash of the restored run 30d00646c418e2a7, of the reference run 30d00646c418e2a7
   ok    [determinism] agent, group and contact arrays shuffled every tick: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
   ok    [determinism] driven from a 24 Hz render loop: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
   ok    [determinism] driven from a 60 Hz render loop: 3294 physics ticks and 1098 coordination ticks compared, state hashes and per-id commands identical
@@ -499,7 +501,7 @@ middle of the flight, at 12 s:
 | A single drone | Flies to its berth and holds it |
 
 ```
-  ok    [a05 bad input] a rejected tick leaves Memory intact: after 10 rejected snapshots at 12 s the flight ends with state hash be074a004bb49428 (reference be074a004bb49428), 3294 ticks identical
+  ok    [a05 bad input] a rejected tick leaves Memory intact: after 10 rejected snapshots at 12 s the flight ends with state hash 30d00646c418e2a7 (reference 30d00646c418e2a7), 3294 ticks identical
   ok    [a05 bad input] three ticks rejected in flight (3): the orders in force carried the school, it arrives and keeps 3.276 m
   ok    [a05 bad input] target lost for 2 s: 1200 agent-ticks report a missing target (40 ticks x 30 agents), every agent kept on toward its berth meanwhile (the least gained 24.901 m), smallest swept gap 3.157 m, arrived 30 of 30 by 54.883 s
 ```
@@ -515,22 +517,22 @@ build/examples/flightweave_school --case b01
 ```
 
 ```
-B01: ok, 60.80 s
-  1: station -1.00, entry 17.75 (2), ready 31.75, latched 36.80, granted 46.80, let go 46.85, left 50.75; turned back 0, conflicts 0, tier 0, nearest 11.67 m; transit, no goal
-  checker: 3648 steps, 0 violations
-  least gaps: agents inf m, vessels 1.028 m, hulls 0.143 m; nearer than the full gap for 15.68 s
+B01: ok, 61.00 s
+  1: station -1.00, entry 17.75 (2), ready 31.95, latched 37.00, granted 47.00, let go 47.05, left 50.95; turned back 0, conflicts 0, tier 0, nearest 11.67 m; transit, no goal
+  checker: 3660 steps, 0 violations
+  least gaps: agents inf m, vessels 1.028 m, hulls 0.143 m; nearer than the full gap for 15.88 s
   in the funnel: least room 0.0500 m, largest tilt 0.000 deg, closing 0.500 m/s
-  while ready (101 ticks): 28.8 mm, 27.5 mm/s, 0.000 deg, 0.000 deg/s
+  while ready (101 ticks): 23.8 mm, 22.7 mm/s, 0.000 deg, 0.000 deg/s
   peaks: 5.048 m/s, 1.8000 m/s^2, 0.3000 rad/s, 0.5000 rad/s^2
-  orders cut at 381 ticks: 0 broke a rule, 0 left the funnel, 0 touched; least room 0.0503 m, hulls 0.143 m, longest inside 1.85 s
+  orders cut at 385 ticks: 0 broke a rule, 0 left the funnel, 0 touched; least room 0.0502 m, hulls 0.143 m, longest inside 1.85 s
   ok    socket velocity at t = 0 is (3, 1, 0) m/s, off by 0.000000000000000
-  ok    the shoe, offset included, follows the socket down its funnel; ready at 31.75 s
-  ok    ready only after 0.5 s within 5 cm, 0.05 m/s, 1 degree, 0.5 degrees/s; at most 28.8 mm, 27.5 mm/s, 0.000 degrees, 0.000 degrees/s on 101 ticks
-  ok    without the host's acknowledgement it stays ready and flies: latched by the host at 36.80 s, 5.05 s after it was ready
-  ok    it is let go only when the way out is clear: granted at 46.80 s, let go at 46.85 s
+  ok    the shoe, offset included, follows the socket down its funnel; ready at 31.95 s
+  ok    ready only after 0.5 s within 5 cm, 0.05 m/s, 1 degree, 0.5 degrees/s; at most 23.8 mm, 22.7 mm/s, 0.000 degrees, 0.000 degrees/s on 101 ticks
+  ok    without the host's acknowledgement it stays ready and flies: latched by the host at 37.00 s, 5.05 s after it was ready
+  ok    it is let go only when the way out is clear: granted at 47.00 s, let go at 47.05 s
   ok    at unlock the shoe keeps V + w x r of the socket, off by 0.000000000000000 m/s
-  ok    it is outside again at 50.75 s; no rule broken in 3648 steps, no conflict
-  ok    orders cut at each of 381 ticks from entry to latch: 0 flights broke a rule
+  ok    it is outside again at 50.95 s; no rule broken in 3660 steps, no conflict
+  ok    orders cut at each of 385 ticks from entry to latch: 0 flights broke a rule
 overall         PASS
 ```
 
@@ -538,10 +540,10 @@ The brief's sentences, one `ok` line each. The vessel is a sphere of 10 m at ide
 v = (3, 0, 0) m/s, w = (0, 0, 0.1) rad/s, the socket at (10, 0, 0) m. The drone (3.3 m sphere, shoe
 offset from the centre, 1.8 m/s², 0.3 rad/s) starts at rest at (80, 30, 20) m. The checker
 (`host/docking_check.h`) sees the truth at 60 Hz and takes only the claim "ready" from the library. Then
-the same flight is flown 381 times more, with all orders stopped at one tick after another
+the same flight is flown 385 times more, with all orders stopped at one tick after another
 from entry to latch, for 15 s each.
 
-"Nearer than the full gap for 15.68 s" is as it must be: a shoe cannot reach a socket on a sphere and keep 1 m from it.
+"Nearer than the full gap for 15.88 s" is as it must be: a shoe cannot reach a socket on a sphere and keep 1 m from it.
 The rule the checker applies there, funnel, tilt and closing speed, is in
 [design-b.md](design-b.md#12-how-b01-and-b02-are-flown-and-judged). `station -1.00` says that it
 went in on the tick it arrived on station.
@@ -556,17 +558,17 @@ build/examples/flightweave_school --case b02
 ```
 
 ```
-B02: ok, 97.40 s
-  11: station -1.00, entry 16.45 (2), ready 87.30, latched 87.35, granted -1.00, let go -1.00, left 53.25; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
-  12: station -1.00, entry 16.85 (1), ready 47.00, latched 47.05, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
-  13: station -1.00, entry 54.55 (1), ready 84.65, latched 84.70, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
-  14: station -1.00, entry 17.45 (1), ready 52.45, latched 52.50, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
-  15: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 64.03 m; yield, stalled
-  16: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 67.08 m; yield, stalled
-  checker: 5844 steps, 0 violations
-  least gaps: agents 3.397 m, vessels 1.041 m, hulls 0.170 m; nearer than the full gap for 127.27 s
-  in the funnel: least room 0.0774 m, largest tilt 0.000 deg, closing 0.500 m/s
-  while ready (4 ticks): 30.6 mm, 27.5 mm/s, 0.000 deg, 0.000 deg/s
+B02: ok, 97.55 s
+  11: station -1.00, entry 16.45 (2), ready 87.45, latched 87.50, granted -1.00, let go -1.00, left 53.25; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  12: station -1.00, entry 16.85 (1), ready 47.15, latched 47.20, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  13: station -1.00, entry 54.55 (1), ready 84.80, latched 84.85, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  14: station -1.00, entry 17.45 (1), ready 53.00, latched 53.05, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 10.48 m; inactive, not guided
+  15: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 64.03 m; hold, braking to arrive
+  16: station -1.00, entry -1.00 (0), ready -1.00, latched -1.00, granted -1.00, let go -1.00, left -1.00; turned back 0, conflicts 0, tier 0, nearest 67.08 m; hold, braking to arrive
+  checker: 5853 steps, 0 violations
+  least gaps: agents 3.397 m, vessels 1.041 m, hulls 0.166 m; nearer than the full gap for 128.30 s
+  in the funnel: least room 0.0734 m, largest tilt 0.000 deg, closing 0.500 m/s
+  while ready (4 ticks): 27.7 mm, 24.6 mm/s, 0.000 deg, 0.000 deg/s
   peaks: 5.126 m/s, 1.8000 m/s^2, 0.0215 rad/s, 0.5000 rad/s^2
   ok    every answer of assign(): no seat twice, nobody twice, the same in any order of its input, who is latched stays
   ok    asked again after 1 s it moves nobody
@@ -574,9 +576,9 @@ B02: ok, 97.40 s
   ok    16 is not eligible and gets no seat
   ok    seat 3 is occupied: assign() names it as missing, and the group is reported not ready
   ok    13 waits for it outside the corridor, SocketTaken on 800 ticks
-  ok    seat 3 is free at 40 s: 13 goes in at 54.55 s and is latched at 84.70 s
+  ok    seat 3 is free at 40 s: 13 goes in at 54.55 s and is latched at 84.85 s
   ok    11 is called back 0.10 m before the seat at 45.25 s, outside 8.05 s later, no rule broken
-  ok    four different seats are filled at 87.35 s
+  ok    four different seats are filled at 87.50 s
   ok    no conflict on any tick
 overall         PASS
 ```
@@ -587,8 +589,7 @@ Six drones, 11 to 16; four required seats on the cassette, which moves at 3 m/s 
 This scene sets `Config::docking.withdraw_speed` to 1.5 m/s. At the default of 1 m/s the way out takes
 11.85 s, which misses the 10 s the design sets for it; the brief sets no time.
 
-15 and 16 end as `stalled`. They fly on slots 64 and 67 m from a vessel that turns, and trail them by
-about 2 m; that is release A's law for a turning frame, not docking.
+15 and 16 got no seat. They end on their slots, 64 and 67 m from the vessel, which turns.
 
 **Not shown:** more than one vessel (in the random crowd of the suite), and latches that fail.
 
