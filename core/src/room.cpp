@@ -366,19 +366,35 @@ RoomWay way_of(const World& world, const DockView& dock, const Planning& plannin
     if (!(brake > 0) || !(edge > 0)) {
         return way;
     }
-    // The end of the way out from `depth`.
-    const auto end = [&](double depth) {
-        const double time = std::sqrt(2.0 * (edge - depth) / brake);
-        const Vec3 there = axis_at(edge, time);
-        const Vec3 out = rotate(advance_rigid(owner, time).orientation, dock.shape.axis);
-        return there + (out * (brake * time) + cross(owner.angular_velocity, there)) * (0.5 * time);
+    // One acceleration, constant in the reference axes, that begins with the velocity of the turning
+    // axis at `depth` and is where the axis has the depth `edge` by then; from there on the brake.
+    struct Out {
+        Vec3 middle{};  // halfway in time
+        Vec3 edge{};
+        Vec3 end{};
     };
-    const double time = std::sqrt(2.0 * edge / brake);
-    way.node[2] = axis_at(0.25 * edge, 0.5 * time);
-    way.node[3] = axis_at(edge, time);
-    way.node[4] = end(0);
-    way.node[5] = end(edge / 3.0);
-    way.node[6] = end(edge * (2.0 / 3.0));
+    const auto leave = [&](double depth) {
+        const Vec3 from = axis_at(depth, 0);
+        const Vec3 rides = cross(owner.angular_velocity, from);
+        double time = std::sqrt(2.0 * (edge - depth) / brake);
+        // The axis turning away helps or hinders: the time for which it takes just the brake.
+        const Vec3 first = axis_at(edge, time) - from - rides * time;
+        const double pull = 2.0 * length(first) / (time * time);
+        time = time * std::sqrt(pull / brake);
+        Out out;
+        out.edge = axis_at(edge, time);
+        const Vec3 gone = out.edge - from - rides * time;
+        out.middle = from + rides * (0.5 * time) + gone * 0.25;
+        const Vec3 speed = time > 0 ? rides + gone * (2.0 / time) : rides;
+        out.end = out.edge + speed * (length(speed) / (2.0 * brake));
+        return out;
+    };
+    const Out seat = leave(0);
+    way.node[2] = seat.middle;
+    way.node[3] = seat.edge;
+    way.node[4] = seat.end;
+    way.node[5] = leave(edge / 3.0).end;
+    way.node[6] = leave(edge * (2.0 / 3.0)).end;
     return way;
 }
 

@@ -618,6 +618,9 @@ TEST_CASE("hash(Memory) is stable, sensitive, and agrees with operator==",
     CHECK(changed([](Memory& m) { m.agents[2].flip_tick = 6; }));
     CHECK(changed([](Memory& m) { m.agents[2].limiter_kind = Entity::Contact; }));
     CHECK(changed([](Memory& m) { m.agents[2].limiter_id = 900; }));
+    CHECK(changed([](Memory& m) { m.agents[2].room_owner = 900; }));
+    CHECK(changed([](Memory& m) { m.agents[2].room_turns = true; }));
+    CHECK(changed([](Memory& m) { m.agents[2].room_offset.y = 4.0; }));
     CHECK(changed([](Memory& m) { m.agents[2].holding = true; }));
     CHECK(changed([](Memory& m) { m.agents[2].hold_since = 7; }));
     CHECK(changed([](Memory& m) { m.agents[2].inside = true; }));

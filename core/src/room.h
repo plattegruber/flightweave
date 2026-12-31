@@ -33,10 +33,9 @@ inline constexpr std::uint32_t way_nodes = 7;
 // The way of one drone, reference axes, from the owner's centre at the decision instant: the axis
 // from node 0 (the seat) to node 1, and the way out from node 0 over 2 and 3 to 4.
 //   node 1   the staging point; for one that is not going in any more, where S is
-//   node 2, 3, 4   with b = the smaller of contingency brake and planning acceleration, xi the
-//            depth of S, T = sqrt(2 xi / b), and p(t) = the point of the turning axis at depth
-//            b t^2 / 2 at the time t: p(T / 2), p(T), and p(T) + T / 2 times the velocity there.
-//            That is the way out from the seat.
+//   node 2, 3, 4   the way out from the seat (retreat.h): one acceleration of the size of the brake,
+//            constant in the reference axes, from the velocity of the turning axis there to where
+//            the axis has the depth of S by then (3; 2 is halfway in time), and the brake (4)
 //   node 5, 6   where the ways out from a third and from two thirds of xi end: they bend less, and
 //            somebody straight in front of the axis is in those and not in the one from the seat.
 struct RoomWay {
