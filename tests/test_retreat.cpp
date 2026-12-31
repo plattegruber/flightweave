@@ -79,7 +79,7 @@ TEST_CASE("retreat: a certificate that believes too much is found out", "[retrea
     for (const Belief belief : {Belief::LessUncertainty, Belief::PromptPilot, Belief::NoSpin,
                                 Belief::WiderFunnel}) {
         Tally tally;
-        for (std::uint64_t seed = 0; seed < 400; ++seed) {
+        for (std::uint64_t seed = 0; seed < 2000; ++seed) {  // the funnel is found out once in 200
             retreat_truth::judge_case(seed, belief, 4, tally);
         }
         CAPTURE(static_cast<int>(belief));

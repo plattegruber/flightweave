@@ -795,8 +795,8 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Retreat&
     return seen.tier == tier::clear || seen.tier == tier::correct_later;
 }
 
-// The search ended with `keep`, clear of everybody, because every new plan comes a little too near to
-// a body: a new one allows for a late pilot (select.h, late_by), and `keep` is asked for no more
+// The search ended with `keep`, clear of everybody, because every new plan comes a little too near
+// to a body: a new one allows for a late pilot (select.h, late_by), and `keep` is asked for no more
 // than the required gap. Kept tick after tick it is flown, and then the pilot is late, in front of
 // that body. If it would come too near by that, and to go on in or to stay is clear of whatever
 // nobody guides for as long as it is foreseen, that is taken in its place.

@@ -50,7 +50,7 @@ DockingScene come_in(const Body& body, Owner owner, Vec3 spin) {
     }
     s.latency = body.latency;
     s.pilot.thrust_lag = body.lag;
-    s.duration = 90;
+    s.duration = 150;  // a weak body may have to come in at a quarter of the approach speed
     return s;
 }
 
@@ -176,9 +176,9 @@ TEST_CASE("docking safety: called back in front of a body that crosses", "[docki
 
 TEST_CASE("docking safety: a late pilot keeps to the seat while a body crosses the way out",
           "[docking][safety]") {
-    // Ready in a socket that turns, and a body crosses its axis. New plans allow for the late thrust
-    // and came a little too near to the body, the kept one did not have to, and so it was flown: out
-    // of the seat and in front of the body, up to 3 m too far.
+    // Ready in a socket that turns, and a body crosses its axis. New plans allow for the late
+    // thrust and came a little too near to the body, the kept one did not have to, and so it was
+    // flown: out of the seat and in front of the body.
     int flights = 0;
     int in = 0;
     for (const double lag : {0.2, 0.28}) {
