@@ -65,6 +65,17 @@ TEST_CASE("retreat: what is certified holds, whatever was allowed for is done", 
     CHECK(tally.nearest < 1e-3);
 }
 
+TEST_CASE("retreat: a plain plan holds for every delay up to the declared one", "[retreat]") {
+    // It passed for a brake on time and for the latest one, and one in between came 2 mm too near.
+    for (const std::uint64_t seed : {8000446ull, 8000449ull, 8002629ull}) {
+        Tally tally;
+        retreat_truth::judge_case(seed, Belief::Honest, 12, tally);
+        CAPTURE(seed, tally.worst);
+        CHECK(tally.certified == 1);
+        CHECK(tally.left == 0);
+    }
+}
+
 TEST_CASE("retreat: nothing happens between the instants looked at", "[retreat]") {
     Tally tally;
     for (std::uint64_t seed = 0; seed < 600; ++seed) {

@@ -257,9 +257,8 @@ Retreat check_above(const RetreatQuery& query, const ShoeFrame& frame, Vec3 coas
             plan.margin = late.margin;
         }
         plan.certified = plan.certified && late.out && late.margin >= 0;
-        // (A path that never comes in passes no nearer than release A lets it: the plain plan has
-        // no retreat to begin late, only a brake.)
-        if (plan.certified && plan.retreat_time > 0) {
+        // A plain plan as well: it has no retreat to begin late, but a brake.
+        if (plan.certified) {
             const double end = delayed.rest_time + query.dwell;
             const double missing =
                     missing_between(query, end_of(query, plan.path, end),
