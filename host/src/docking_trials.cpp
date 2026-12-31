@@ -111,8 +111,12 @@ DockingScene approach_to(const Place& place) {
     DockingScene s = scene_b01_approach(place.spin, {40, 20, 10});
     if (place.cassette) {
         s.vessels = {docking_cassette(place.spin)};
-        s.sockets = {seat_below(1, 5, 5.55)};
-        s.drones = {committed(docking_drone(1, {20, 10, -40}), 1)};
+        // (One element at a time: given a list, GCC 13 with the address sanitizer warns of a copy
+        // past its end that is not there.)
+        s.sockets.clear();
+        s.sockets.push_back(seat_below(1, 5, 5.55));
+        s.drones.clear();
+        s.drones.push_back(committed(docking_drone(1, {20, 10, -40}), 1));
     }
     s.name = place.name;
     s.duration = 180;

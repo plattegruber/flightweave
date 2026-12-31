@@ -228,7 +228,7 @@ TEST_CASE("docking trials: the tally counts what it is given", "[docking][trial]
     CHECK(tally.time_to_dock(0.5) == -1);
     for (int k = 1; k <= 20; ++k) {
         CrowdFlight f;
-        f.took = {static_cast<double>(k)};
+        f.took.push_back(k);
         f.sent = 1;
         f.result.check.min_agent_gap = 1.0 + k;
         if (k == 7) f.result.check.count[static_cast<std::size_t>(DockingRule::Funnel)] = 3;
