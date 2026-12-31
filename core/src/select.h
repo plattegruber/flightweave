@@ -165,7 +165,10 @@ bool better(const Evaluation& a, std::uint8_t ia, const Evaluation& b, std::uint
 //   5. Release B: if the best is tier 3 or 4 and a pair with a dock was among the bodies, repeat 2
 //      to 4 without late_by() and take the result if it is tier 0 to 2. Else an agent beside a
 //      corridor, whose every new plan lacks that allowance, keeps standing in front of what comes.
-//   6. Store the winner's paths in world.contingency / world.intent, mark the agent decided,
+//   6. Release B: if the best is still tier 3 or 4 and there are sockets, repeat 2 to 4 with the
+//      thrust Ability declares instead of Memory::authority_scale of it, and take what is better.
+//      world.agents[agent].planning is then that of the plan taken.
+//   7. Store the winner's paths in world.contingency / world.intent, mark the agent decided,
 //      and set world.agents[agent].rest_velocity to the rest velocity of the contingency just
 //      published, so that agents deciding later sort this one into check I or F by the plan
 //      they actually see.

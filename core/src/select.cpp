@@ -31,6 +31,7 @@
 #include "bounds.h"
 #include "dock.h"
 #include "path.h"
+#include "planning_limits.h"
 #include "sides.h"
 
 namespace flightweave::detail {
@@ -1575,6 +1576,40 @@ Decision select(const World& world, std::uint32_t agent, const Preference& prefe
                 outcome = prompt;
                 decision.kept_rest_velocity = kept;
             }
+        }
+    }
+
+    // What the library believes of the thrust (Memory::authority_scale) is a guess: an order that
+    // never arrived looks like thrust that is missing, and a few of them leave a quarter. To plan
+    // gently with that is right, to run into somebody with the brakes a quarter on is not. So when
+    // everything is a conflict, ask for what the host says the body has; a pilot that really has
+    // less gives what it has. Only with sockets: without them nothing changes from release A.
+    if (outcome.evaluation.tier >= tier::conflict && !world.sockets.empty()) {
+        const Planning believed = me.planning;
+        const double age = world.snapshot != nullptr ? world.snapshot->clock.snapshot_age : 0.0;
+        const Planning declared = planning_limits(*me.in, AgentMemory{}, *world.config, world.dt,
+                                                  age, me.velocity - me.rest_velocity);
+        bool taken = false;
+        if (declared.scale > believed.scale) {
+            me.planning = declared;
+            for (const bool kept : {false, true}) {
+                if (kept && remembered == wanted) {
+                    break;
+                }
+                Outcome hard;
+                run_pass(world, agent, preference, memory, scratch, cull,
+                         kept ? remembered : wanted, kept_contingency, true, decision, hard);
+                if (hard.found && better(hard.evaluation, hard.chosen.index, outcome.evaluation,
+                                         outcome.chosen.index)) {
+                    hard.preferred = outcome.preferred;
+                    outcome = hard;
+                    decision.kept_rest_velocity = kept;
+                    taken = true;
+                }
+            }
+        }
+        if (!taken) {
+            me.planning = believed;
         }
     }
 

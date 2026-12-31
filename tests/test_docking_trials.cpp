@@ -139,14 +139,32 @@ TEST_CASE("docking trials: flights of the wide crowd that went badly once", "[do
     // than they can fly, 3220 and 101329 were called ready a little too early, 101049 turned round
     // for a body that crosses and met it because of that; 5799, 101532 and 102776 came too near to
     // somebody; in 310669 a drone that waited beside a corridor stood in front of a slow body,
-    // because every new plan was asked for the room a late pilot needs; and 402900 was
-    // called back, stayed for a body that crossed, and took its time to stop.
+    // because every new plan was asked for the room a late pilot needs; 402900 was called
+    // back, stayed for a body that crossed, and took its time to stop; and in 200045, 321441,
+    // 402551 and 502261 lost orders had looked like missing thrust, and somebody braked with a
+    // quarter of what it had: two escorts touched, a drone flew past its station by 15 m.
     for (const int seed : {235, 532, 886, 979, 1509, 2337, 2652, 2702, 139, 602, 1335, 3220, 5799,
                            101049, 101329, 101532, 102776, 204922, 310669,
-                           402900}) {
+                           402900, 200045, 321441, 402551, 502261}) {
         const CrowdFlight flight = fly_wide_crowd(static_cast<std::uint64_t>(seed));
         INFO(flight.line());
         CHECK(flight.clean());
+    }
+}
+
+TEST_CASE("docking trials: half the thrust, and the host does not know", "[docking][trial]") {
+    // The pilots give half of what Ability says. What the library believes of it then is right, and
+    // braking gently because of it still is not: 47 of the seeds 0 to 599 broke a rule that way, 12
+    // when everybody brakes as hard as it can before it runs into somebody. These are some of the 35.
+    // (Nothing is promised for a wrong Ability; how long a hold is ready is not asked here.)
+    for (const int seed : {4, 194, 326, 364}) {
+        DockingScene scene = scene_wide_crowd(static_cast<std::uint64_t>(seed));
+        scene.pilot.thrust_gain = 0.5;
+        const DockingResult flown = fly_docking(scene);
+        INFO("seed " << seed);
+        CHECK(flown.check.min_agent_gap >= 1.0);
+        CHECK(flown.check.min_vessel_gap >= 1.0);
+        CHECK(flown.check.min_hull_gap > 0);
     }
 }
 
