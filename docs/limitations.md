@@ -485,7 +485,7 @@ deeper than allowed with 16 % of the orders lost (601957), 2.4 mm/s over the top
 first and the last were there before. 15,000 more wide flights (300000, 400000 and 500000 on), in
 which faults had been found and repaired, have 1 broken flight now and had 37.
 
-After the second round the same 5,000 wide flights have 2 that break a rule, 212 with a conflict
+After the second round the same 5,000 wide flights have 1 that breaks a rule, 212 with a conflict
 (4,594 ticks) and 13,123 dockings; the nearest two drones came is 1.16 m. After the last change
 3,000 flights each on new seeds, wide from 710000 and plain from 720000, break none: 141 and 18 with a
 conflict, nearest two drones 1.44 and 1.50 m, and as many dock as before.
