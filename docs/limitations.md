@@ -400,9 +400,9 @@ reference host and its checker. They were repaired the same day, and a third rev
 
   **It is much rarer, not impossible, and it can meet other flights than before:** 155 of the 166
   are gone, but the six and five others were clean with the old code. The drone sets out because it
-  could not leave later, and half way out no way is clear. In the four sets of the
-  same size that were used on the way 12 flights are known that still come too near, the worst with
-  an overlap of 0.08 m. Of the 16, eight are of a drone that is called back just outside the clearance of its owner
+  could not leave later, and half way out no way is clear. The sets of the
+  same size that were used on the way have more such flights; in the worst known the spheres overlap
+  by 1.28 m. Of the 16, eight are of a drone that is called back just outside the clearance of its owner
   while a body comes, and **goes on into its corridor and waits there** until the body has passed. That
   is allowed since (`docking.h`, `approach_speed`): it keeps clear of the body. Four are up to 0.02 m/s over the
   top speed, and four are out of the funnel, three of them in the first half second, where the
