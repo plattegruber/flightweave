@@ -149,6 +149,11 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //   beginning to end, it is an ordinary agent now and not one tick later: start_over(), and false,
 //   with stage and memory changed. And if `brake`, or the way on out it begins, never comes nearer
 //   than S again and is clear until it ends, that is flown: then it can go round what comes.
+//   KEPT, AND FLOWN BY THAT. With response > 0 a new plan allows for a late pilot (select.h,
+//   late_by) and `keep` does not. So near a body `keep` can win at tier 0 tick after tick, until it
+//   is flown. When late_by() is more than what `keep` leaves beyond the required gap, then going on
+//   in (Inside) or staying is taken in its place, if it is certified, below tier 3, and clear of
+//   the bodies nobody guides for all of max_forecast_steps.
 //   The evaluation is that of what is taken: with tier 3 or 4 it is UnavoidableConflict with that
 //   body, because if orders stopped now that is where it would go.
 //   The intent of every candidate is approach_intent().

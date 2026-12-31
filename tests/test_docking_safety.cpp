@@ -174,6 +174,51 @@ TEST_CASE("docking safety: called back in front of a body that crosses", "[docki
     CHECK(in * 3 > flights);
 }
 
+TEST_CASE("docking safety: a late pilot keeps to the seat while a body crosses the way out",
+          "[docking][safety]") {
+    // Ready in a socket that turns, and a body crosses its axis. New plans allow for the late thrust
+    // and came a little too near to the body, the kept one did not have to, and so it was flown: out
+    // of the seat and in front of the body, up to 3 m too far.
+    int flights = 0;
+    int in = 0;
+    for (const double lag : {0.2, 0.28}) {
+        for (const int latency : {0, 3}) {
+            for (const double out : {23.0, 25.0, 27.0}) {
+                for (const double speed : {2.0, 4.0}) {
+                    for (const double crosses : {34.0, 37.0, 40.0}) {
+                        DockingScene s = scene_b01_approach({0, 0, 0.08}, {40, 5, 5});
+                        flightweave::Ability& can = s.drones[0].agent.ability;
+                        can.response_time = lag;
+                        can.command_latency = latency * 0.05;
+                        s.latency = latency;
+                        s.pilot.thrust_lag = lag;
+                        const Vec3 way = flightweave::normalized(Vec3{0.1, 0.2, 1});
+                        const double angle = 0.08 * crosses;
+                        const Vec3 axis{std::cos(angle), std::sin(angle), 0};
+                        VesselSpec body = docking_ball(3, {});
+                        body.id = 200;
+                        body.start.velocity = s.vessels[0].start.velocity + way * speed;
+                        body.start.position =
+                                s.vessels[0].start.position + axis * out - way * (speed * crosses);
+                        s.vessels.push_back(body);
+                        s.duration = 50;
+                        s.done = {};
+                        const DockingResult r = fly_docking(s);
+                        CAPTURE(lag, latency, out, speed, crosses);
+                        INFO(format_docking(r));
+                        CHECK(r.check.broken(DockingRule::OwnerGap) == 0);
+                        CHECK(r.check.broken(DockingRule::Hull) == 0);
+                        CHECK(r.check.broken(DockingRule::Funnel) == 0);
+                        ++flights;
+                        in += r.drones[0].entered >= 0 && r.drones[0].entered < crosses - 5;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(in * 3 > flights);
+}
+
 TEST_CASE("docking safety: two that leave a crowd do not meet", "[docking][safety]") {
     // Drones whose thrust answers 0.1 s late, one of them on its way out of a corridor. They came
     // within 0.391 m and 0.533 m of each other, where 1 m is asked.

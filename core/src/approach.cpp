@@ -795,6 +795,43 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Retreat&
     return seen.tier == tier::clear || seen.tier == tier::correct_later;
 }
 
+// The search ended with `keep`, clear of everybody, because every new plan comes a little too near to
+// a body: a new one allows for a late pilot (select.h, late_by), and `keep` is asked for no more
+// than the required gap. Kept tick after tick it is flown, and then the pilot is late, in front of
+// that body. If it would come too near by that, and to go on in or to stay is clear of whatever
+// nobody guides for as long as it is foreseen, that is taken in its place.
+void stay_if_clear(DockSearch& search, const DockMemory& mine) {
+    const World& world = search.world;
+    const DockView& dock = search.dock;
+    const AgentView& me = world.agents[dock.agent];
+    Trail trail;
+    trail.count = places_to_leave(world, dock);
+    follow_path(search.plan.path, trail);
+    world.docks[me.dock].astray = search.plan.astray;
+    const double late = late_by(world, dock.agent, search.plan.path);
+    if (!(room_along(world, dock, trail, false) < late)) {
+        return;
+    }
+    trail.count = max_forecast_steps + 1;
+    const auto clear = [&](std::uint8_t index, double speed) {
+        follow_axis(world, dock, speed, trail);
+        if (room_along(world, dock, trail, false) < 0) {
+            return false;
+        }
+        const Vec3 acceleration = approach_law(world, dock, mine, me, search.head, speed);
+        const Retreat way = search.after(acceleration);
+        const Evaluation seen = search.judge(index, acceleration, way, 0, false);
+        if (!way.certified || seen.tier >= tier::conflict) {
+            return false;
+        }
+        search.take(index, acceleration, way, 0, seen);
+        return true;
+    };
+    if (mine.stage != DockStage::Inside || !clear(candidate::preferred, dock.approach_speed)) {
+        clear(candidate::coast, 0);
+    }
+}
+
 }  // namespace
 
 ApproachHead approach_head(const World& world, const DockView& dock) {
@@ -1146,6 +1183,13 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
             search.consider(candidate::keep, {}, approach_remainder(world, dock, mine, memory), 4,
                             false);
         }
+        const auto relist = [&] {
+            if (relisted) {
+                search.bodies = bodies_but_owner(world, dock, rest, memory, scratch,
+                                                 decision.side_evictions);
+                relisted = false;
+            }
+        };
         if (mine.stage == DockStage::Leaving || !search.done()) {
             // With the owner alone in the way, better() has taken the way that is least bad.
             const Evaluation& seen = decision.evaluation;
@@ -1159,10 +1203,7 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                     dock.astray = 0;
                     return false;
                 }
-                if (relisted) {
-                    search.bodies = bodies_but_owner(world, dock, rest, memory, scratch,
-                                                     decision.side_evictions);
-                }
+                relist();
                 Vec3 leave = search.flight();
                 Retreat way = search.after(leave);
                 if (way.certified && way.retreat_time > 0) {
@@ -1178,6 +1219,11 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                     take_clearest(search, mine);
                 }
             }
+        }
+        if (search.done() && decision.chosen.index == candidate::keep &&
+            me.planning.response_delay > 0) {
+            relist();
+            stay_if_clear(search, mine);
         }
     }
 
