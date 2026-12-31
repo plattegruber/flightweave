@@ -67,7 +67,8 @@ double anticipation_time(const World& world, std::uint32_t agent, BodyRef other,
 // in ascending id; out.size() >= agents + contacts) and returns how many. For each it sets the
 // gaps, anticipation, share, the check it falls under and the passing side (latched through
 // sides.h when the linear closest approach inside the anticipation time is nearer than the
-// comfort gap; `evictions` counts replaced entries).
+// comfort gap; `evictions` counts replaced entries). An agent that makes room (GiveWay::room) has
+// no side against a contact at rest in its frame: it goes round the owner to its new place.
 //
 //   invariant = other is a guided agent whose rest velocity equals this agent's exactly, or
 //               an Obstacle within static_speed_tolerance of it        -> horizon infinity

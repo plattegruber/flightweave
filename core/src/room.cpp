@@ -3,8 +3,11 @@
 
 #include <cmath>
 
+#include "approach.h"
+#include "arrival.h"
 #include "canonical.h"
 #include "dock.h"
+#include "path.h"
 #include "select.h"
 #include "socket.h"
 
@@ -14,6 +17,9 @@ namespace {
 constexpr double parked_margin = 0.5;   // m, beside an owner at which nobody comes or goes
 constexpr double kept_slack = 0.5;      // m, by which a place that was found may be too near, and
                                        // by which a station must be out before it is gone back to
+constexpr double beyond_slack = 0.25;   // m, what a place keeps more than it is asked for, so that
+                                       // it does even when it is kept_slack too near
+constexpr int straight_steps = 12;     // looks at the straight line of a station that turns
 constexpr double worth_moving = 1.6;    // m, that another place must be nearer to the station
 constexpr double place_margin = 0.5;    // m, between places, more than the required gap
 constexpr double equal_ways = 0.05;     // m: of two places as good as each other the first
@@ -73,6 +79,8 @@ struct Seeker {
     // is turned about that.
     Vec3 station{};
     double radius = 0;
+    // m, that it may hold beside its station, and what the others then keep from it on top.
+    double slop = 0;
 
     Seeker(const World& w, const Rooms& r, std::uint32_t k) : world(w), rooms(r), agent(k) {
         const AgentView& me = world.agents[agent];
@@ -83,6 +91,9 @@ struct Seeker {
         }
         station = turns != npos ? me.target.position : me.target.position - me.arm;
         radius = turns != npos ? me.radius + length(me.arm) : me.radius;
+        const ArrivalPolicy policy =
+                me.group != npos ? world.groups[me.group].in->arrival : ArrivalPolicy{};
+        slop = policy.position_tolerance + hold_allowance(policy, *world.config);
     }
 
     Vec3 velocity_at(Vec3 offset) const {
@@ -147,14 +158,25 @@ struct Seeker {
             if (way.contact != c) {
                 continue;
             }
-            const double need = way.radius + radius + safety.min_surface_gap +
-                                2.0 * safety.tracking_tolerance + comfort;
+            const double apart =
+                    way.radius + radius + safety.min_surface_gap + 2.0 * safety.tracking_tolerance;
+            const double asked = way.margin + slop + kept_slack + beyond_slack;
+            const double need = apart + (asked > comfort ? asked : comfort);
             const BodyRef by{Entity::Agent, way.agent};
             if (riding) {
                 note(need - from_way(way.node, at), by);
                 const double brake = me.planning.contingency_brake;
                 const double stops = brake > 0 ? 2.0 * world.dt + 0.5 * speed / brake : 0.0;
                 note(need - from_way(way.node, at + moves * stops), by);
+                // Check N lets it fly straight on, and somebody behind the axis into the axis.
+                const double ahead = anticipation_time(world, way.agent,
+                                                       BodyRef{Entity::Agent, agent}, speed);
+                for (int look = 1; look <= straight_steps; ++look) {
+                    const Vec3 there = at + moves * (ahead * look / straight_steps);
+                    note(apart + slop + kept_slack + beyond_slack -
+                                 nearest_on(way.node[0], way.node[1], there),
+                         by);
+                }
                 continue;
             }
             const bool sweeps = spin * length(way.node[1]) > still;
@@ -423,7 +445,14 @@ Rooms collect_rooms(const World& world) {
         Planning planning;
         if (in.state == FlightState::Excluded && in.docking.command == DockingCommand::Withdraw &&
             in.docking.socket != no_id && locked_dock(world, k, dock, planning)) {
-            add(way_of(world, dock, planning, false));
+            RoomWay way = way_of(world, dock, planning, false);
+            const Path out = way_if_let_go(world, k, way.margin);
+            for (std::uint32_t n = 2; n <= 4; ++n) {
+                const double t = out.rest_time * static_cast<double>(n - 1) / 3.0;
+                way.node[n] = state_at(out, t).position - dock.owner.position -
+                              dock.owner.velocity * t;
+            }
+            add(way);
         }
     }
     rooms.any = rooms.count > 0;

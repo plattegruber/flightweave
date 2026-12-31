@@ -503,6 +503,43 @@ std::uint32_t resolve_docks(const World& world, const Memory& previous,
     return count;
 }
 
+namespace {
+
+// m, waiting_radius of dock.h: where agent `agent` is out of the way of everybody who comes and
+// goes at owner `contact`, which counts as `full` large.
+double radius_to_wait_at(const World& world, std::uint32_t contact, std::uint32_t agent,
+                         double full) {
+    const double gap = gap_to(world, contact);
+    double end = 0;
+    double largest = world.agents[agent].radius;
+    const auto way_out = [&](std::uint32_t socket, std::uint32_t k) {
+        const AgentView& other = world.agents[k];
+        const Socket& seat = *world.sockets[socket].in;
+        const SocketShape shape = shape_of_socket(seat);
+        const Vec3 s = seat_origin(shape, other.in->control_point);
+        double depth = 2.0 * depth_at_distance(shape, s, full + other.radius + gap);
+        raise(depth, staging_depth_at(world, seat, shape, s, full, other.radius));
+        raise(end, length(s + shape.axis * depth));
+        raise(largest, other.radius);
+    };
+    for (std::uint32_t s = 0; s < world.sockets.size(); ++s) {
+        if (world.sockets[s].owner == contact) {
+            way_out(s, agent);
+        }
+    }
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        const Id named = world.agents[k].in->docking.socket;
+        const std::uint32_t s = named != no_id ? find_socket(world.sockets, named) : npos;
+        if (k != agent && s != npos && world.sockets[s].owner == contact) {
+            way_out(s, k);
+        }
+    }
+    return end + world.agents[agent].radius + largest + world.config->safety.min_surface_gap +
+           2.0 * world.config->safety.tracking_tolerance + world.config->docking.waiting_distance;
+}
+
+}  // namespace
+
 void measure_owners(const World& world, std::span<ContactView> contacts,
                     std::span<DockView> docks, std::span<DockMemory> memory) {
     const DockingPolicy& policy = world.config->docking;
@@ -538,33 +575,12 @@ void measure_owners(const World& world, std::span<ContactView> contacts,
                         : depth_at_distance(dock.shape, dock.seat,
                                             full + me.radius + policy.staging_gap);
 
-        double end = 0;
-        double largest = me.radius;
-        const auto way_out = [&](std::uint32_t socket, std::uint32_t agent) {
-            const AgentView& other = world.agents[agent];
-            const Socket& seat = *world.sockets[socket].in;
-            const SocketShape shape = shape_of_socket(seat);
-            const Vec3 s = seat_origin(shape, other.in->control_point);
-            double depth = 2.0 * depth_at_distance(shape, s, full + other.radius + gap);
-            raise(depth, staging_depth_at(world, seat, shape, s, full, other.radius));
-            raise(end, length(s + shape.axis * depth));
-            raise(largest, other.radius);
-        };
-        for (std::uint32_t s = 0; s < world.sockets.size(); ++s) {
-            if (dock.contact != npos && world.sockets[s].owner == dock.contact) {
-                way_out(s, dock.agent);
-            }
-        }
-        for (std::uint32_t k = 0; k < world.agents.size() && dock.contact != npos; ++k) {
-            const Id named = world.agents[k].in->docking.socket;
-            const std::uint32_t s = named != no_id ? find_socket(world.sockets, named) : npos;
-            if (k != dock.agent && s != npos && world.sockets[s].owner == dock.contact) {
-                way_out(s, k);
-            }
-        }
-        dock.waiting_radius = end + me.radius + largest + world.config->safety.min_surface_gap +
-                              2.0 * world.config->safety.tracking_tolerance +
-                              policy.waiting_distance;
+        dock.waiting_radius = dock.contact != npos
+                                      ? radius_to_wait_at(world, dock.contact, dock.agent, full)
+                                      : 2.0 * me.radius +
+                                                world.config->safety.min_surface_gap +
+                                                2.0 * world.config->safety.tracking_tolerance +
+                                                policy.waiting_distance;
     }
     for (std::uint32_t c = 0; c < contacts.size(); ++c) {
         contacts[c].grown_radius = size_without(world, docks, memory, c, npos);
@@ -790,8 +806,10 @@ void dock_targets(const World& world, std::span<AgentView> agents) {
         me.target.anchor = mine.owner;
     }
 
-    // Told to leave, out already, and nowhere else to go: it stays beside the owner.
-    for (AgentView& me : agents) {
+    // Told to leave, out already, and nowhere else to go: it stays beside the owner, out of the way
+    // of those who come and go there.
+    for (std::uint32_t k = 0; k < agents.size(); ++k) {
+        AgentView& me = agents[k];
         if (me.dock != npos || !me.guided || me.in->group != no_id || me.in->has_destination ||
             me.in->docking.command != DockingCommand::Withdraw ||
             me.in->docking.socket == no_id) {
@@ -799,7 +817,25 @@ void dock_targets(const World& world, std::span<AgentView> agents) {
         }
         const std::uint32_t socket = find_socket(world.sockets, me.in->docking.socket);
         if (socket != npos && world.sockets[socket].owner != npos) {
-            me.target.rest_velocity = world.contacts[world.sockets[socket].owner].velocity;
+            me.beside = world.sockets[socket].owner;
+            const RigidState owner = owner_state(world.contacts[me.beside]);
+            const Vec3 from = me.position - owner.position;
+            const double distance = length(from);
+            const double station = radius_to_wait_at(world, me.beside, k,
+                                                     size_of_others(world, me.beside, k));
+            const Vec3 out = distance > centre_distance
+                                     ? from * (1.0 / distance)
+                                     : rotate(owner.orientation, world.sockets[socket].in->axis);
+            me.arm = {};
+            me.point = me.position;
+            me.point_velocity = me.velocity;
+            me.target.has_goal = true;
+            me.target.position =
+                    owner.position + out * (distance > station ? distance : station);
+            me.target.velocity = owner.velocity;
+            me.target.rest_velocity = owner.velocity;
+            me.target.anchor_kind = Entity::Contact;
+            me.target.anchor = world.contacts[me.beside].in->id;
         }
     }
 }
@@ -937,6 +973,13 @@ void dock_order(const World& world, const DockView& seen, const DockMemory& memo
     } else if (inside && calm) {
         order.status = Status::Valid;
         order.reason = Reason::None;
+        if (dock.held_up.kind != Entity::None) {
+            const Named who = name_of(world, dock.held_up);
+            order.status = Status::Waiting;
+            order.reason = Reason::OwnerCrowded;
+            order.limiting_kind = who.kind;
+            order.limiting_id = who.id;
+        }
     } else if (!inside && dock.reason == Reason::OwnerCrowded && order.status == Status::Blocked &&
                dock.blocker.kind != Entity::None) {
         // It still needs help, and this is with what.

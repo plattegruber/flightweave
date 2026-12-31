@@ -366,9 +366,16 @@ Preference preferred_velocity(const World& world, std::uint32_t agent, AgentMemo
     }
     out.velocity = velocity;
 
+    if (self.beside != npos && !self.give_way.active) {
+        out.phase = Phase::Transit;
+        out.reason = Reason::NoGoal;  // nowhere the host sent it (dock.h, dock_targets)
+    }
+
     // --- Latches.
     // A stand-off (giveway.h) is not a station: nothing is held there.
-    out.wants_hold = aim.final_leg && !self.give_way.active &&
+    // (One that stays beside an owner has its goal where it is: held, it would keep what speed the
+    // tolerances leave it, and drift.)
+    out.wants_hold = aim.final_leg && !self.give_way.active && self.beside == npos &&
                      (inside_arrival(self, policy) ||
                       (memory.holding && !hold_lost(self, policy, config)));
     {

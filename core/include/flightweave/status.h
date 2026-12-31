@@ -108,7 +108,8 @@ enum class Reason : std::uint8_t {
                        // latency, response time, a weak brake, a narrow funnel or a deep socket
     AxisInward,        // the socket's axis leads into its owner (docking.h, THE CORRIDOR)
     OwnerCrowded,      // the owner cannot grow to take this agent in while somebody is that near,
-                       // or somebody stands in its way in; the limiting body is who
+                       // or somebody stands in its way in; the limiting body is who. In the
+                       // corridor too, while it stands still there because of another agent
     MakingRoom,        // an agent with nothing to do with the socket: led to a place beside its own,
                        // because one is docking or undocking there, or because the owner is larger
                        // with what is docked (Status::Waiting). The limiting body is the agent that

@@ -691,7 +691,14 @@ std::uint32_t list_bodies(const World& world, std::uint32_t agent, const PassFra
         // (The radii are summed first so that both parties compute the same number.)
         const bool live = miss - (me.radius + other.radius) < body.comfort_gap;
         const PassingSide* latched = find_side(memory, ref.kind, other.id);
-        if (live) {
+        // Whoever makes room beside an owner goes round it to the place it was given, and does not
+        // pass it: with the side it stood on held against it, it did not leave at all.
+        const bool goes_round = me.give_way.room && ref.kind == Entity::Contact &&
+                                length(other.velocity - frame.rest) <=
+                                        config.routing.static_speed_tolerance;
+        if (goes_round) {
+            // no side
+        } else if (live) {
             const Vec3 side = latched != nullptr ? latched->side : fresh_side(world, agent, ref);
             bool evicted = false;
             body.side = latch_side(memory, ref.kind, other.id, side, world.tick, evicted);

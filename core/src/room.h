@@ -39,11 +39,17 @@ inline constexpr std::uint32_t way_nodes = 7;
 //            time), and the brake (4)
 //   node 5, 6   where the ways out from a third and from two thirds of xi end: they bend less, and
 //            somebody straight in front of the axis is in those and not in the one from the seat.
+// For one that is locked, 2 to 4 lie on the very way out its release is judged by (approach.h,
+// way_if_let_go), which begins later than that and so ends farther out, and `margin` covers what
+// the release asks for: led by less, somebody would stand where nobody is let go, for ever.
 struct RoomWay {
     std::uint32_t agent = npos;    // the drone
     std::uint32_t contact = npos;  // the owner
     double reach = 0;              // m, the owner's size with this one docked
     double radius = 0;             // m, of the drone
+    // m, beyond the required gap: what the way asks for. A station keeps that and a little, and no
+    // less than comfort_margin.
+    double margin = 0;
     std::array<Vec3, way_nodes> node{};
 };
 
@@ -81,7 +87,9 @@ bool has_sockets(const World& world, std::uint32_t contact);
 // held is held). Distances from a way are taken
 //   for a station that rides with the turning owner (its velocity is that of the turning body
 //   there within static_speed_tolerance), in the axes of the body, also from where it would come
-//   to rest if orders stopped;
+//   to rest if orders stopped, and, by the required gap and that little, from the axis
+//   on the straight line it flies over the anticipation time: so check N sees it (select.h), and
+//   with that check failed nobody is let in;
 //   for one that does not turn, from everything the way sweeps in a whole turn, if the owner turns;
 //   for one that moves besides, over the next 10 s.
 // One place is looked for along up to 28 fixed directions and straight away from the owner and from

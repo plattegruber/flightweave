@@ -210,7 +210,9 @@ void grant_corridors(const World& world);
 //                              (the axis, if it is within 1 m of the centre).
 // If |station| changed by more than 1 cm: DockMemory::station and begin_leg(). SocketMissing
 // outside: status MissingTarget. An agent without a dock, with command Withdraw, no group, no
-// destination and a socket whose owner is there: no goal, rest_velocity V.
+// destination and a socket whose owner is there: AgentView::beside, a goal beside the owner, away
+// from its centre as it is now, at its present distance or, if that is less, at the waiting radius;
+// velocity and rest_velocity V, anchor the owner.
 void dock_targets(const World& world, std::span<AgentView> agents);
 
 // After phase 7: the owner's state into the memory; `capturing` = Inside, wanted and in_tolerance
@@ -229,8 +231,9 @@ void finish_docks(const World& world);
 // is one, as the reason, with status MissingTarget for SocketMissing, Valid for Aligning and
 // Withdrawing, else Waiting; with SocketTaken, CorridorTaken, CorridorSwept or OwnerCrowded,
 // limiting_kind and limiting_id = DockView::blocker. Without one an Approach order is Valid with
-// reason None. A conflict or a lost authority keeps release A's words, and so does a stall that
-// needs help, but for an agent that is blocked while somebody is in its way: OwnerCrowded and who.
+// reason None, or Waiting with OwnerCrowded and DockView::held_up, if there is one. A conflict or a
+// lost authority keeps release A's words, and so does a stall that needs help, but for an agent
+// that is blocked while somebody is in its way: OwnerCrowded and who.
 void dock_order(const World& world, const DockView& dock, const DockMemory& memory,
                 Guidance& order);
 

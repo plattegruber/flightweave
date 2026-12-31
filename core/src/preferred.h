@@ -41,6 +41,8 @@ double cruise_speed(const World& world, std::uint32_t agent, const Traits& trait
 //     and on a route leg v_goal = rest velocity + e * cruise.
 //     phase Approach while the arrival curve sets the speed, else Transit;
 //     wants_hold = on the final leg and (inside_arrival, or already holding and not hold_lost).
+//     Never beside an owner (AgentView::beside): no slot but a place that goes with it. There the
+//     phase is Transit and the reason NoGoal, unless it gives way.
 //   Target Valid without a goal, StaleTarget, MissingTarget:
 //     velocity = the agent's present velocity, feedforward zero (coast under protection);
 //     nothing else is applied to it.
