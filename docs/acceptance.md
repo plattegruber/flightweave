@@ -61,7 +61,7 @@ JetSelect example, its two acceptance flights and `benchmark.smoke`:
 g++ 13.3.0, Release      100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
 clang++ 18.1.3, Release  100% tests passed, 0 tests failed out of 692   (acceptance: 10 tests)
 g++ 13.3.0, Release, -fsanitize=address,undefined -fno-sanitize-recover=all
-                         100% tests passed, 0 tests failed out of 608   (acceptance: 8 tests)
+                         100% tests passed, 0 tests failed out of 662   (acceptance: 8 tests)
 ```
 
 **Three docking flights in the suite are known failures** and are expected to fail there, each in one
@@ -71,7 +71,7 @@ case, and in none is a rule of the checker broken. What they fail is in
 
 The first two have every option on. The sanitizer
 build is the one CI makes, with g++ in place of Clang (whose sanitizer runtime is not installed
-here) and the default options; it takes about 12 minutes to test with `-j3` and reports nothing.
+here) and the default options; it takes 21 minutes to test with `-j4` and reports nothing.
 
 With Visual Studio or another multi-configuration generator leave out `-G Ninja`, build with
 `cmake --build build --config Release` and test with `ctest --test-dir build -C Release`

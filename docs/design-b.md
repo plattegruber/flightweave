@@ -786,9 +786,10 @@ tick at its fastest, mean over the ticks of a flight:
 | sparse, 84 | 0.6285 ms | 0.6197 ms | −1.4 % |
 | crowded, 84 | 1.3339 ms | 1.3321 ms | −0.1 % |
 
-With the room of a docking (section 3) the same benchmark is 0.5 % slower to 1.6 % faster than the
-commit before it, on a machine with other work, which is within its scatter; with sockets a tick
-takes 0.5 µs more in B01 and 2.5 µs more in B02, on average.
+After the repairs of 31 December 2026, measured in the same way against commit 5cb7dea, 12 flights of
+each in turn: −0.3 % and +0.2 % with 30 agents (sparse, crowded), +0.2 % and +0.2 % with 84. The same
+program against itself gave up to 0.6 %. With sockets a step got dearer: B02 38.8 µs on average for
+35.3 (+10 %), 40 flights of the wide crowd 31.1 µs for 29.7 (+5 %).
 
 With sockets **(C)**, median of whole `step()` calls, fastest of 5 flights: B01 11.5 µs with the
 drone in the corridor and 3.3 µs outside; B02 21 µs with nobody in a corridor and 55 µs with three; four
