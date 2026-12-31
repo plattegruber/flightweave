@@ -360,10 +360,9 @@ RoomWay way_of(const World& world, const DockView& dock, const Planning& plannin
     const double edge = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
     way.node.fill(axis_at(0, 0));
     way.node[1] = axis_at(staging && dock.staging_depth > edge ? dock.staging_depth : edge, 0);
-    const double brake = planning.contingency_brake < planning.acceleration
-                                 ? planning.contingency_brake
-                                 : planning.acceleration;
-    if (!(brake > 0) || !(edge > 0)) {
+    const double push = planning.retreat_push;
+    const double brake = planning.contingency_brake;
+    if (!(push > 0) || !(brake > 0) || !(edge > 0)) {
         return way;
     }
     // One acceleration, constant in the reference axes, that begins with the velocity of the turning
@@ -376,11 +375,11 @@ RoomWay way_of(const World& world, const DockView& dock, const Planning& plannin
     const auto leave = [&](double depth) {
         const Vec3 from = axis_at(depth, 0);
         const Vec3 rides = cross(owner.angular_velocity, from);
-        double time = std::sqrt(2.0 * (edge - depth) / brake);
-        // The axis turning away helps or hinders: the time for which it takes just the brake.
+        double time = std::sqrt(2.0 * (edge - depth) / push);
+        // The axis turning away helps or hinders: the time for which it takes just the push.
         const Vec3 first = axis_at(edge, time) - from - rides * time;
         const double pull = 2.0 * length(first) / (time * time);
-        time = time * std::sqrt(pull / brake);
+        time = time * std::sqrt(pull / push);
         Out out;
         out.edge = axis_at(edge, time);
         const Vec3 gone = out.edge - from - rides * time;

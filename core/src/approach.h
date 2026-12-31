@@ -141,9 +141,11 @@ bool entry_test(const World& world, DockView& dock, DockMemory& memory);
 //     Leaving   out at withdraw_speed (`preferred`), `brake`, stay (`coast`), and, if the socket is
 //               still there and free, in at approach_speed (`nudge`)
 //     Inside    in at approach_speed (`preferred`), stay (`coast`), `brake`
+//     and what is left of the last plan (`keep`) if the owner's velocity is the one it ends at.
+//   The ways along the axis begin with the speed along it that the body has now.
 //   For each: the least gap beyond required_gap to every body but the owner that nobody guides, and
-//   to the guided ones on their plans too if the invariant is lost (tier 4) or an agent is what the
-//   best plan meets (tier 1 or 3). First those that keep
+//   to the guided ones on their plans too (one without a goal: on its intent, it goes on as it is) if
+//   the invariant is lost (tier 4) or an agent is what the best plan meets (tier 1 or 3). First those that keep
 //   the gap (and, going in, are not in the way of what comes through the corridor); of them those
 //   whose own way out is certified and not in conflict; of those the first; if there is none, the
 //   one with the largest Retreat::margin. If none keeps the gap, the one that keeps the most of it.
@@ -214,7 +216,9 @@ Path first_way_out(const World& world, const DockView& dock);
 //   planning_limits() gives an agent without a past, `latency` periods of zero acceleration (no
 //   order has reached it), commit w x (w x r) for dt, tilt = capture.angle; or
 //   that way out does not keep required_gap + release_margin from the published contingency of
-//   every other body, those granted before it included.
+//   every other body, those granted before it included; or
+//   the axis, flown out at withdraw_speed, does not keep as much from where an agent without a goal
+//   goes on (its intent): its plan is to stand still, beside an owner that flies on out of the way.
 // Else its order gets Phase::ReadyToRelease and its way out counts as a body, `contingency`, for
 // the ones after it. Nothing is remembered: the grants hold for the next snapshot, all of them or
 // any of them, and a locked agent that is still there is asked about afresh. Writes

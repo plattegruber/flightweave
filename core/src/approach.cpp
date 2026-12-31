@@ -400,15 +400,19 @@ int places_to_leave(const World& world, const DockView& dock) {
 }
 
 // `speed` as in corridor_forecast(): in, 0, or out, from where the body is, on the axis or beside
-// it. Outside S it brakes as release A does.
+// it. It has the speed along the axis that it has now, and changes that as the law does once an
+// order reaches it: one that has just been on its way out goes on out for a while. Outside S it
+// brakes as release A does.
 void follow_axis(const World& world, const DockView& dock, double speed, Trail& trail) {
-    const Gains gains = approach_gains(world, world.agents[dock.agent].planning);
-    const double brake = world.agents[dock.agent].planning.contingency_brake;
+    const AgentView& me = world.agents[dock.agent];
+    const Gains gains = approach_gains(world, me.planning);
+    const double brake = me.planning.contingency_brake;
     const double outside = depth_at_distance(dock.shape, dock.seat, dock.keep_out);
     double depth = dock.shoe.depth > 0 ? dock.shoe.depth : 0.0;
+    double rate = -dock.shoe.closing;                                              // m/s, outward
+    double held = static_cast<double>(me.planning.latency_ticks) * world.dt;  // s, as it is
     // m, owner axes: how far beside that it is, which the law takes away at the position gain.
-    Vec3 beside = rotate(conjugate(dock.owner.orientation),
-                         world.agents[dock.agent].position - dock.owner.position) -
+    Vec3 beside = rotate(conjugate(dock.owner.orientation), me.position - dock.owner.position) -
                   dock.seat;
     beside = beside - dock.shape.axis * dot(beside, dock.shape.axis);
     const double kept = 1.0 - gains.position * forecast_step;
@@ -418,8 +422,8 @@ void follow_axis(const World& world, const DockView& dock, double speed, Trail& 
         const Vec3 r = rotate(owner.orientation, dock.seat + dock.shape.axis * depth + beside);
         beside = beside * (kept > 0 ? kept : 0.0);
         if (speed < 0 && depth >= outside && brake > 0) {
-            const Vec3 moves = cross(owner.angular_velocity, r) -
-                               rotate(owner.orientation, dock.shape.axis) * speed;
+            const Vec3 moves = cross(owner.angular_velocity, r) +
+                               rotate(owner.orientation, dock.shape.axis) * rate;
             const double fast = length(moves);
             const double lasts = fast / brake;
             for (int j = k; j < trail.count; ++j) {
@@ -432,13 +436,21 @@ void follow_axis(const World& world, const DockView& dock, double speed, Trail& 
             return;
         }
         trail.place[static_cast<std::size_t>(k)] = owner.position + r;
+        const double curve = gains.curve(depth);
+        const double wanted = speed > 0 ? -(curve < speed ? curve : speed) : -speed;
+        const double ruled = held < forecast_step ? forecast_step - held : 0.0;
+        held = held > forecast_step ? held - forecast_step : 0.0;
+        // What the law takes away of the difference in that time, to second order: all in all the
+        // body goes as far as it does under the law.
+        const double share = gains.speed * ruled / (1.0 + 0.5 * gains.speed * ruled);
+        double change = (wanted - rate) * (share < 1.0 ? share : 1.0);
+        const double most = me.planning.acceleration * ruled;
+        change = change > most ? most : (change < -most ? -most : change);
+        depth += rate * (forecast_step - ruled) + (rate + 0.5 * change) * ruled;
+        rate = rate + change;
+        depth = depth > 0 ? depth : 0.0;
         if (speed < 0) {
-            depth = depth - speed * forecast_step;
             depth = depth < outside ? depth : outside;
-        } else if (speed > 0) {
-            const double curve = gains.curve(depth);
-            depth -= (curve < speed ? curve : speed) * forecast_step;
-            depth = depth > 0 ? depth : 0.0;
         }
     }
 }
@@ -449,9 +461,22 @@ void follow_path(const Path& path, Trail& trail) {
     }
 }
 
+// Has nobody told guided agent `k` where to go?
+bool is_idle(const World& world, std::uint32_t k) {
+    const AgentView& agent = world.agents[k];
+    return agent.body && agent.guided && agent.dock == npos && !has_goal(agent);
+}
+
+// Where guided agent `k` will be while orders come. For most their plan is as good a guess as any.
+// But one that is idle goes on as it is, and its plan is to brake to a standstill in the reference
+// frame: beside an owner that flies on it looks as if it left, and it stays.
+const Path& foreseen(const World& world, std::uint32_t k) {
+    return is_idle(world, k) ? world.intent[k] : world.contingency[k];
+}
+
 // m, the least there is on the way beyond what has to be kept from everybody but the owner: from
-// the bodies nobody guides, and with `guided` from the others too, who are where their plans take
-// them. What is nearer than that already has to come no nearer, as in corridor_forecast().
+// the bodies nobody guides, and with `guided` from the others too, who are where they are
+// foreseen(). What is nearer than that already has to come no nearer, as in corridor_forecast().
 double room_along(const World& world, const DockView& dock, const Trail& trail, bool guided,
                   int stops = max_forecast_steps) {
     const AgentView& me = world.agents[dock.agent];
@@ -490,7 +515,7 @@ double room_along(const World& world, const DockView& dock, const Trail& trail, 
         if (k == dock.agent || !other.body || (other.guided && !guided)) {
             continue;
         }
-        const Path& path = world.contingency[k];
+        const Path& path = foreseen(world, k);
         meet(BodyRef{Entity::Agent, k}, [&](double t) { return state_at(path, t).position; },
              [&](double t) { return radius_at(path, t); });
     }
@@ -554,6 +579,7 @@ bool comes_back_in_time(const World& world, const DockView& dock) {
     const int late = static_cast<int>(lost / forecast_step) + 1;
     DockView there = dock;
     there.shoe.depth = (dock.shoe.depth > 0 ? dock.shoe.depth : 0.0) + 0.5 * fast * lost;
+    there.shoe.closing = 0;
     Trail in;
     // Until it is in: slower than approach_speed towards the end, so twice as long.
     const double steps = (lost + 2.0 * there.shoe.depth / dock.approach_speed +
@@ -681,6 +707,18 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         weigh(candidate::brake, acceleration, way, false);
     };
 
+    // The last plan, while the owner moves as it did then: it was clear when it was made.
+    const auto carry_on = [&] {
+        const AgentMemory& plan = search.memory;
+        if (!plan.has_plan || plan.order != OrderKind::Approach ||
+            !(plan.rest_velocity == dock.owner.velocity)) {
+            return;
+        }
+        const Retreat way = approach_remainder(world, dock, mine, plan);
+        follow_path(way.path, trail);
+        weigh(candidate::keep, {}, way, false);
+    };
+
     if (leaving) {
         along_axis(candidate::preferred, -world.config->docking.withdraw_speed, false);
         flee();
@@ -694,6 +732,7 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         along_axis(candidate::coast, 0, false);
         flee();
     }
+    carry_on();
     search.take(best.index, best.acceleration, best.way, 0, best.evaluation);
 }
 
@@ -788,6 +827,34 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Retreat&
     const Evaluation seen = evaluate(world, k, candidate, way, way, bodies, checks);
     who = seen.limiter;
     return seen.tier == tier::clear || seen.tier == tier::correct_later;
+}
+
+// Who is idle and in the way out of `dock`, as it is flown while orders come: along the axis at
+// withdraw_speed. By the required gap and release_margin, like the plans; {} if nobody.
+BodyRef who_idles_in_the_way(const World& world, const DockView& dock) {
+    Trail trail;
+    trail.count = places_to_leave(world, dock);
+    follow_axis(world, dock, -world.config->docking.withdraw_speed, trail);
+    const AgentView& me = world.agents[dock.agent];
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        if (k == dock.agent || !is_idle(world, k)) {
+            continue;
+        }
+        const BodyRef body{Entity::Agent, k};
+        const Path& path = foreseen(world, k);
+        const double asked = required_gap(world, dock.agent, body) +
+                             world.config->docking.release_margin + me.radius;
+        Vec3 before = trail.place[0] - path.position;
+        for (int j = 1; j < trail.count; ++j) {
+            const double t = forecast_step * j;
+            const Vec3 then = trail.place[static_cast<std::size_t>(j)] - state_at(path, t).position;
+            if (chord_closest(before, then).distance < asked + radius_at(path, t)) {
+                return body;
+            }
+            before = then;
+        }
+    }
+    return {};
 }
 
 // The search ended with `keep`, clear of everybody, because every new plan comes a little too near
@@ -1185,7 +1252,10 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                 relisted = false;
             }
         };
-        if (mine.stage == DockStage::Leaving || !search.done()) {
+        // The checks look as far as the plan and a few seconds more. What slows it down or turns it
+        // round because of somebody may lead into who comes after that, and going on in may not.
+        if (mine.stage == DockStage::Leaving || !search.done() ||
+            decision.chosen.index != candidate::preferred) {
             // With the owner alone in the way, better() has taken the way that is least bad.
             const Evaluation& seen = decision.evaluation;
             const bool someone = (seen.tier >= tier::conflict || meets_agent(seen)) &&
@@ -1400,8 +1470,15 @@ void grant_releases(const World& world, std::span<ActiveBody> scratch,
         DockView dock;
         const Retreat way = way_out_of_lock(world, k, socket, dock);
         BodyRef who = on;
-        const bool granted =
-                way.certified && clear_of_everybody(world, dock, way, orders, scratch, who);
+        bool granted = way.certified && clear_of_everybody(world, dock, way, orders, scratch, who);
+        if (granted) {
+            // The plan is what happens if the orders stop. While they come, somebody idle stays.
+            const BodyRef idle = who_idles_in_the_way(world, dock);
+            if (idle.kind != Entity::None) {
+                granted = false;
+                who = idle;
+            }
+        }
         me = as_found;
         if (!granted) {
             withhold(way.certified ? Reason::CorridorSwept : Reason::NoWayOut, who);
