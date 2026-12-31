@@ -58,8 +58,9 @@ Gains approach_gains(const World& world, const Planning& planning) {
 }
 
 // The pilot errs by a share of what it does. DockView::uncertainty has the share of the contingency
-// brake; but the way out pushes with no more than retreat_push, and only its brake, and perhaps what
-// is committed or in flight, is more than that. The same for a body that accelerates as it brakes.
+// brake; but the way out pushes with no more than retreat_push, and only its brake, and perhaps
+// what is committed or in flight, is more than that. The same for a body that accelerates as it
+// brakes.
 void allow_for_pilot(const World& world, const Planning& planning, double declared,
                      RetreatQuery& query) {
     double most = query.commit_time > 0 ? length(query.commit) : 0.0;
@@ -640,10 +641,13 @@ void take_clearest(DockSearch& search, const DockMemory& mine) {
         const Evaluation seen = search.judge(index, acceleration, way, 0, false);
         const bool keeps = room >= 0 && !swept;
         const bool certified = way.certified && seen.tier < tier::conflict;
-        const bool wins = !best.found || (keeps != best.keeps ? keeps
-                                          : keeps ? certified && !best.certified
-                                          : room != best.room ? room > best.room
-                                                              : certified && !best.certified);
+        // Of two ways that are not certified, the one that comes less near to the owner.
+        const bool safer = certified != best.certified ? certified
+                                                       : !way.certified && !best.way.certified &&
+                                                                 way.margin > best.way.margin;
+        const bool wins = !best.found || (keeps != best.keeps               ? keeps
+                                          : keeps || room == best.room ? safer
+                                                                       : room > best.room);
         if (wins) {
             best = {true, keeps, certified, room, index, acceleration, way, seen};
         }
@@ -1143,7 +1147,11 @@ bool select_dock(const World& world, std::uint32_t index, AgentMemory& memory,
                             false);
         }
         if (mine.stage == DockStage::Leaving || !search.done()) {
-            if (decision.evaluation.tier >= tier::conflict || room_ahead(search, mine) < 0) {
+            // With the owner alone in the way, better() has taken the way that is least bad.
+            const Evaluation& seen = decision.evaluation;
+            const bool someone = seen.tier >= tier::conflict &&
+                                 !(seen.limiter == BodyRef{Entity::Contact, dock.contact});
+            if (someone || room_ahead(search, mine) < 0) {
                 if (is_out(world, dock, mine, memory)) {
                     // Out here it can go round what comes as well as anybody.
                     before.put_back();

@@ -218,9 +218,9 @@ Path lay_out(const RetreatQuery& query, double late, Vec3 coast, Vec3 retreat,
 // later of the two brakes has begun at `braked`.
 //
 // How near: with x the delay and c the coast, the retreat begins at a place with the second
-// derivative c in x and at a velocity with the derivative c; the brake then takes v |v| / (2 brake),
-// whose second derivative along c is no more than 2 |c|^2 / brake. A curve is off its chord over
-// `response` by no more than its second derivative times response^2 / 8.
+// derivative c in x and at a velocity with the derivative c; the brake then takes
+// v |v| / (2 brake), whose second derivative along c is no more than 2 |c|^2 / brake. A curve is off
+// its chord over `response` by no more than its second derivative times response^2 / 8.
 double missing_between(const RetreatQuery& query, Vec3 a, Vec3 b, Vec3 coast, double brake,
                        double t, double braked) {
     const double pull = length(coast);
@@ -331,8 +331,8 @@ bool brakes_outside(const RetreatQuery& query, const Start& start, Vec3 retreat,
         }
         now = next;
     }
-    return length(now.d) - query.keep_out - growth_at(query, begun + duration + query.dwell, begun) >=
-           rounding_room;
+    const double grown = growth_at(query, begun + duration + query.dwell, begun);
+    return length(now.d) - query.keep_out - grown >= rounding_room;
 }
 
 // Do both beginnings of the retreat, and every one in between, stay outside with the brake?
