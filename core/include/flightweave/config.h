@@ -57,7 +57,7 @@ inline constexpr std::size_t max_problems = 32;
 // 8: DockMemory gained cleared, turn_tick and turn_best, and stepped_back became the reason for it
 //    (16 bytes more per agent).
 // 9: AgentMemory gained room_owner, room_turns and room_offset, the place beside a docking it is led
-//    to (40 bytes more per agent).
+//    to (48 bytes more per agent).
 inline constexpr std::uint32_t memory_version = 9;
 
 }  // namespace flightweave
