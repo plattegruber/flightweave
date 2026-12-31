@@ -281,8 +281,13 @@ Result step(const Snapshot& world, const Config& config, const Memory& previous,
         look(k);
         agents[k].give_way = detail::give_way(model, index, movers);
         look_away(k);
-        if (docking && !agents[k].give_way.active) {
-            agents[k].give_way = detail::make_room(model, rooms, index);
+        const detail::BodyRef by = agents[k].give_way.body;
+        if (docking && (!agents[k].give_way.active ||
+                        (by.kind == Entity::Contact && detail::has_sockets(model, by.index)))) {
+            const detail::GiveWay room = detail::make_room(model, rooms, index);
+            if (room.active) {
+                agents[k].give_way = room;
+            }
         }
     }
     for (std::size_t k = 0; k < agent_count; ++k) {

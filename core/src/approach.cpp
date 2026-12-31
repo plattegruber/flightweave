@@ -399,9 +399,10 @@ Retreat way_out_of_lock(const World& world, std::uint32_t k, std::uint32_t socke
 }
 
 // Does `way` keep required_gap + release_margin from everybody's published plan? Tier 0 to 2 of
-// evaluate() without its check N, which is not asked here.
+// evaluate() without its check N, which is not asked here. `who` is in it, if not.
 bool clear_of_everybody(const World& world, const DockView& dock, const Path& way,
-                        std::span<const Guidance> orders, std::span<ActiveBody> scratch) {
+                        std::span<const Guidance> orders, std::span<ActiveBody> scratch,
+                        BodyRef& who) {
     const std::uint32_t k = dock.agent;
     AgentMemory blank;
     std::uint32_t evictions = 0;
@@ -439,6 +440,7 @@ bool clear_of_everybody(const World& world, const DockView& dock, const Path& wa
     candidate.rest_velocity = dock.owner.velocity;
     std::uint32_t checks = 0;
     const Evaluation seen = evaluate(world, k, candidate, way, way, bodies, checks);
+    who = seen.limiter;
     return seen.tier == tier::clear || seen.tier == tier::correct_later;
 }
 
@@ -949,36 +951,52 @@ void grant_releases(const World& world, std::span<ActiveBody> scratch,
         last = k;
 
         AgentView& me = world.agents[k];
+        // Refused: why, and who or what it is waiting for.
+        const auto withhold = [&](Reason reason, BodyRef body) {
+            const Named who = name_of(world, body);
+            orders[k].reason = reason;
+            orders[k].limiting_kind = who.kind;
+            orders[k].limiting_id = who.id;
+        };
         const std::uint32_t socket = find_socket(world.sockets, me.in->docking.socket);
         if (socket == npos || world.sockets[socket].owner == npos) {
+            withhold(Reason::SocketMissing, {});
             continue;
         }
         const Socket& seat = *world.sockets[socket].in;
         const ContactView& owner = world.contacts[world.sockets[socket].owner];
-        if (owner.in->age > world.config->routing.max_target_age ||
-            dot(seat_origin(shape_of_socket(seat), me.in->control_point), seat.axis) < 0 ||
-            corridor_holder(world, seat.id, seat.corridor, npos) != npos) {
+        const BodyRef on{Entity::Contact, world.sockets[socket].owner};
+        if (owner.in->age > world.config->routing.max_target_age) {
+            withhold(Reason::SocketMissing, on);
             continue;
         }
-        bool shared = false;
+        if (dot(seat_origin(shape_of_socket(seat), me.in->control_point), seat.axis) < 0) {
+            withhold(Reason::AxisInward, on);
+            continue;
+        }
+        const std::uint32_t holder = corridor_holder(world, seat.id, seat.corridor, npos);
+        std::uint32_t first = holder != npos ? world.docks[holder].agent : npos;
         for (std::uint32_t j = 0; j < world.agents.size() && seat.corridor != no_id; ++j) {
-            if (orders[j].phase == Phase::ReadyToRelease) {
+            if (first == npos && orders[j].phase == Phase::ReadyToRelease) {
                 const std::uint32_t other =
                         find_socket(world.sockets, world.agents[j].in->docking.socket);
-                shared = shared || world.sockets[other].in->corridor == seat.corridor;
+                first = world.sockets[other].in->corridor == seat.corridor ? j : npos;
             }
         }
-        if (shared) {
+        if (first != npos) {
+            withhold(Reason::CorridorTaken, {Entity::Agent, first});
             continue;
         }
 
         const AgentView as_found = me;
         DockView dock;
         const Retreat way = way_out_of_lock(world, k, socket, dock);
+        BodyRef who = on;
         const bool granted =
-                way.certified && clear_of_everybody(world, dock, way.path, orders, scratch);
+                way.certified && clear_of_everybody(world, dock, way.path, orders, scratch, who);
         me = as_found;
         if (!granted) {
+            withhold(way.certified ? Reason::CorridorSwept : Reason::NoWayOut, who);
             continue;
         }
         orders[k].phase = Phase::ReadyToRelease;

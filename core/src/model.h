@@ -166,6 +166,7 @@ struct AgentView {
     Planning planning{};
     Target target{};                 // while giving way: at the stand-off, not the station
     GiveWay give_way{};
+    bool rides = false;              // release B: its station turns with an owner of sockets (room.h)
     Vec3 rest_velocity{};            // m/s, the rest velocity already certified: Memory's
                                      // if it holds a plan, else the target's, else (no
                                      // plan and no valid target, or not guided) the present

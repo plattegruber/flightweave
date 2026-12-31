@@ -12,7 +12,8 @@ namespace flightweave::detail {
 namespace {
 
 constexpr double parked_margin = 0.5;   // m, beside an owner at which nobody comes or goes
-constexpr double kept_slack = 0.5;      // m, by which a place that was found may be too near
+constexpr double kept_slack = 0.5;      // m, by which a place that was found may be too near, and
+                                       // by which a station must be out before it is gone back to
 constexpr double worth_moving = 1.6;    // m, that another place must be nearer to the station
 constexpr double place_margin = 0.5;    // m, between places, more than the required gap
 constexpr double equal_ways = 0.05;     // m: of two places as good as each other the first
@@ -41,6 +42,9 @@ double from_way(const std::array<Vec3, way_nodes>& node, Vec3 point) {
     part(0, 2);
     part(2, 3);
     part(3, 4);
+    part(4, 5);
+    part(5, 6);
+    part(6, 1);
     return least;
 }
 
@@ -63,8 +67,23 @@ struct Seeker {
     const World& world;
     const Rooms& rooms;
     std::uint32_t agent;
-    Vec3 station{};            // m, the body origin when it is there
     std::uint32_t turns = npos;  // the owner its station turns with; npos: none
+    // m, the body origin when it is there. But a slot is a place of the guided point, and the agent
+    // does not turn with the owner: then the guided point, and `radius` covers the body however it
+    // is turned about that.
+    Vec3 station{};
+    double radius = 0;
+
+    Seeker(const World& w, const Rooms& r, std::uint32_t k) : world(w), rooms(r), agent(k) {
+        const AgentView& me = world.agents[agent];
+        for (std::uint32_t c = 0; c < world.contacts.size() && turns == npos; ++c) {
+            if (turns_with(world, c, me.target.position, me.target.velocity)) {
+                turns = c;
+            }
+        }
+        station = turns != npos ? me.target.position : me.target.position - me.arm;
+        radius = turns != npos ? me.radius + length(me.arm) : me.radius;
+    }
 
     Vec3 velocity_at(Vec3 offset) const {
         const Vec3 velocity = world.agents[agent].target.velocity;
@@ -114,7 +133,7 @@ struct Seeker {
             }
         };
         if (larger) {
-            const double need = size + me.radius +
+            const double need = size + radius +
                                 required_gap(world, agent, BodyRef{Entity::Contact, c}) +
                                 (busy ? comfort : parked_margin);
             for (int look = 0; look < looks; ++look) {
@@ -128,7 +147,7 @@ struct Seeker {
             if (way.contact != c) {
                 continue;
             }
-            const double need = way.radius + me.radius + safety.min_surface_gap +
+            const double need = way.radius + radius + safety.min_surface_gap +
                                 2.0 * safety.tracking_tolerance + comfort;
             const BodyRef by{Entity::Agent, way.agent};
             if (riding) {
@@ -165,9 +184,11 @@ struct Seeker {
     }
 
     // Where agent `j` belongs, body origin, and whether that says anything: the place it was led
-    // to, the station it has, or where it stands if nobody sends it anywhere.
-    bool belongs(std::uint32_t j, Vec3& where) const {
+    // to, the station it has, or where it stands if nobody sends it anywhere. `size`: its radius
+    // about that.
+    bool belongs(std::uint32_t j, Vec3& where, double& size) const {
         const AgentView& other = world.agents[j];
+        size = other.radius;
         if (!other.body) {
             return false;
         }
@@ -176,6 +197,11 @@ struct Seeker {
             return true;
         }
         where = other.target.position - other.arm;
+        if (turns != npos && other.dock == npos &&
+            turns_with(world, turns, other.target.position, other.target.velocity)) {
+            where = other.target.position;
+            size += length(other.arm);
+        }
         if (j < agent) {
             where = where + other.give_way.offset;  // asked already
         } else if (other.dock == npos) {
@@ -200,13 +226,12 @@ struct Seeker {
 
     // The same for a place: also clear of the bodies and places of the others.
     double missing_place(Vec3 offset) const {
-        const AgentView& me = world.agents[agent];
         const Safety& safety = world.config->safety;
         const Vec3 place = station + offset;
         double worst = missing(offset, nullptr);
         for (std::uint32_t c = 0; c < world.contacts.size(); ++c) {
             const ContactView& contact = world.contacts[c];
-            const double need = contact.radius + me.radius +
+            const double need = contact.radius + radius +
                                 required_gap(world, agent, BodyRef{Entity::Contact, c}) +
                                 world.config->selection.comfort_margin;
             const double here = need - length(place - contact.position);
@@ -214,10 +239,11 @@ struct Seeker {
         }
         for (std::uint32_t j = 0; j < world.agents.size(); ++j) {
             Vec3 where{};
-            if (j == agent || !belongs(j, where)) {
+            double size = 0;
+            if (j == agent || !belongs(j, where, size)) {
                 continue;
             }
-            const double here = world.agents[j].radius + me.radius + safety.min_surface_gap +
+            const double here = size + radius + safety.min_surface_gap +
                                 2.0 * safety.tracking_tolerance + place_margin -
                                 length(place - where);
             worst = here > worst ? here : worst;
@@ -340,13 +366,19 @@ RoomWay way_of(const World& world, const DockView& dock, const Planning& plannin
     if (!(brake > 0) || !(edge > 0)) {
         return way;
     }
+    // The end of the way out from `depth`.
+    const auto end = [&](double depth) {
+        const double time = std::sqrt(2.0 * (edge - depth) / brake);
+        const Vec3 there = axis_at(edge, time);
+        const Vec3 out = rotate(advance_rigid(owner, time).orientation, dock.shape.axis);
+        return there + (out * (brake * time) + cross(owner.angular_velocity, there)) * (0.5 * time);
+    };
     const double time = std::sqrt(2.0 * edge / brake);
     way.node[2] = axis_at(0.25 * edge, 0.5 * time);
     way.node[3] = axis_at(edge, time);
-    const Vec3 out = rotate(advance_rigid(owner, time).orientation, dock.shape.axis);
-    way.node[4] = way.node[3] + (out * (brake * time) +
-                                 cross(owner.angular_velocity, way.node[3])) *
-                                        (0.5 * time);
+    way.node[4] = end(0);
+    way.node[5] = end(edge / 3.0);
+    way.node[6] = end(edge * (2.0 / 3.0));
     return way;
 }
 
@@ -388,22 +420,22 @@ Rooms collect_rooms(const World& world) {
 
 GiveWay make_room(const World& world, const Rooms& rooms, std::uint32_t agent) {
     GiveWay out;
-    const AgentView& me = world.agents[agent];
+    AgentView& me = world.agents[agent];
     AgentMemory& memory = world.memory[agent];
-    if (!rooms.any || !me.guided || me.dock != npos || !has_goal(me)) {
+    if (!me.guided || me.dock != npos || !has_goal(me)) {
         forget(memory);
         return out;
     }
-    Seeker seeker{world, rooms, agent, me.target.position - me.arm, npos};
-    for (std::uint32_t c = 0; c < world.contacts.size() && seeker.turns == npos; ++c) {
-        if (turns_with(world, c, seeker.station, me.target.velocity)) {
-            seeker.turns = c;
-        }
+    Seeker seeker(world, rooms, agent);
+    me.rides = seeker.turns != npos && has_sockets(world, seeker.turns);
+    if (!rooms.any) {
+        forget(memory);
+        return out;
     }
-
     BodyRef who{};
     const double lacks = seeker.missing({}, &who);
-    if (!(lacks > 0)) {
+    // Out at last only when that is clear.
+    if (!(lacks > (memory.room_owner != no_id ? -kept_slack : 0.0))) {
         forget(memory);
         return out;
     }

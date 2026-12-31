@@ -28,7 +28,7 @@
 namespace flightweave::detail {
 
 inline constexpr std::uint32_t max_ways = 16;    // more than that at a time are not made room for
-inline constexpr std::uint32_t way_nodes = 5;
+inline constexpr std::uint32_t way_nodes = 7;
 
 // The way of one drone, reference axes, from the owner's centre at the decision instant: the axis
 // from node 0 (the seat) to node 1, and the way out from node 0 over 2 and 3 to 4.
@@ -36,7 +36,9 @@ inline constexpr std::uint32_t way_nodes = 5;
 //   node 2, 3, 4   with b = the smaller of contingency brake and planning acceleration, xi the
 //            depth of S, T = sqrt(2 xi / b), and p(t) = the point of the turning axis at depth
 //            b t^2 / 2 at the time t: p(T / 2), p(T), and p(T) + T / 2 times the velocity there.
-//            That is the worst way out there is, from the seat; from farther out it bends less.
+//            That is the way out from the seat.
+//   node 5, 6   where the ways out from a third and from two thirds of xi end: they bend less, and
+//            somebody straight in front of the axis is in those and not in the one from the seat.
 struct RoomWay {
     std::uint32_t agent = npos;    // the drone
     std::uint32_t contact = npos;  // the owner
@@ -63,7 +65,8 @@ RoomWay way_of(const World& world, const DockView& dock, const Planning& plannin
 Rooms collect_rooms(const World& world);
 
 // Does the turning contact `contact` carry a point that is at `position` with `velocity` along: is
-// that the velocity of the body there within static_speed_tolerance, and not at rest?
+// that the velocity of the body there within static_speed_tolerance, and not at rest? To be asked
+// for the guided point, not for the body origin: a slot is a place of the guided point.
 bool turns_with(const World& world, std::uint32_t contact, Vec3 position, Vec3 velocity);
 
 // Is there a socket on it?

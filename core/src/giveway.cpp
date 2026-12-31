@@ -54,7 +54,7 @@ void give_way_consider(const World& world, std::uint32_t agent, const GiveWayMov
         return;  // the owner of the socket it is bound for: its station rides with that one
     }
     if (mover.ref.kind == Entity::Contact && has_sockets(world, mover.ref.index) &&
-        turns_with(world, mover.ref.index, me.target.position - me.arm, me.target.velocity)) {
+        turns_with(world, mover.ref.index, me.target.position, me.target.velocity)) {
         return;  // so does this one's, and what room it has to make there is make_room()'s to say
     }
 
