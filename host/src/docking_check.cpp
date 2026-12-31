@@ -378,10 +378,11 @@ double DockingChecker::acceleration_limit(const AgentTruth& was, std::size_t i,
     if (!(most > 0)) return 0;  // not checked
     double limit = 0;
     const auto against = [&](Vec3 base) {
-        const Vec3 motion = was.body.velocity - base;
+        // Of the motions this near to the one it has, the one it brakes against most.
+        const Vec3 motion = was.body.velocity - base - direction * options_.motion_slack;
         const double speed = length(motion);
         // Cosine, 1: straight against the motion.
-        const double along = speed > 1e-12 ? -dot(direction, motion) / speed : 0.0;
+        const double along = speed > 0 ? -dot(direction, motion) / speed : 1.0;
         if (along <= 0 || !(spec.max_braking > 0)) {
             limit = std::max(limit, most);
             return;
