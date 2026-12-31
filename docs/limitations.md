@@ -411,7 +411,8 @@ What else a host will notice:
 - **`UnavoidableConflict` appears now and then in dense traffic with noise, a push or thrust lag:** in
   77 of 9,000 random flights.
 - **A drone called back just outside the clearance of its vessel may dip into it** before it has
-  turned: in 25 of those 9,000 flights, down to 0.85 m of the required 1 m, and further with a larger
+  turned. That is allowed: it keeps the right to its corridor until it is out. It happened in 25 of
+  those 9,000 flights, down to 0.85 m of the required 1 m, and further with a larger
   `Socket::approach_speed` (0.46 m at 1.2 m/s). This is as before: it brakes as hard as it may from
   the first order on. How far it can dip at most is stated at `approach_speed` in `docking.h`. It is
   in its funnel and on its way out.

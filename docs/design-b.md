@@ -970,12 +970,16 @@ them, and a listed scene that fails in another way, or not any more, turns the s
    (before the repairs of 31 December 2026 11 and 211; over 13,000 other flights 100 and 3,547,
    before 129 and 4,333);
    with exact pilots, without noise, push and lag, none of the same 1,200. Seed 790, which is
-   not one of them, breaks the checker's rule for owners for 36 steps: called back just outside, a
-   drone dips to 0.93 m of the vessel before it turns (as before; the bound is at
-   `Socket::approach_speed`, and was kept in all 36 such flights of 14,200, 0.157 of 0.169 m at the
-   most), in its funnel and on its certified way out.
-   The checker holds that a drone without a command has no business there. No library can turn it on
-   the spot, and the checker was not changed. 7 of the 2,814 drones in these 1,200 flights were not
+   not one of them, shows the dip of a drone called back: just outside the clearance, it dips to
+   0.93 m of the vessel before it turns, in its funnel and on its certified way out.
+   No library can turn it on the spot. **The product owner decided on 31 December 2026 that this is
+   allowed:** a drone called back while it is coming in, just outside the clearance of its owner,
+   keeps the right to its corridor until it is out. The checker holds it to that: it may come no nearer
+   than half a second at its closing speed and the brake after that take it, never faster than the
+   approach speed, and funnel, tilt, hulls and the one-in-a-corridor rule hold as for everybody. One that goes on in
+   is still caught (`tests/test_docking_check.cpp`). This is the only rule relaxed. The library states
+   a tighter bound beside `Socket::approach_speed`; it was kept in all 36 such flights of 14,200,
+   0.157 of 0.169 m at the most. 7 of the 2,814 drones in these 1,200 flights were not
    latched at the end.
 2. **Release at high spin.** With w = 0.2 and two waiting the first version had 5 conflict ticks
    after the release. None since the grants are checked against each other and the waiters stand
