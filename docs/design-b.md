@@ -971,8 +971,9 @@ them, and a listed scene that fails in another way, or not any more, turns the s
    before 129 and 4,333);
    with exact pilots, without noise, push and lag, none of the same 1,200. Seed 790, which is
    not one of them, breaks the checker's rule for owners for 36 steps: called back just outside, a
-   drone dips to 0.9986 m of the vessel before it turns (0.93 m before; bound at
-   `Socket::approach_speed`), in its funnel and on its certified way out.
+   drone dips to 0.93 m of the vessel before it turns (as before; the bound is at
+   `Socket::approach_speed`, and was kept in all 36 such flights of 14,200, 0.157 of 0.169 m at the
+   most), in its funnel and on its certified way out.
    The checker holds that a drone without a command has no business there. No library can turn it on
    the spot, and the checker was not changed. 7 of the 2,814 drones in these 1,200 flights were not
    latched at the end.
