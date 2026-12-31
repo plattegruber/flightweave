@@ -1100,6 +1100,21 @@ void go_on_in(DockSearch& search, const DockMemory& mine) {
     }
 }
 
+// Is there anybody room_along() looks at without `guided`?
+bool anybody_loose(const World& world, const DockView& dock) {
+    for (std::uint32_t k = 0; k < world.contacts.size(); ++k) {
+        if (k != dock.contact) {
+            return true;
+        }
+    }
+    for (std::uint32_t k = 0; k < world.agents.size(); ++k) {
+        if (k != dock.agent && world.agents[k].body && !world.agents[k].guided) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Inside, and somebody nobody guides will come over the socket, sooner or later. Until then it may
 // stay as long as it can still leave, and no longer: he may close the way out long before he is
 // there. So whether it leaves now is decided by whether it could leave later. If a later way out is
@@ -1107,6 +1122,9 @@ void go_on_in(DockSearch& search, const DockMemory& mine) {
 void leave_in_time(DockSearch& search, const DockMemory& mine) {
     const World& world = search.world;
     const DockView& dock = search.dock;
+    if (!anybody_loose(world, dock)) {
+        return;
+    }
     const std::uint8_t chosen = search.decision.chosen.index;
     const bool called = mine.stage == DockStage::Leaving;
     if (called && !(length(world.agents[dock.agent].position - dock.owner.position) <
