@@ -381,17 +381,21 @@ Never on another host and never on hardware. The full list is in
 **Four serious faults, found by a review on 30 December 2026 and being repaired.** Each was
 reproduced with the reference host and its checker. None shows in B01 or B02:
 
-- **A drone that brakes much harder than it accelerates may leave its corridor when orders stop.**
-  The way out counts on `max_braking` in a direction in which it has only `max_acceleration`. With
-  1.0 and 3.0 m/s² 56 of 310 cut-offs in the geometry of B01 left the funnel; with a ratio of 2 there
-  were hardly any, with equal values none. **Until it is repaired, declare `max_braking` no larger than
-  `max_acceleration` for a drone that docks.**
-- **Two flying drones can come nearer than the required gap**, one of them in a corridor. In 2 of
-  9,000 random flights the gap was 0.39 m and 0.53 m where 1 m is required. Both had a declared thrust
-  lag of 0.1 s, and without the lag neither did it.
-- **A drone called back while a body crosses its corridor can back out into it.** 62 of 2,000 flights
-  made for this came nearer than 1 m, and the bounding spheres overlapped by up to 0.88 m. Without the call back
-  0 of 160. Until it is repaired, do not call a drone back while something is about to cross.
+- **Repaired: a drone that brakes harder than it accelerates left its corridor when orders stopped.**
+  The way out counts only on what the drone can accelerate with in every direction, axis limits and
+  authority included. Of 262,436 cut-offs in 600 random flights with ratios from 1 to 6, lag, latency
+  and axis limits none left the funnel (before: 14,558 of 68,444). The price: a weak drone is refused
+  (`NoWayOut`) at a socket that turns fast, where it was let in without a way out before.
+- **Repaired: two flying drones came nearer than the required gap.** Where one of two has a docking,
+  new plans leave room for the declared thrust lag of both. In 13,000 random flights the nearest was
+  1.46 m where 1 m is required (before: 0.39 m). **Declare `response_time`**: a lag that is not
+  declared is not allowed for.
+- **Repaired: a drone called back while a body crosses its corridor backed out into it.** It stays, or
+  goes on in, until the way out is clear to its end. None of 2,000 flights made for this came nearer
+  than 1 m (before: 62). **What remains:** in 4,129 flights with random crossings, lag and latency 7
+  came nearer than 1 m, the nearest 0.55 m, all with a declared lag of 0.07 s or more, and none
+  touched (before: 109 and 52). If the orders stop as well while a body crosses the way out, nobody
+  is there to avoid it.
 - **A member that holds a slot near the owner can block a docking for ever:** in 32 of 84 cases
   tried. With an owner that does not turn it was a slot within 20 degrees of the axis of the socket; with one that turns
   it can be anywhere near. Give the member another slot for as long as somebody docks.
@@ -401,13 +405,18 @@ What else a host will notice:
 - **A body that stops across the way out turns a drone back** when it can still leave safely, also
   one that is half way in, and in the scenes flown it did not get in again while the body was there. Four scenes that
   ask for the opposite are listed in the suite as known failures.
+- **A socket that turns fast may be refused although there is a way in.** The search for a way out
+  tries few directions. 13 of 2,291 drones in one set of random flights were never let in for that,
+  up to 0.14 rad/s for the cassette of B01 is served. It is safe, and `NoWayOut` says so.
 - **`UnavoidableConflict` appears now and then in dense traffic with noise, a push or thrust lag:** in
-  98 of 9,000 random flights.
+  77 of 9,000 random flights.
 - **A drone called back just outside the clearance of its vessel may dip into it** before it has
-  turned: in 25 of those 9,000 flights, down to 0.85 m of the required 1 m, and further with a larger
-  `Socket::approach_speed` (0.46 m at 1.2 m/s). It is in its funnel and on its way out.
-- **`ReadyToLatch` is judged on the snapshots.** The tolerances may have been left by less than a
-  millimetre between two of them, so the hold on the true motion can be shorter than `hold_time`.
+  turned: in 25 of those 9,000 flights, by up to 8 mm of the required 1 m, and further with a larger
+  `Socket::approach_speed`. The bound is stated there (`docking.h`). It is in its funnel and on its
+  way out.
+- **`ReadyToLatch` is judged on the snapshots**, at 95 % of each tolerance, so that the motion between
+  two of them and rounding do not break the hold. With sensor noise larger than the other 5 % the
+  true motion can still leave a tolerance during `hold_time`.
 - **It may take long, or never end.** From 15 m beside the owner a docking took 140 s instead of 58.
   With two or three orders in a row lost again and again nobody arrives. There is no time limit:
   that is the host's. Of 2,816 drones in the random flights 10 were not latched at the end.
