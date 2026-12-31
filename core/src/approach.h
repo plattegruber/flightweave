@@ -58,6 +58,8 @@ ApproachHead approach_head(const World& world, const DockView& dock);
 //   else  u = speed, uff = 0
 //         on its way out still, x . N > 0: u less x . N, but not below 0. A late pilot swings past
 //         what it is asked for by a share of the whole change, so it is stopped first.
+//         Leaving, speed 0 and on its way in still, x . N < 0: u = max(x . N, -withdraw_speed). It
+//         has no business any nearer, and stops about as hard as if it left.
 //   a = G (-u N - k e_side - x) + uff N                              control
 //       + 2 w x x + w x (w x r) - w x (w x arm)                      what turning costs
 //       - DockMemory::bias                                          what nobody ordered

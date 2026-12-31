@@ -139,9 +139,11 @@ TEST_CASE("docking trials: flights of the wide crowd that went badly once", "[do
     // than they can fly, 3220 and 101329 were called ready a little too early, 101049 turned round
     // for a body that crosses and met it because of that; 5799, 101532 and 102776 came too near to
     // somebody; in 310669 a drone that waited beside a corridor stood in front of a slow body,
-    // because every new plan was asked for the room a late pilot needs.
+    // because every new plan was asked for the room a late pilot needs; and 402900 was
+    // called back, stayed for a body that crossed, and took its time to stop.
     for (const int seed : {235, 532, 886, 979, 1509, 2337, 2652, 2702, 139, 602, 1335, 3220, 5799,
-                           101049, 101329, 101532, 102776, 204922, 310669}) {
+                           101049, 101329, 101532, 102776, 204922, 310669,
+                           402900}) {
         const CrowdFlight flight = fly_wide_crowd(static_cast<std::uint64_t>(seed));
         INFO(flight.line());
         CHECK(flight.clean());
