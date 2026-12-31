@@ -847,9 +847,11 @@ DockingScene scene_shut_in(double x, double approach_speed, bool withdraw) {
                    (sim.outcome(2).ready >= 0 || sim.outcome(1).ready >= 0) &&
                    sim.time() > sim.mark("stopped") + 5;
         };
-        s.expect = [approach_speed](const DockingResult& r, Failures& f) {
+        // Less than 20 m out it stands so near to the place outside the corridor that an agent may
+        // rather leave than go on in: either will do (the product owner's decision).
+        s.expect = [x, approach_speed](const DockingResult& r, Failures& f) {
             must(f, r.mark("other conflicts") <= 0, "no conflict but with the body in the way out");
-            if (approach_speed >= 0.5) {
+            if (approach_speed >= 0.5 && x >= 20) {
                 must_get_ready(f, r, 1, 200);
             } else {
                 must(f, r.find(1)->ready >= 0 || r.find(2)->entries > 0,

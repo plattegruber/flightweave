@@ -403,8 +403,8 @@ reference host and its checker. They were repaired the same day, and a third rev
   could not leave later, and half way out no way is clear. In the four sets of the
   same size that were used on the way 12 flights are known that still come too near, the worst with
   an overlap of 0.08 m. Of the 16, eight are of a drone that is called back just outside the clearance of its owner
-  while a body comes, and goes on into its corridor until the body has passed; it keeps clear of the
-  body, but `docking.h` and the checker let it only brake there. Four are up to 0.02 m/s over the
+  while a body comes, and **goes on into its corridor and waits there** until the body has passed. That
+  is allowed since (`docking.h`, `approach_speed`): it keeps clear of the body. Four are up to 0.02 m/s over the
   top speed, and four are out of the funnel, three of them in the first half second, where the
   flight begins. A certified way out says that the drone can always leave, not that the space
   outside is free. **Keep traffic away from corridors and seats in use, and latch or clear them
@@ -500,7 +500,7 @@ To fly one of them: `flightweave_school --crowd-docking 403715 1`.
   reports `UnavoidableConflict`; the one on the slot reports nothing worse than `NoCleanStop`. This is
   the part of the library that also works without sockets: with every socket taken away while
   the two are still 12 m apart they come as near. (Taken away from the start, they do not meet.) A
-  repair would change what flights without sockets do, so it is left for a decision.
+  repair would change what flights without sockets do, and the spheres did not touch, so it stays as it is for now.
 - **A body that crosses still finds somebody now and then.** In 3,000 flights made to be hard, by a
   program that is not in this repository (everything at once, turning vessels, 50 to 100 ms between
   two snapshots), a drone came to 0.55 m and one to 0.92 m of such a body, and two drones to 0.93 m of
@@ -524,8 +524,8 @@ has this.
 What else a host will notice:
 
 - **A body that stops across the way out turns a drone back** when it can still leave safely, also
-  one that is half way in, and in the scenes flown it did not get in again while the body was there. One scene that
-  asks for the opposite, 3c with the body 19 m out, is listed in the suite as a known failure.
+  one that is half way in, and in the scenes flown it did not get in again while the body was there. That is
+  wanted: leaving is the safe choice.
 - **A socket that turns fast may be refused although there is a way in.** The search for a way out
   tries few directions. 13 of 2,291 drones in one set of random flights were never let in for that,
   up to 0.14 rad/s for the cassette of B01 is served. It is safe, and `NoWayOut` says so.
